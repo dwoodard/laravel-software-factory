@@ -146,3 +146,8 @@ routes *args:
 # Models available in local Ollama (use these for testing, not the :cloud ones)
 models:
     ollama list
+
+# Open the app in the browser at its Flock URL (links this folder to Flock first if it is not served yet)
+open:
+    @flock sites | grep -q "^$(basename "$PWD") " || flock link
+    open "$(flock sites | awk -v s="$(basename "$PWD")" '$1 == s {print $3}')"
