@@ -16,13 +16,14 @@ use SplFileObject;
  */
 final class Workspace
 {
-    public const MAX_LIST = 300;
+    // Results are kept small so they fit the context window of a local model (often 8k tokens) with room to spare.
+    public const MAX_LIST = 120;
 
-    public const MAX_MATCHES = 50;
+    public const MAX_MATCHES = 25;
 
-    public const MAX_READ_LINES = 400;
+    public const MAX_READ_LINES = 200;
 
-    public const MAX_READ_BYTES = 65536;
+    public const MAX_READ_BYTES = 8000;
 
     public const MAX_FILE_BYTES = 2097152;
 
@@ -96,7 +97,7 @@ final class Workspace
     }
 
     /** @return array{path: string, start_line: int, end_line: int, total_lines: int, truncated: bool, content: string} */
-    public function read(string $path, int $start = 1, int $limit = 200): array
+    public function read(string $path, int $start = 1, int $limit = 120): array
     {
         $this->require();
         $path = $this->relative($path);
@@ -178,7 +179,7 @@ final class Workspace
                 $truncated = true;
                 break;
             }
-            $matches[] = ['path' => $m[1], 'line' => (int) $m[2], 'text' => mb_substr(trim($m[3]), 0, 200)];
+            $matches[] = ['path' => $m[1], 'line' => (int) $m[2], 'text' => mb_substr(trim($m[3]), 0, 140)];
         }
 
         return ['matches' => $matches, 'truncated' => $truncated];

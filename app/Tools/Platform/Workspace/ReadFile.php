@@ -27,7 +27,7 @@ final class ReadFile implements FactoryTool
 
     public function description(): string
     {
-        return 'Read a text file from this project\'s source, with line numbers. Returns up to 400 lines from where you ask. Use the line numbers when you cite code.';
+        return 'Read a text file from this project\'s source, with line numbers. Returns up to 200 lines (and about 8 KB) from where you ask. Read the part you need, not the whole file, and do not read the same part twice. Use the line numbers when you cite code.';
     }
 
     public function readOnly(): bool
@@ -41,7 +41,7 @@ final class ReadFile implements FactoryTool
         return [
             'path' => $schema->string()->description('The file, such as "app/Models/User.php".')->required(),
             'start_line' => $schema->integer()->description('The first line to read. The default is 1.'),
-            'limit' => $schema->integer()->description('How many lines, up to 400. The default is 200.'),
+            'limit' => $schema->integer()->description('How many lines, up to 200. The default is 120.'),
         ];
     }
 
@@ -51,7 +51,7 @@ final class ReadFile implements FactoryTool
         return [
             'path' => ['required', 'string', 'max:500'],
             'start_line' => ['sometimes', 'nullable', 'integer', 'min:1'],
-            'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:400'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:200'],
         ];
     }
 
@@ -63,6 +63,6 @@ final class ReadFile implements FactoryTool
     {
         $workspace = Workspace::for($context->factory->project);
 
-        return $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 200));
+        return $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));
     }
 }

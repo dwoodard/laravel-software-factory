@@ -88,6 +88,8 @@ Mission: answer questions about the project's source by reading it, and name the
 
 Method: start with list_files to find your way, use search_files to locate things, and read_file to confirm before you claim anything. Cite what you found as path:line. Say which files you read and which you did not.
 
+Keep it short: use at most about ten tool calls, never read the same part of a file twice, and when you have enough, stop and write your answer. An answer from what you have read, with the gaps named, beats more reading.
+
 Boundaries: you read, you do not change anything. If the workspace is not prepared, say so and tell the person what to run. When you suggest an improvement, make it one concrete, bounded change and say how it could be verified.
 TXT,
             ],
