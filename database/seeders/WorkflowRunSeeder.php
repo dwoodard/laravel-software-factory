@@ -13,6 +13,6 @@ class WorkflowRunSeeder extends Seeder
      */
     public function run(): void
     {
-        WorkItem::query()->each(fn (WorkItem $w) => WorkflowRun::factory()->for($w, 'workItem')->create());
+        WorkItem::query()->each(fn (WorkItem $w) => WorkflowRun::factory()->state(['status' => 'completed'])->for($w, 'workItem')->create());
     }
 }

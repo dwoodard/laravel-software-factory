@@ -13,6 +13,6 @@ class StepRunSeeder extends Seeder
      */
     public function run(): void
     {
-        WorkflowRun::query()->each(fn (WorkflowRun $r) => StepRun::factory()->count(2)->for($r, 'workflowRun')->create());
+        WorkflowRun::query()->each(fn (WorkflowRun $r) => StepRun::factory()->count(2)->state(['status' => 'completed'])->for($r, 'workflowRun')->create());
     }
 }
