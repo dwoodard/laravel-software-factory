@@ -75,6 +75,31 @@ async function loadModels(refresh = false) {
     }
 }
 
+type RuntimeStatus = { runtime: string; signed_in: boolean; command: string };
+const runtimeStatus = ref<RuntimeStatus | null>(null);
+const checkingRuntime = ref(false);
+
+async function checkRuntime(refresh = false) {
+    if (!props.base || form.value.runtime === 'laravel-ai') return;
+    const asked = form.value.runtime;
+    checkingRuntime.value = true;
+    try {
+        const res = await fetch(`${props.base}/runtime-status?runtime=${asked}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        // The person may have picked another runtime while this was running. Keep only the answer that is still asked for.
+        if (res.ok && form.value.runtime === asked) runtimeStatus.value = await res.json();
+    } finally {
+        checkingRuntime.value = false;
+    }
+}
+
+watch(
+    () => [open.value, tab.value, form.value.runtime],
+    () => {
+        runtimeStatus.value = null;
+        if (open.value && tab.value === 'model') void checkRuntime();
+    },
+);
+
 watch(
     () => [open.value, tab.value],
     () => {
@@ -265,6 +290,19 @@ const err = (key: string) => props.errors[key];
                             <p class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
                                 This runs the vendor's own CLI as the server user, read-only on a copy of the project. The factory's tools, subagents and tool chips are not available, and usage is not metered here.
                             </p>
+                            <div v-if="checkingRuntime && !runtimeStatus" class="text-xs text-muted-foreground">Checking sign-in…</div>
+                            <div v-else-if="runtimeStatus?.signed_in" class="rounded-md border p-3 text-xs">
+                                Signed in on the server. <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">Check again</button>
+                            </div>
+                            <div v-else-if="runtimeStatus" class="space-y-2 rounded-md border border-red-500/50 p-3 text-xs text-red-700 dark:text-red-400">
+                                <p class="font-medium">Not signed in, or the CLI was not found on the server.</p>
+                                <ol class="list-decimal space-y-1 pl-4">
+                                    <li>Open a terminal on the machine that runs the queue worker, as the same user that runs it.</li>
+                                    <li>Run <code class="rounded bg-muted px-1 py-0.5">{{ runtimeStatus.command }}</code> and finish the sign-in in the browser.</li>
+                                    <li>Come back here and <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">check again</button>. No restart is needed.</li>
+                                </ol>
+                                <p class="text-muted-foreground">If the command is not found, install the CLI first, or set its full path in LSF_CODEX_BINARY or LSF_CLAUDE_BINARY.</p>
+                            </div>
                             <label class="block">Model
                                 <input v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Leave empty for the CLI's own default" />
                             </label>

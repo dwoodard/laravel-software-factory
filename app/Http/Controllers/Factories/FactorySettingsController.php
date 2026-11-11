@@ -9,11 +9,14 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\Activity;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\AgentRuntimes\CliRuntime;
 use App\Services\ModelCapabilities;
 use App\Services\ModelCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -110,6 +113,26 @@ class FactorySettingsController extends Controller
         Gate::authorize('view', $factory);
 
         return response()->json(['providers' => $catalog->all($request->boolean('refresh'))]);
+    }
+
+    /**
+     * Whether a CLI runtime is signed in on this server, and the command that signs it in. Asked on demand because
+     * checking runs the CLI. The answer is kept for 30 seconds, and `?refresh=1` asks again.
+     */
+    public function runtimeStatus(Request $request, FactoryInstance $factory, AgentRuntimeRegistry $runtimes): JsonResponse
+    {
+        Gate::authorize('view', $factory);
+        $runtime = $request->validate(['runtime' => ['required', 'in:codex-cli,claude-cli']])['runtime'];
+        $cli = $runtimes->for($runtime);
+        abort_unless($cli instanceof CliRuntime, 404);
+
+        $request->boolean('refresh') && Cache::forget("lsf.runtime-status.{$runtime}");
+
+        return response()->json([
+            'runtime' => $runtime,
+            'signed_in' => Cache::remember("lsf.runtime-status.{$runtime}", now()->addSeconds(30), fn () => $cli->available()),
+            'command' => $cli->signInCommand(),
+        ]);
     }
 
     /** @return array<string, mixed> */

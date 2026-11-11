@@ -24,6 +24,9 @@ use RuntimeException;
  */
 abstract class CliRuntime implements AgentRuntime
 {
+    /** The command a person runs in a terminal, as the server user, to sign this CLI in. */
+    abstract public function signInCommand(): string;
+
     /** The config key under `lsf.` that holds this CLI's `binary` and `timeout_seconds`. */
     abstract protected function configKey(): string;
 

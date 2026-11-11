@@ -31,6 +31,11 @@ final class ClaudeCliRuntime extends CliRuntime
         }
     }
 
+    public function signInCommand(): string
+    {
+        return $this->binary().' auth login';
+    }
+
     protected function configKey(): string
     {
         return 'claude';

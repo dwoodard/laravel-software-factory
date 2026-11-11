@@ -24,6 +24,11 @@ final class CodexCliRuntime extends CliRuntime
         }
     }
 
+    public function signInCommand(): string
+    {
+        return $this->binary().' login';
+    }
+
     protected function configKey(): string
     {
         return 'codex';

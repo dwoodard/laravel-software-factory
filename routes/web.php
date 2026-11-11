@@ -31,6 +31,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('model-load', [ModelLoadController::class, 'show'])->name('lsf.factories.model-load');
         Route::post('model-load', [ModelLoadController::class, 'store'])->name('lsf.factories.model-load.store');
         Route::get('models', [FactorySettingsController::class, 'models'])->name('lsf.factories.models');
+        Route::get('runtime-status', [FactorySettingsController::class, 'runtimeStatus'])->name('lsf.factories.runtime-status');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('lsf.factories.approvals.decide');
         Route::post('subagents/{subagent_run}/cancel', [SubagentController::class, 'cancel'])->name('lsf.factories.subagents.cancel');
         Route::post('cron', [CronController::class, 'store'])->name('lsf.factories.cron.store');

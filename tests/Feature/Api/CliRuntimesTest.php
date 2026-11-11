@@ -249,3 +249,20 @@ test('switching runtime clears the old model unless a new one is given', functio
     $ops->agentSettingsUpdate($person, $agent->fresh(), ['name' => 'Same runtime']);
     expect($agent->fresh()->model)->toBe('claude-sonnet-5-5');
 });
+
+test('the runtime status says whether the cli is signed in and how to sign in', function () {
+    [$agent, , $owner] = codexSetup();
+    $url = "/factories/{$agent->factoryInstance->uuid}/runtime-status";
+
+    Process::fake(['*' => Process::result('', 'Not logged in', 1)]);
+    $this->actingAs($owner)->getJson("{$url}?runtime=codex-cli")->assertOk()->assertJson(['signed_in' => false, 'command' => 'codex login']);
+
+    // Kept for a short while, so the settings popup does not run the CLI on every open. Asking again bypasses it.
+    Process::fake(['*' => Process::result('ok')]);
+    $this->actingAs($owner)->getJson("{$url}?runtime=codex-cli")->assertJson(['signed_in' => false]);
+    $this->actingAs($owner)->getJson("{$url}?runtime=codex-cli&refresh=1")->assertJson(['signed_in' => true]);
+    $this->actingAs($owner)->getJson("{$url}?runtime=claude-cli")->assertJson(['signed_in' => true, 'command' => 'claude auth login']);
+
+    $this->actingAs($owner)->getJson("{$url}?runtime=laravel-ai")->assertStatus(422);
+    $this->actingAs(User::factory()->create())->getJson("{$url}?runtime=codex-cli")->assertNotFound();
+});
