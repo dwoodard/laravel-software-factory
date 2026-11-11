@@ -3,6 +3,7 @@
 namespace App\Agents;
 
 use App\Models\Agent as AgentRecord;
+use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
@@ -35,7 +36,8 @@ class FactoryAgent implements Agent, Conversational, HasTools
      */
     public function tools(): iterable
     {
-        if (! $this->context) {
+        // A model that cannot call tools gets none, so the conversation still works.
+        if (! $this->context || ! app(ModelCapabilities::class)->supportsTools($this->record->provider, $this->record->model)) {
             return [];
         }
 

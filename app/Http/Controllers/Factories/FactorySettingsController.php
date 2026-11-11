@@ -6,12 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\FactoryInstance;
 use App\Models\ToolDefinition;
 use App\Services\Activity;
+use App\Services\ModelCapabilities;
+use App\Services\ModelCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
 /** The four agent controls (context, model, tools, prompt) for a factory's agent. Owners only. */
@@ -61,30 +62,12 @@ class FactorySettingsController extends Controller
         return back();
     }
 
-    /** Models the settings screen can offer. Ollama is asked live, hosted ones (names ending in -cloud or :cloud) are left out. */
-    public function models(FactoryInstance $factory): JsonResponse
+    /** The models each configured provider offers, for the dropdowns. `?refresh=1` asks the providers again. */
+    public function models(Request $request, FactoryInstance $factory, ModelCatalog $catalog): JsonResponse
     {
         Gate::authorize('view', $factory);
-        $providers = [];
 
-        foreach (array_keys(config('ai.providers')) as $name) {
-            $driver = config("ai.providers.{$name}.driver");
-            $configured = $driver === 'ollama' ? filled(config("ai.providers.{$name}.url")) : filled(config("ai.providers.{$name}.key"));
-            $models = [];
-
-            if ($driver === 'ollama' && $configured) {
-                try {
-                    $tags = Http::timeout(2)->get(rtrim(config("ai.providers.{$name}.url"), '/').'/api/tags')->json('models') ?? [];
-                    $models = array_values(array_filter(array_column($tags, 'name'), fn ($m) => ! str_contains($m, 'cloud') && ! str_contains($m, 'embed')));
-                } catch (\Throwable) {
-                    $models = [];
-                }
-            }
-
-            $providers[] = ['name' => $name, 'configured' => $configured, 'models' => $models];
-        }
-
-        return response()->json(['providers' => $providers]);
+        return response()->json(['providers' => $catalog->all($request->boolean('refresh'))]);
     }
 
     /** @return array<string, mixed> */
@@ -97,6 +80,7 @@ class FactorySettingsController extends Controller
             'agent' => $agent ? [
                 'name' => $agent->name, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
                 'defaults' => ['provider' => config('lsf.default_provider'), 'model' => config('lsf.default_model')],
+                'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
                 'context' => ($agent->context ?? []) + ['window' => config('lsf.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'],
             ] : null,
             'tools' => ToolDefinition::query()->orderBy('name')->get()->map(fn ($t) => [

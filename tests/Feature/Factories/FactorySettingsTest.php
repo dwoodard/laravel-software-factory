@@ -14,6 +14,7 @@ use App\Models\WorkItem;
 use App\Services\CronRunner;
 use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -64,13 +65,23 @@ test('tools can be switched on and off for the factory agent', function () {
         ->has('settings.tools', 2)->where('settings.tools.0.enabled', true)->where('settings.tools.1.enabled', false)));
 });
 
-test('the model list comes from local Ollama and leaves out hosted and embedding models', function () {
-    Http::fake(['*/api/tags' => Http::response(['models' => [['name' => 'gemma3:4b'], ['name' => 'glm-5.1:cloud'], ['name' => 'nomic-embed-text:latest']]])]);
+test('the model list comes from the configured providers, with tool support for local models', function () {
+    config(['ai.providers.groq.key' => 'k', 'ai.providers.openai.key' => null, 'ai.providers.gemini.key' => null, 'ai.providers.anthropic.key' => null,
+        'ai.providers.openrouter.key' => null, 'ai.providers.mistral.key' => null]);
+    Cache::flush();
+    Http::fake([
+        '*/api/tags' => Http::response(['models' => [['name' => 'gemma3:4b'], ['name' => 'llama3.2:3b'], ['name' => 'glm-5.1:cloud'], ['name' => 'nomic-embed-text:latest']]]),
+        '*/api/show' => fn ($request) => Http::response(['capabilities' => $request['model'] === 'llama3.2:3b' ? ['completion', 'tools'] : ['completion']]),
+        'api.groq.com/*' => Http::response(['data' => [['id' => 'llama-3.3-70b-versatile'], ['id' => 'whisper-large-v3'], ['id' => 'openai/gpt-oss-20b']]]),
+    ]);
     [$owner, $factory] = ownedFactory();
 
-    $response = $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/models")->assertOk();
+    $providers = collect($this->actingAs($owner)->getJson("/factories/{$factory->uuid}/models")->assertOk()->json('providers'))->keyBy('name');
 
-    expect(collect($response->json('providers'))->firstWhere('name', 'ollama')['models'])->toBe(['gemma3:4b']);
+    expect($providers['ollama']['models'])->toBe([['id' => 'gemma3:4b', 'tools' => false], ['id' => 'llama3.2:3b', 'tools' => true]])
+        ->and(array_column($providers['groq']['models'], 'id'))->toBe(['llama-3.3-70b-versatile', 'openai/gpt-oss-20b'])
+        ->and($providers['groq']['models'][0]['tools'])->toBeNull()
+        ->and($providers['openai']['configured'])->toBeFalse()->and($providers['openai']['models'])->toBe([]);
 });
 
 test('the context bar reports an estimate with its markers', function () {

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
 use App\Tools\Platform\CreateWorkItem;
 use App\Tools\Platform\DeletePage;
@@ -20,7 +21,9 @@ use App\Tools\Platform\WritePage;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Laravel\Sanctum\Sanctum;
 
@@ -225,4 +228,23 @@ test('an expired approval cannot be decided or used', function () {
     expect(fn () => FactoryOperations::for($context->factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true))
         ->toThrow(OperationException::class);
     expect($executor->execute($delete, $context, ['id' => $folder->id])['approval_required'])->toBeTrue()->and(ApprovalRequest::count())->toBe(2);
+});
+
+test('a model that cannot call tools is given none, so the conversation still works', function () {
+    $context = toolContext(['list_work_items']);
+    $context->agent->update(['provider' => 'ollama', 'model' => 'no-tools-model']);
+    Http::fake(fn ($request) => Http::response(['capabilities' => $request['model'] === 'tool-model' ? ['completion', 'tools'] : ['completion']]));
+
+    expect(collect((new FactoryAgent($context->agent->refresh(), $context))->tools()))->toHaveCount(0);
+
+    $context->agent->update(['model' => 'tool-model']);
+
+    expect(collect((new FactoryAgent($context->agent->refresh(), $context))->tools()))->toHaveCount(1);
+});
+
+test('an unreachable model server counts as no tool support and hosted providers are assumed to support tools', function () {
+    $capabilities = app(ModelCapabilities::class);
+    Http::fake(fn () => throw new ConnectionException('down'));
+
+    expect($capabilities->supportsTools('ollama', 'anything'))->toBeFalse()->and($capabilities->supportsTools('gemini', 'any'))->toBeTrue();
 });

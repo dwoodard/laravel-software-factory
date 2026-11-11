@@ -103,6 +103,7 @@ export type AgentSettings = {
     model: string | null;
     reasoning: string | null;
     defaults: { provider: string | null; model: string | null };
+    tools_supported: boolean;
     context: { window: number; compact_at_pct: number; force_at_pct: number; bar: 'inline' | 'full' | 'hidden' };
 };
 

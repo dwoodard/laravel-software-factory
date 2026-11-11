@@ -30,7 +30,11 @@ const tabs: [SettingsTab, string][] = [
 const form = ref({ name: '', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
-const providers = ref<{ name: string; configured: boolean; models: string[] }[]>([]);
+type ModelOption = { id: string; tools: boolean | null };
+type ProviderList = { name: string; local: boolean; configured: boolean; models: ModelOption[] };
+const providers = ref<ProviderList[]>([]);
+const loadingModels = ref(false);
+const modelFilter = ref('');
 
 watch(
     () => props.settings?.agent,
@@ -44,17 +48,36 @@ watch(
     { immediate: true },
 );
 
+async function loadModels(refresh = false) {
+    loadingModels.value = true;
+    try {
+        const res = await fetch(`${props.base}/models${refresh ? '?refresh=1' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        if (res.ok) providers.value = (await res.json()).providers;
+    } finally {
+        loadingModels.value = false;
+    }
+}
+
 watch(
     () => [open.value, tab.value],
-    async () => {
-        if (open.value && tab.value === 'model' && !providers.value.length) {
-            const res = await fetch(`${props.base}/models`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-            if (res.ok) providers.value = (await res.json()).providers;
-        }
+    () => {
+        if (open.value && tab.value === 'model' && !providers.value.length) void loadModels();
     },
 );
 
-const modelsForProvider = computed(() => providers.value.find((p) => p.name === (form.value.provider || props.settings?.agent?.defaults.provider))?.models ?? []);
+const configuredProviders = computed(() => providers.value.filter((p) => p.configured));
+const activeProvider = computed(() => form.value.provider || props.settings?.agent?.defaults.provider || '');
+const modelOptions = computed<ModelOption[]>(() => {
+    const listed = providers.value.find((p) => p.name === activeProvider.value)?.models ?? [];
+    // A model saved earlier that the provider no longer lists must stay selectable, not silently disappear.
+    return form.value.model && !listed.some((m) => m.id === form.value.model) ? [{ id: form.value.model, tools: null }, ...listed] : listed;
+});
+const visibleModels = computed(() => modelOptions.value.filter((m) => m.id === form.value.model || m.id.toLowerCase().includes(modelFilter.value.toLowerCase())));
+const selectedModel = computed(() => modelOptions.value.find((m) => m.id === form.value.model));
+const defaultNoTools = computed(() => {
+    const model = props.settings?.agent?.defaults.model;
+    return !!model && providers.value.find((p) => p.name === activeProvider.value)?.models.find((m) => m.id === model)?.tools === false;
+});
 const filteredTools = computed(() => (props.settings?.tools ?? []).filter((t) => t.name.toLowerCase().includes(toolSearch.value.toLowerCase())));
 const options = { preserveScroll: true, preserveState: true, onSuccess: () => emit('refresh') };
 
@@ -112,19 +135,35 @@ const err = (key: string) => props.errors[key];
                     <!-- Model -->
                     <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
                         <p class="text-muted-foreground">
-                            Default: {{ settings?.agent?.defaults.provider }} {{ settings?.agent?.defaults.model }}. Leave empty to use the default.
+                            Leave a choice on Default to use the factory default ({{ settings?.agent?.defaults.provider }} {{ settings?.agent?.defaults.model }}).
                             Hosted Ollama models (names with "cloud") are not listed.
                         </p>
+                        <p v-if="selectedModel?.tools === false || (!form.model && defaultNoTools)" class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
+                            This model cannot call tools. The agent will answer without its tools.
+                        </p>
+
                         <label class="block">Provider
-                            <select v-model="form.provider" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
-                                <option value="">Default</option>
-                                <option v-for="p in providers" :key="p.name" :value="p.name">{{ p.name }}{{ p.configured ? '' : ' (not configured)' }}</option>
+                            <select v-model="form.provider" class="mt-1 w-full rounded-md border bg-background px-2 py-1" @change="form.model = ''">
+                                <option value="">Default ({{ settings?.agent?.defaults.provider }})</option>
+                                <option v-for="p in configuredProviders" :key="p.name" :value="p.name">{{ p.name }}{{ p.local ? ' (local)' : '' }}</option>
                             </select>
                         </label>
-                        <label class="block">Model
-                            <input v-model="form.model" list="lsf-models" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Default" />
-                            <datalist id="lsf-models"><option v-for="m in modelsForProvider" :key="m" :value="m" /></datalist>
-                        </label>
+
+                        <div class="block">
+                            <div class="flex items-center justify-between">
+                                <label for="lsf-model">Model</label>
+                                <button type="button" class="text-xs underline" :disabled="loadingModels" @click="loadModels(true)">{{ loadingModels ? 'Loading…' : 'Reload list' }}</button>
+                            </div>
+                            <input v-if="modelOptions.length > 12" v-model="modelFilter" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Filter models" aria-label="Filter models" />
+                            <select id="lsf-model" v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                                <option value="">Default{{ settings?.agent?.defaults.model && !form.provider ? ` (${settings.agent.defaults.model})` : '' }}</option>
+                                <option v-for="m in visibleModels" :key="m.id" :value="m.id">{{ m.id }}{{ m.tools === false ? ' · no tools' : '' }}</option>
+                            </select>
+                            <p v-if="!loadingModels && !modelOptions.length" class="mt-1 text-xs text-muted-foreground">
+                                No models were listed for this provider. Check that it is running or that its key is set, then reload.
+                            </p>
+                        </div>
+
                         <label class="block">Reasoning
                             <select v-model="form.reasoning" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
                                 <option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
@@ -148,6 +187,9 @@ const err = (key: string) => props.errors[key];
 
                     <!-- Tools -->
                     <div v-else-if="tab === 'tools'" class="space-y-3">
+                        <p v-if="settings?.agent && !settings.agent.tools_supported" class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
+                            The current model cannot call tools, so the agent answers without them. Pick a model that supports tools in the Model tab.
+                        </p>
                         <p class="text-muted-foreground">Tools the agent may use. Tool execution is not built yet, so this records what is allowed.</p>
                         <input v-model="toolSearch" placeholder="Search tools" class="w-full rounded-md border bg-background px-2 py-1" aria-label="Search tools" />
                         <p v-if="!settings?.tools.length" class="text-muted-foreground">No tools are registered.</p>
