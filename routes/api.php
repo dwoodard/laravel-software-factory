@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\WorkflowRunController;
 use App\Http\Controllers\Api\WorkflowRunResultController;
 use App\Http\Controllers\Api\WorkItemController;
 use App\Http\Controllers\Api\WorkItemExecutionController;
+use App\Support\AgentPresets;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,7 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::apiResource('work-items.workflow-runs', WorkflowRunController::class)->shallow()->parameters(['work-items' => 'work_item', 'workflow-runs' => 'workflow_run']);
     Route::apiResource('workflow-runs.step-runs', StepRunController::class)->shallow()->parameters(['workflow-runs' => 'workflow_run', 'step-runs' => 'step_run']);
     Route::apiResource('step-runs.approval-requests', ApprovalRequestController::class)->shallow()->parameters(['step-runs' => 'step_run', 'approval-requests' => 'approval_request']);
+    Route::get('factory-presets', fn () => response()->json(['data' => collect(AgentPresets::all())->map(fn ($p, $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values()]));
     Route::get('factories/{factory}/runs', FactoryRunController::class);
     Route::get('workflow-runs/{workflow_run}/result', WorkflowRunResultController::class);
     Route::post('factories/{factory}/open-link', FactoryOpenLinkController::class);

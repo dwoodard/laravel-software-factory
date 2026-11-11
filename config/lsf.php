@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\AgentPresets;
+
 return [
     'admin_emails' => array_filter(array_map('trim', explode(',', (string) env('LSF_ADMIN_EMAILS', 'admin@admin.com')))),
     'agent_runtime' => env('LSF_AGENT_RUNTIME', 'laravel-ai'),
@@ -10,7 +12,7 @@ return [
         'runtime' => env('LSF_AGENT_RUNTIME', 'laravel-ai'),
         'provider' => env('LSF_AGENT_PROVIDER'),
         'model' => env('LSF_AGENT_MODEL'),
-        'instructions' => env('LSF_AGENT_INSTRUCTIONS', 'You are the agent of a software factory. Help the developer understand and improve the project. Be concise and say when you are unsure.'),
+        'instructions' => env('LSF_AGENT_INSTRUCTIONS') ?: AgentPresets::general(),
     ],
     // Longer than the job timeout (300s). A run or turn older than this with no progress is treated as interrupted.
     'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 600),

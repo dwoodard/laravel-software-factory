@@ -69,7 +69,14 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 - [x] Laravel AI runtime working (verified live on local Ollama)
 - [x] Redis retry and job timeout set for long runs
 - [x] Recovery for stuck `running` runs and `thinking` conversations (needs the scheduler running)
-- [ ] Tools passed to the model, and a tool executor
+- [x] Tool framework: registry, executor (enabled + approved + validated + recorded), context-bound platform tools passed to the model in conversations
+- [x] Shared operations layer for pages and work items (people and agents call the same code, with an actor)
+- [x] Action-bound approvals for agents (single use, expiring, only a person decides), shown in the client
+- [x] Factory presets with real agent prompts (`lsf factory presets`, `--preset=`), real seed data
+- [ ] Move the remaining operations (settings, cron, models) into the shared layer and expose them as tools
+- [ ] Tool groups and schemas in Settings, write-tool rate limits, idempotency by tool call id
+- [ ] Tools for one-shot work-item runs (only conversations use tools today)
+- [ ] Workspace model (server-owned checkouts) and file/git tools
 - [ ] Context from the agent's context field used in prompts
 - [x] Compaction settings (start and force thresholds) stored on the agent's context
 - [ ] Actual compaction (summaries) using those thresholds

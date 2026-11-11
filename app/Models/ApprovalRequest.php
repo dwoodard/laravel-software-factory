@@ -28,11 +28,19 @@ final class ApprovalRequest extends Model implements ProjectScoped
     {
         return [
             'requested_action' => 'array',
+            'expires_at' => 'datetime',
+            'decided_at' => 'datetime',
         ];
+    }
+
+    /** @return BelongsTo<FactoryInstance, $this> */
+    public function factoryInstance(): BelongsTo
+    {
+        return $this->belongsTo(FactoryInstance::class, 'factory_id');
     }
 
     public function owningProject(): Project
     {
-        return $this->stepRun->owningProject();
+        return $this->factory_id ? $this->factoryInstance->project : $this->stepRun->owningProject();
     }
 }

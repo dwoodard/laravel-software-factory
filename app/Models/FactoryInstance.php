@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
+use App\Support\AgentPresets;
 use App\Tools\ToolRegistry;
 use Database\Factories\FactoryInstanceFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -63,11 +64,18 @@ final class FactoryInstance extends Model implements ProjectScoped
         return $this->hasMany(Conversation::class, 'factory_id');
     }
 
-    /** Give a new factory an agent built from the configured defaults. */
-    public function createDefaultAgent(): Agent
+    /** Give a new factory an agent built from the configured defaults, or from a preset's agent and prompt. */
+    public function createDefaultAgent(?string $preset = null): Agent
     {
         ToolRegistry::sync();
-        $agent = $this->agents()->create(config('lsf.default_agent'));
+        $values = config('lsf.default_agent');
+
+        if ($preset) {
+            $values['name'] = AgentPresets::get($preset)['agent'];
+            $values['instructions'] = AgentPresets::get($preset)['instructions'];
+        }
+
+        $agent = $this->agents()->create($values);
         $agent->tools()->sync(
             ToolDefinition::query()->whereIn('name', config('lsf.default_tools'))->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
         );

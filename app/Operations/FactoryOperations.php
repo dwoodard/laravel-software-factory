@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Operations;
+
+use App\Models\ApprovalRequest;
+use App\Models\FactoryInstance;
+use App\Models\Page;
+use App\Models\WorkItem;
+use App\Services\Activity;
+
+/**
+ * The shared operations layer for one factory. The browser controllers (people) and the agent tools call
+ * exactly these methods, so every rule, approval and audit entry lives in one place.
+ *
+ * Operations never trust the caller to scope them: they only reach records of this factory.
+ */
+final class FactoryOperations
+{
+    public const APPROVAL_TTL_HOURS = 24;
+
+    private function __construct(private readonly FactoryInstance $factory) {}
+
+    public static function for(FactoryInstance $factory): self
+    {
+        return new self($factory);
+    }
+
+    public function record(Actor $actor, string $kind, string $summary, ?string $subject = null): void
+    {
+        Activity::record($this->factory, $kind, $summary, $actor->user, $subject, [], $actor->label());
+    }
+
+    // --- approvals -----------------------------------------------------------------------------------------
+
+    /**
+     * Agents need a person's approval, bound to this exact action (the key). An approval is used once and expires.
+     * People are never asked.
+     *
+     * @throws ApprovalRequired
+     */
+    public function requireApproval(Actor $actor, string $key, string $summary): void
+    {
+        if (! $actor->isAgent()) {
+            return;
+        }
+
+        $open = fn () => ApprovalRequest::query()->where('factory_id', $this->factory->id)->where('key', $key)->where('expires_at', '>', now());
+
+        $approved = $open()->where('status', 'approved')->orderBy('id')->first();
+        if ($approved && ApprovalRequest::query()->whereKey($approved->id)->where('status', 'approved')->update(['status' => 'consumed']) === 1) {
+            $this->record($actor, 'approval.consumed', "Used approval {$approved->id}: {$summary}");
+
+            return;
+        }
+
+        $pending = $open()->where('status', 'pending')->first();
+        if ($pending) {
+            throw new ApprovalRequired($pending->id, $summary);
+        }
+
+        $request = ApprovalRequest::query()->create([
+            'factory_id' => $this->factory->id, 'key' => $key, 'summary' => $summary, 'status' => 'pending',
+            'expires_at' => now()->addHours(self::APPROVAL_TTL_HOURS),
+        ]);
+        $this->record($actor, 'approval.requested', $summary);
+
+        throw new ApprovalRequired($request->id, $summary);
+    }
+
+    /** Only a person decides. A pending, unexpired request can be decided once. */
+    public function decideApproval(Actor $actor, ApprovalRequest $approval, bool $approve): void
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can decide an approval.');
+        }
+
+        $status = $approve ? 'approved' : 'denied';
+        $claimed = ApprovalRequest::query()->whereKey($approval->id)->where('status', 'pending')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->update(['status' => $status, 'decided_by_user_id' => $actor->user?->id, 'decided_at' => now()]);
+
+        if ($claimed !== 1) {
+            throw new OperationException('invalid', 'This request was already decided or has expired.');
+        }
+
+        $this->record($actor, 'approval.decided', "Approval {$approval->id} {$status}");
+    }
+
+    // --- pages ---------------------------------------------------------------------------------------------
+
+    /** @param array{title: string, kind?: string, parent_id?: int|null, html?: string|null} $data */
+    public function pageCreate(Actor $actor, array $data): Page
+    {
+        $parentId = $data['parent_id'] ?? null;
+        if ($parentId && ! $this->factory->pages()->where('kind', 'folder')->whereKey($parentId)->exists()) {
+            throw new OperationException('not_found', 'No such folder in this factory.');
+        }
+
+        $page = $this->factory->pages()->create([
+            'title' => $data['title'], 'kind' => $data['kind'] ?? 'page', 'parent_id' => $parentId,
+            'html' => $data['html'] ?? '', 'updated_by' => $actor->name(),
+        ]);
+        $this->record($actor, 'page.created', "Page created: {$page->title}", "page:{$page->id}");
+
+        return $page;
+    }
+
+    /** @param array{title?: string, html?: string|null} $data */
+    public function pageUpdate(Actor $actor, Page $page, array $data): Page
+    {
+        $this->own($page);
+        $page->update($data + ['updated_by' => $actor->name()]);
+        $this->record($actor, 'page.updated', "Page updated: {$page->title}", "page:{$page->id}");
+
+        return $page;
+    }
+
+    public function pageFind(int $id, ?string $kind = null): Page
+    {
+        return $this->factory->pages()->when($kind, fn ($q) => $q->where('kind', $kind))->whereKey($id)->first()
+            ?? throw new OperationException('not_found', 'No such page in this factory.');
+    }
+
+    /**
+     * Deleting a folder that has content is consequential, so an agent needs approval for it.
+     *
+     * @return int how many pages and folders were deleted
+     */
+    public function pageDelete(Actor $actor, Page $page): int
+    {
+        $this->own($page);
+        $count = 1 + $this->descendants($page);
+
+        if ($count > 1) {
+            $this->requireApproval($actor, "page.delete {$page->id} {$count}", "Delete folder \"{$page->title}\" and ".($count - 1).' item(s) inside it');
+        }
+
+        $page->delete();
+        $this->record($actor, 'page.deleted', "Deleted \"{$page->title}\"".($count > 1 ? ' and '.($count - 1).' item(s)' : ''));
+
+        return $count;
+    }
+
+    // --- work items ----------------------------------------------------------------------------------------
+
+    /** @param array{title: string, description?: string|null, conversation_id?: string|null} $data */
+    public function workItemCreate(Actor $actor, array $data): WorkItem
+    {
+        $item = $this->factory->workItems()->create([
+            'title' => $data['title'], 'description' => $data['description'] ?? null, 'conversation_id' => $data['conversation_id'] ?? null,
+        ]);
+        $this->record($actor, 'work-item.created', "Work item created: {$item->title}", "work-item:{$item->id}");
+
+        return $item;
+    }
+
+    private function own(Page $page): void
+    {
+        if ($page->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such page in this factory.');
+        }
+    }
+
+    private function descendants(Page $page): int
+    {
+        $count = 0;
+        $frontier = [$page->id];
+
+        while ($frontier) {
+            $children = Page::query()->whereIn('parent_id', $frontier)->pluck('id')->all();
+            $count += count($children);
+            $frontier = $children;
+        }
+
+        return $count;
+    }
+}

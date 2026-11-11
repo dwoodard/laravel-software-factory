@@ -59,7 +59,7 @@ class FactoryController extends Controller
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'settings' => Inertia::optional(fn () => FactorySettingsController::payload($factory)),
             'approvals' => Inertia::optional(fn () => ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
-                'id' => $a->id, 'status' => $a->status, 'action' => $a->requested_action, 'work_item' => $a->stepRun->workflowRun->workItem->title, 'created_at' => $a->created_at?->toIso8601String(),
+                'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
             ])->values()),
             'activity' => Inertia::optional(fn () => $factory->events()->orderByDesc('id')->limit(100)->get()->map(fn (FactoryEvent $e) => [
                 'id' => $e->id, 'actor' => $e->actor, 'kind' => $e->kind, 'subject' => $e->subject, 'summary' => $e->summary, 'at' => $e->getAttribute('created_at')?->toIso8601String(),

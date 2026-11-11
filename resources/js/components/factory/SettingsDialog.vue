@@ -188,8 +188,8 @@ const err = (key: string) => props.errors[key];
                     <div v-else-if="tab === 'approvals'" class="space-y-3">
                         <p v-if="!(approvals ?? []).length" class="text-muted-foreground">No approval requests. Requests appear when a workflow step needs a human decision.</p>
                         <article v-for="a in approvals ?? []" :key="a.id" class="rounded-md border p-3">
-                            <div class="flex items-center justify-between"><span class="font-medium">{{ a.work_item }}</span><Badge variant="secondary">{{ a.status }}</Badge></div>
-                            <pre class="mt-2 text-xs whitespace-pre-wrap">{{ JSON.stringify(a.action, null, 2) }}</pre>
+                            <div class="flex items-center justify-between"><span class="font-medium">{{ a.summary ?? a.work_item }}</span><Badge variant="secondary">{{ a.status }}</Badge></div>
+                            <pre v-if="a.action" class="mt-2 text-xs whitespace-pre-wrap">{{ JSON.stringify(a.action, null, 2) }}</pre>
                             <div v-if="a.status === 'pending'" class="mt-2 flex gap-2">
                                 <Button size="sm" @click="decide(a, 'approve')">Approve</Button>
                                 <Button size="sm" variant="outline" @click="decide(a, 'deny')">Deny</Button>

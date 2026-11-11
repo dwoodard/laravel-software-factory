@@ -227,9 +227,12 @@ if ($command === 'login') {
         $name = $argv[3] ?? fail('Usage: lsf factory create <name> [--mission=...] [--temporary]');
         $opts = array_slice($argv, 4);
         $mission = null;
+        $preset = null;
         foreach ($opts as $o) {
             if (str_starts_with($o, '--mission=')) {
                 $mission = substr($o, 10);
+            } elseif (str_starts_with($o, '--preset=')) {
+                $preset = substr($o, 9);
             }
         }
         $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
@@ -237,9 +240,16 @@ if ($command === 'login') {
             'name' => $name,
             'slug' => $slug,
             'mission' => $mission,
-            'lifecycle' => in_array('--temporary', $opts, true) ? 'temporary' : 'persistent',
+            'preset' => $preset,
+            'lifecycle' => in_array('--temporary', $opts, true) ? 'temporary' : ($preset ? null : 'persistent'),
         ]));
         echo "Created factory \"{$created['data']['name']}\" ({$created['data']['lifecycle']}).\n";
+    } elseif ($sub === 'presets') {
+        [, $presets] = api('GET', 'factory-presets');
+        foreach ($presets['data'] as $p) {
+            echo sprintf("%-16s %-11s %s\n", $p['key'], $p['lifecycle'], $p['mission']);
+        }
+        echo "\nCreate one with: lsf factory create <name> --preset=<key>\n";
     } elseif ($sub === 'use') {
         $slug = $argv[3] ?? fail('Usage: lsf factory use <slug>');
         $factory = findFactory($project, $slug);
@@ -247,7 +257,7 @@ if ($command === 'login') {
         file_put_contents($configDir.'/.gitignore', "local.yaml\n");
         echo "Using factory \"{$factory['name']}\". Open it with: lsf open\n";
     } else {
-        fail('Usage: lsf factory list | create <name> | use <slug>');
+        fail('Usage: lsf factory list | presets | create <name> [--preset=<key>] | use <slug>');
     }
 } elseif ($command === 'run') {
     $project = currentProject($projectFile);
@@ -323,5 +333,5 @@ if ($command === 'login') {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: lsf login | init | status | factory list|create|use | run \"...\" | runs | result <id> | open\n";
+    echo "Usage: lsf login | init | status | factory list|presets|create|use | run \"...\" | runs | result <id> | open\n";
 }

@@ -8,6 +8,8 @@ use App\Jobs\ReplyToConversation;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\WorkItem;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Services\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,8 +58,11 @@ class ConversationController extends Controller
         Gate::authorize('view', $factory);
         $data = $request->validate(['title' => ['required', 'string', 'max:255'], 'description' => ['nullable', 'string', 'max:20000']]);
 
-        $item = $factory->workItems()->create($data + ['conversation_id' => $conversation->id]);
-        Activity::record($factory, 'work-item.created', "Work item created: {$item->title}", $request->user(), "work-item:{$item->id}");
+        $item = FactoryOperations::for($factory)->workItemCreate(Actor::human($request->user()), [
+            'title' => $data['title'],
+            'description' => $data['description'] ?? null,
+            'conversation_id' => $conversation->id,
+        ]);
 
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id, 'item' => $item->id]);
     }

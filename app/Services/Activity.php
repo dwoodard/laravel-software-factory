@@ -11,11 +11,11 @@ use App\Models\User;
 class Activity
 {
     /** @param  array<string, mixed>  $payload */
-    public static function record(FactoryInstance $factory, string $kind, string $summary, ?User $user = null, ?string $subject = null, array $payload = []): FactoryEvent
+    public static function record(FactoryInstance $factory, string $kind, string $summary, ?User $user = null, ?string $subject = null, array $payload = [], ?string $actor = null): FactoryEvent
     {
         $event = $factory->events()->create([
             'user_id' => $user?->id,
-            'actor' => $user ? $user->name : 'system',
+            'actor' => $actor ?? ($user ? $user->name : 'system'),
             'kind' => $kind,
             'subject' => $subject,
             'summary' => $summary,

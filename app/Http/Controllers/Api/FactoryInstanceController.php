@@ -8,10 +8,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\FactoryInstanceResource;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Support\AgentPresets;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class FactoryInstanceController extends Controller
 {
@@ -25,10 +27,17 @@ class FactoryInstanceController extends Controller
     public function store(Request $request, Project $project): JsonResponse
     {
         Gate::authorize('view', $project);
-        $data = $request->validate($this->rules());
+        $data = $request->validate($this->rules() + ['preset' => ['sometimes', 'nullable', Rule::in(array_keys(AgentPresets::all()))]]);
+        $preset = $data['preset'] ?? null;
+        unset($data['preset']);
+
+        if ($preset) {
+            $p = AgentPresets::get($preset);
+            $data += ['mission' => $p['mission'], 'lifecycle' => $p['lifecycle'], 'settings' => ['preset' => $preset]];
+        }
 
         $factory = $project->factories()->create($data);
-        $factory->createDefaultAgent();
+        $factory->createDefaultAgent($preset);
 
         return (new FactoryInstanceResource($factory->refresh()))->response()->setStatusCode(201);
     }

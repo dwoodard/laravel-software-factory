@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Models\Agent;
 use App\Models\FactoryInstance;
+use App\Support\AgentPresets;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -24,7 +25,7 @@ class AgentFactory extends Factory
             'runtime' => 'laravel-ai',
             'provider' => null,
             'model' => null,
-            'instructions' => fake()->sentence(),
+            'instructions' => AgentPresets::general(),
             'settings' => [],
         ];
     }

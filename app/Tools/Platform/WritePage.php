@@ -2,6 +2,8 @@
 
 namespace App\Tools\Platform;
 
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -51,14 +53,12 @@ final class WritePage implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $values = ['title' => $input['title'], 'html' => $input['html'], 'updated_by' => $context->agent->name];
+        $ops = FactoryOperations::for($context->factory);
+        $actor = Actor::agent($context->agent);
 
-        if (! empty($input['id'])) {
-            $page = $context->factory->pages()->where('kind', 'page')->whereKey($input['id'])->first() ?? throw new \RuntimeException('No such page in this factory.');
-            $page->update($values);
-        } else {
-            $page = $context->factory->pages()->create($values + ['kind' => 'page']);
-        }
+        $page = ! empty($input['id'])
+            ? $ops->pageUpdate($actor, $ops->pageFind((int) $input['id'], 'page'), ['title' => $input['title'], 'html' => $input['html']])
+            : $ops->pageCreate($actor, ['title' => $input['title'], 'kind' => 'page', 'html' => $input['html']]);
 
         return ['id' => $page->id, 'title' => $page->title];
     }

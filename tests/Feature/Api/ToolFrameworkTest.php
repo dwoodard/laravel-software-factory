@@ -2,13 +2,18 @@
 
 use App\Agents\FactoryAgent;
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolCall;
 use App\Models\ToolDefinition;
 use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use App\Tools\AgentToolAdapter;
 use App\Tools\Platform\CreateWorkItem;
+use App\Tools\Platform\DeletePage;
 use App\Tools\Platform\ListWorkItems;
 use App\Tools\Platform\ReadPage;
 use App\Tools\Platform\WritePage;
@@ -35,7 +40,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(5)->and(ToolDefinition::where('approved', true)->count())->toBe(5)
+    expect(ToolDefinition::count())->toBe(6)->and(ToolDefinition::where('approved', true)->count())->toBe(6)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -147,4 +152,77 @@ test('a bad filter is refused with the allowed values so the model can retry', f
     expect($executor->execute(app(ListWorkItems::class), $context, ['status' => 'open']))->toHaveKey('error')
         ->and($executor->execute(app(ListWorkItems::class), $context, ['status' => 'pending'])['work_items'])->toHaveCount(1)
         ->and($executor->execute(app(ListWorkItems::class), $context, [])['work_items'])->toHaveCount(1);
+});
+
+test('a preset gives a factory its mission, lifecycle and a real agent prompt', function () {
+    $me = User::factory()->create();
+    $project = grant(Project::factory()->create(), $me);
+    Sanctum::actingAs($me);
+
+    $this->getJson('/api/v1/factory-presets')->assertOk()->assertJsonCount(5, 'data')->assertJsonPath('data.0.key', 'code-review');
+
+    $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Fix login test', 'slug' => 'fix-login', 'preset' => 'test-fixer'])->assertCreated()
+        ->assertJsonPath('data.lifecycle', 'temporary')->json('data.id');
+    $agent = FactoryInstance::find($id)->agents()->firstOrFail();
+
+    expect($agent->name)->toBe('Test fixer')->and($agent->instructions)->toContain('failing test')->toContain('How you work:')->not->toContain('Lorem');
+    $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'X', 'slug' => 'x', 'preset' => 'nope'])->assertUnprocessable();
+});
+
+test('an agent needs approval to delete a folder with content, once per approval', function () {
+    $context = toolContext(['delete_page', 'list_pages']);
+    $factory = $context->factory;
+    $folder = $factory->pages()->create(['title' => 'Reports', 'kind' => 'folder']);
+    $factory->pages()->create(['title' => 'Q1', 'kind' => 'page', 'parent_id' => $folder->id]);
+    $executor = app(ToolExecutor::class);
+    $delete = app(DeletePage::class);
+
+    $first = $executor->execute($delete, $context, ['id' => $folder->id]);
+    $again = $executor->execute($delete, $context, ['id' => $folder->id]);
+
+    expect($first['approval_required'])->toBeTrue()->and($again['approval_id'])->toBe($first['approval_id'])
+        ->and($factory->pages()->count())->toBe(2)->and(ApprovalRequest::count())->toBe(1)
+        ->and(ToolCall::where('status', 'approval_required')->count())->toBe(2);
+
+    // The agent cannot approve its own request. A person can.
+    $approval = ApprovalRequest::firstOrFail();
+    expect(fn () => FactoryOperations::for($factory)->decideApproval(Actor::agent($context->agent), $approval, true))
+        ->toThrow(OperationException::class);
+    FactoryOperations::for($factory)->decideApproval(Actor::human(User::factory()->create()), $approval, true);
+
+    expect($executor->execute($delete, $context, ['id' => $folder->id])['deleted'])->toBe(2)->and($factory->pages()->count())->toBe(0)
+        ->and($approval->refresh()->status)->toBe('consumed');
+
+    // A second folder needs its own approval. The first one was used up.
+    $other = $factory->pages()->create(['title' => 'More', 'kind' => 'folder']);
+    $factory->pages()->create(['title' => 'x', 'parent_id' => $other->id]);
+    expect($executor->execute($delete, $context, ['id' => $other->id])['approval_required'])->toBeTrue()->and($factory->pages()->count())->toBe(2);
+});
+
+test('an agent may delete a single page and a person may delete a folder without being asked', function () {
+    $context = toolContext(['delete_page']);
+    $page = $context->factory->pages()->create(['title' => 'Note', 'kind' => 'page']);
+
+    expect(app(ToolExecutor::class)->execute(app(DeletePage::class), $context, ['id' => $page->id])['deleted'])->toBe(1);
+
+    $folder = $context->factory->pages()->create(['title' => 'F', 'kind' => 'folder']);
+    $context->factory->pages()->create(['title' => 'child', 'parent_id' => $folder->id]);
+    $deleted = FactoryOperations::for($context->factory)->pageDelete(Actor::human(User::factory()->create()), $folder);
+
+    expect($deleted)->toBe(2)->and(ApprovalRequest::count())->toBe(0);
+});
+
+test('an expired approval cannot be decided or used', function () {
+    $context = toolContext(['delete_page']);
+    $folder = $context->factory->pages()->create(['title' => 'F', 'kind' => 'folder']);
+    $context->factory->pages()->create(['title' => 'c', 'parent_id' => $folder->id]);
+    $executor = app(ToolExecutor::class);
+    $delete = app(DeletePage::class);
+
+    $executor->execute($delete, $context, ['id' => $folder->id]);
+    $this->travel(25)->hours();
+
+    expect(fn () => FactoryOperations::for($context->factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true))
+        ->toThrow(OperationException::class);
+    expect($executor->execute($delete, $context, ['id' => $folder->id])['approval_required'])->toBeTrue()->and(ApprovalRequest::count())->toBe(2);
 });

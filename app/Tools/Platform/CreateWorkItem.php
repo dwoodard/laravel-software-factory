@@ -2,6 +2,8 @@
 
 namespace App\Tools\Platform;
 
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -50,7 +52,7 @@ final class CreateWorkItem implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $item = $context->factory->workItems()->create([
+        $item = FactoryOperations::for($context->factory)->workItemCreate(Actor::agent($context->agent), [
             'title' => $input['title'],
             'description' => $input['description'] ?? null,
             'conversation_id' => $context->conversation?->id,

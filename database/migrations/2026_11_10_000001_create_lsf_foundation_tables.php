@@ -194,11 +194,16 @@ return new class extends Migration
 
         Schema::create('lsf_approval_requests', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('step_run_id')->constrained('lsf_step_runs')->cascadeOnDelete();
+            // An approval is bound to one exact action in one factory. A workflow step is optional context.
+            $table->foreignId('factory_id')->nullable()->constrained('lsf_factories')->cascadeOnDelete();
+            $table->foreignId('step_run_id')->nullable()->constrained('lsf_step_runs')->cascadeOnDelete();
+            $table->string('key')->nullable()->index();
+            $table->string('summary')->nullable();
             $table->foreignId('requested_by_user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('decided_by_user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->string('status')->default('pending');
-            $table->json('requested_action');
+            $table->json('requested_action')->nullable();
+            $table->timestamp('expires_at')->nullable();
             $table->timestamp('decided_at')->nullable();
             $table->timestamps();
         });

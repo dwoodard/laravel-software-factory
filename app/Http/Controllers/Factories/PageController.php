@@ -6,7 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\Page;
-use App\Services\Activity;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -18,10 +19,7 @@ class PageController extends Controller
     {
         Gate::authorize('view', $factory);
         $data = $request->validate(['title' => ['required', 'string', 'max:255'], 'kind' => ['sometimes', 'in:page,folder'], 'parent_id' => ['nullable', 'integer'], 'html' => ['nullable', 'string', 'max:500000']]);
-        $parent = isset($data['parent_id']) ? $factory->pages()->where('kind', 'folder')->whereKey($data['parent_id'])->firstOrFail() : null;
-
-        $page = $factory->pages()->create(['title' => $data['title'], 'kind' => $data['kind'] ?? 'page', 'parent_id' => $parent?->id, 'html' => $data['html'] ?? '', 'updated_by' => $request->user()->name]);
-        Activity::record($factory, 'page.created', "Page created: {$page->title}", $request->user(), "page:{$page->id}");
+        $page = $this->operations($factory)->pageCreate($this->actor($request), $data);
 
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'page' => $page->id]);
     }
@@ -30,8 +28,7 @@ class PageController extends Controller
     {
         Gate::authorize('view', $factory);
         $data = $request->validate(['title' => ['sometimes', 'string', 'max:255'], 'html' => ['sometimes', 'nullable', 'string', 'max:500000']]);
-        $page->update($data + ['updated_by' => $request->user()->name]);
-        Activity::record($factory, 'page.updated', "Page updated: {$page->title}", $request->user(), "page:{$page->id}");
+        $this->operations($factory)->pageUpdate($this->actor($request), $page, $data);
 
         return back();
     }
@@ -39,8 +36,7 @@ class PageController extends Controller
     public function destroy(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $page->delete();
-        Activity::record($factory, 'page.deleted', "Page deleted: {$page->title}", $request->user());
+        $this->operations($factory)->pageDelete($this->actor($request), $page);
 
         return redirect()->route('lsf.factories.show', $factory->uuid);
     }
@@ -55,5 +51,15 @@ class PageController extends Controller
         $request->merge(['message' => "[Button pressed on page \"{$page->title}\"] ".$data['message']]);
 
         return $conversations->message($request, $factory, $conversation);
+    }
+
+    private function operations(FactoryInstance $factory): FactoryOperations
+    {
+        return FactoryOperations::for($factory);
+    }
+
+    private function actor(Request $request): Actor
+    {
+        return Actor::human($request->user());
     }
 }

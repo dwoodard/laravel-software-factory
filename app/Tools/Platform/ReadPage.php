@@ -2,6 +2,7 @@
 
 namespace App\Tools\Platform;
 
+use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -46,7 +47,7 @@ final class ReadPage implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $page = $context->factory->pages()->where('kind', 'page')->whereKey($input['id'])->first() ?? throw new \RuntimeException('No such page in this factory.');
+        $page = FactoryOperations::for($context->factory)->pageFind((int) $input['id'], 'page');
 
         return ['id' => $page->id, 'title' => $page->title, 'html' => (string) $page->html];
     }

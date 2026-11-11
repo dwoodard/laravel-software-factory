@@ -3,6 +3,7 @@
 namespace App\Tools;
 
 use App\Models\ToolCall;
+use App\Operations\ApprovalRequired;
 use App\Services\Activity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +34,13 @@ class ToolExecutor
             $result = $tool->handle($context, ToolRegistry::validate($tool, $input));
 
             return $this->finish($context, $name, 'completed', $input, $result, null, $started);
+        } catch (ApprovalRequired $e) {
+            $this->finish($context, $name, 'approval_required', $input, null, $e->summary, $started);
+
+            return [
+                'approval_required' => true, 'approval_id' => $e->approvalId, 'summary' => $e->summary,
+                'message' => 'A person must approve this in the factory settings before it can happen. Tell them, and try again after they approve.',
+            ];
         } catch (ValidationException $e) {
             return $this->finish($context, $name, 'failed', $input, null, 'Invalid arguments: '.collect($e->errors())->flatten()->implode(' '), $started);
         } catch (Throwable $e) {

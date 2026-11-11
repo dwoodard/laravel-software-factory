@@ -120,8 +120,9 @@ export type SettingsPayload = { agent: AgentSettings | null; tools: ToolSetting[
 export type ApprovalView = {
     id: number;
     status: string;
-    action: Record<string, unknown>;
-    work_item: string;
+    summary: string | null;
+    action: Record<string, unknown> | null;
+    work_item: string | null;
     created_at: string | null;
 };
 

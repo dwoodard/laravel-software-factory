@@ -20,8 +20,8 @@ class WorkItemFactory extends Factory
     {
         return [
             'factory_id' => FactoryInstance::factory(),
-            'title' => fake()->sentence(4),
-            'description' => fake()->paragraph(),
+            'title' => fake()->randomElement(['Review the checkout changes', 'Fix the flaky payment test', 'Write release notes for 2.4', 'Triage last week\'s bug reports', 'Check error rates since the last deploy', 'Document the new settings page']),
+            'description' => fake()->randomElement(['Look at what changed and report anything risky.', 'Find the cause and propose the smallest fix.', 'Summarize the finished work for users.', null]),
             'status' => 'pending',
         ];
     }
