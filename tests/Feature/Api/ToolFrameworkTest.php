@@ -15,7 +15,9 @@ use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
+use App\Tools\Platform\Pages\CreateFolder;
 use App\Tools\Platform\Pages\DeletePage;
+use App\Tools\Platform\Pages\MovePage;
 use App\Tools\Platform\Pages\ReadPage;
 use App\Tools\Platform\Pages\WritePage;
 use App\Tools\Platform\Settings\GetSettings;
@@ -49,7 +51,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(16)->and(ToolDefinition::where('approved', true)->count())->toBe(16)
+    expect(ToolDefinition::count())->toBe(18)->and(ToolDefinition::where('approved', true)->count())->toBe(18)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -363,4 +365,24 @@ test('an agent lists the models it can switch to, with what each can do, and can
     // It then switches with update_settings.
     $executor->execute(app(UpdateSettings::class), $context, ['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b']);
     expect($executor->execute($tool, $context, [])['current'])->toBe(['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b']);
+});
+
+test('an agent organizes pages: creates folders, places pages in them and moves them, within its own factory', function () {
+    $context = toolContext(['create_folder', 'move_page', 'write_page']);
+    $executor = app(ToolExecutor::class);
+    $factory = $context->factory;
+
+    $folder = $executor->execute(app(CreateFolder::class), $context, ['title' => 'Reports']);
+    $inner = $executor->execute(app(CreateFolder::class), $context, ['title' => '2026', 'parent_id' => $folder['id']]);
+    $page = $executor->execute(app(WritePage::class), $context, ['title' => 'Q1', 'html' => '<p>x</p>', 'parent_id' => $inner['id']]);
+    expect($factory->pages()->find($page['id'])->parent_id)->toBe($inner['id']);
+
+    $move = app(MovePage::class);
+    expect($executor->execute($move, $context, ['id' => $page['id']])['parent_id'])->toBeNull();
+    expect($executor->execute($move, $context, ['id' => $page['id'], 'parent_id' => $folder['id']])['parent_id'])->toBe($folder['id']);
+    expect($executor->execute($move, $context, ['id' => $folder['id'], 'parent_id' => $inner['id']])['error'] ?? null)->not->toBeNull();
+
+    $foreign = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create()->pages()->create(['title' => 'Theirs', 'kind' => 'folder']);
+    expect($executor->execute($move, $context, ['id' => $page['id'], 'parent_id' => $foreign->id])['error'] ?? null)->not->toBeNull()
+        ->and($executor->execute($move, $context, ['id' => $foreign->id])['error'] ?? null)->not->toBeNull();
 });

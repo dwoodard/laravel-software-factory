@@ -11,12 +11,15 @@ use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Services\CronRunner;
 use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -207,4 +210,73 @@ test('the settings bundle is for people who can see the factory and says whether
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->assertJsonPath('can_manage', true);
     $this->actingAs($member)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->assertJsonPath('can_manage', false);
     $this->actingAs(User::factory()->create())->getJson("/factories/{$factory->uuid}/settings")->assertNotFound();
+});
+
+test('the conversation list names untitled conversations after their first message, hides empty ones, and starting again reuses an empty one', function () {
+    [$owner, $factory] = ownedFactory();
+    $agent = $factory->agents()->first();
+    $ops = FactoryOperations::for($factory);
+    $actor = Actor::human($owner);
+
+    $say = fn (string $conversationId, string $text) => DB::table('agent_conversation_messages')->insert([
+        'id' => (string) Str::uuid(), 'conversation_id' => $conversationId, 'participant_type' => User::class, 'participant_id' => $owner->id, 'agent' => 'x',
+        'role' => 'user', 'content' => $text, 'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $named = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 'Release planning', 'updated_at' => now()->subHour()]);
+    $untitled = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 'New conversation', 'updated_at' => now()->subMinutes(30)]);
+    $say($untitled->id, "**Inspect** how tools are registered\nand more");
+    $empty = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 'New conversation', 'started_by_user_id' => $owner->id, 'updated_at' => now()->subMinutes(5)]);
+
+    $titles = fn (?string $open = null) => collect($this->actingAs($owner)->get("/factories/{$factory->uuid}".($open ? "?conversation={$open}" : ''))->viewData('page')['props']['conversations'])->pluck('title', 'id');
+
+    // The empty one is hidden, and the untitled one is named from what was said.
+    expect($titles($named->id)->all())->toBe([$untitled->id => 'Inspect how tools are registered', $named->id => 'Release planning']);
+    // Open, an empty conversation is shown.
+    expect($titles($empty->id))->toHaveKey($empty->id);
+
+    // Starting again gives the empty one back instead of adding another.
+    $before = $factory->conversations()->count();
+    expect($ops->conversationStart($actor)->id)->toBe($empty->id)->and($factory->conversations()->count())->toBe($before);
+
+    // Once it has a message, starting creates a new one.
+    $say($empty->id, 'hello');
+    expect($ops->conversationStart($actor)->id)->not->toBe($empty->id)->and($factory->conversations()->count())->toBe($before + 1);
+});
+
+test('pages and folders can be moved, renamed and duplicated like files, but never into themselves or another factory', function () {
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $base = "/factories/{$factory->uuid}/pages";
+
+    $docs = $factory->pages()->create(['title' => 'Docs', 'kind' => 'folder']);
+    $guides = $factory->pages()->create(['title' => 'Guides', 'kind' => 'folder', 'parent_id' => $docs->id]);
+    $page = $factory->pages()->create(['title' => 'Intro', 'kind' => 'page', 'html' => '<p>hi</p>']);
+    [, $other] = ownedFactory();
+    $foreign = $other->pages()->create(['title' => 'Elsewhere', 'kind' => 'folder']);
+
+    // Into a folder, then back to the top level.
+    $this->actingAs($member)->patch("{$base}/{$page->id}/move", ['parent_id' => $guides->id])->assertRedirect();
+    expect($page->refresh()->parent_id)->toBe($guides->id);
+    $this->actingAs($owner)->patch("{$base}/{$page->id}/move", ['parent_id' => null])->assertRedirect();
+    expect($page->refresh()->parent_id)->toBeNull();
+
+    // Refused: into a page, into itself, into its own subfolder, into another factory's folder.
+    $this->actingAs($owner)->patch("{$base}/{$guides->id}/move", ['parent_id' => $page->id])->assertSessionHasErrors('parent_id');
+    $this->actingAs($owner)->patch("{$base}/{$docs->id}/move", ['parent_id' => $docs->id])->assertSessionHasErrors('parent_id');
+    $this->actingAs($owner)->patch("{$base}/{$docs->id}/move", ['parent_id' => $guides->id])->assertSessionHasErrors('parent_id');
+    $this->actingAs($owner)->patch("{$base}/{$page->id}/move", ['parent_id' => $foreign->id])->assertSessionHasErrors('parent_id');
+    expect($docs->refresh()->parent_id)->toBeNull()->and($page->refresh()->parent_id)->toBeNull();
+
+    // Rename, and duplicate (pages only).
+    $this->actingAs($member)->patch("{$base}/{$page->id}", ['title' => 'Introduction'])->assertRedirect();
+    $this->actingAs($member)->post("{$base}/{$page->id}/duplicate")->assertRedirect();
+    $copy = $factory->pages()->where('title', 'Introduction copy')->firstOrFail();
+    expect($page->refresh()->title)->toBe('Introduction')->and($copy->html)->toBe('<p>hi</p>')->and($copy->kind)->toBe('page');
+    $this->actingAs($owner)->post("{$base}/{$docs->id}/duplicate")->assertSessionHasErrors('page');
+
+    // Not for people outside the project.
+    $this->actingAs(User::factory()->create())->patch("{$base}/{$page->id}/move", ['parent_id' => null])->assertNotFound();
+    expect($factory->events()->where('kind', 'page.moved')->count())->toBe(2);
 });

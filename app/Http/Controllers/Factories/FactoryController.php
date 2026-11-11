@@ -13,6 +13,8 @@ use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
 use App\Support\MessagePresenter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -74,7 +76,7 @@ class FactoryController extends Controller
         return Inertia::render('factories/Show', [
             'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name],
             'agent' => $agent ? ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model')] : null,
-            'conversations' => $conversations->map(fn (Conversation $c) => ['id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status])->values(),
+            'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
@@ -101,6 +103,32 @@ class FactoryController extends Controller
             'compact_at_pct' => (int) $settings['compact_at_pct'], 'force_at_pct' => (int) $settings['force_at_pct'], 'bar' => $settings['bar'], 'estimated' => true];
     }
 
+    /**
+     * What the conversation picker lists. A conversation still called "New conversation" is named after its first
+     * message, and an empty one is left out unless it is the open one. The newest 200 are listed.
+     *
+     * @param  Collection<int, Conversation>  $conversations
+     * @return array<int, array{id: string, title: string, turn_status: string, at: string|null}>
+     */
+    private function conversationList($conversations, ?Conversation $current): array
+    {
+        $shown = $conversations->take(200);
+        $first = DB::table('agent_conversation_messages')->whereIn('conversation_id', $shown->pluck('id'))->where('role', 'user')
+            ->orderBy('created_at')->get(['conversation_id', 'content'])->unique('conversation_id')->pluck('content', 'conversation_id');
+
+        return $shown->map(function (Conversation $c) use ($first, $current) {
+            $named = $c->title !== 'New conversation';
+            if (! $named && ! isset($first[$c->id]) && $c->id !== $current?->id) {
+                return null;
+            }
+
+            return [
+                'id' => $c->id, 'turn_status' => $c->turn_status, 'at' => $c->updated_at?->toIso8601String(),
+                'title' => $named ? $c->title : (isset($first[$c->id]) ? FactoryOperations::plainTitle((string) $first[$c->id]) : 'New conversation'),
+            ];
+        })->filter()->values()->all();
+    }
+
     /** @return array<string, mixed> */
     public static function conversationPayload(Conversation $conversation): array
     {
@@ -114,6 +142,7 @@ class FactoryController extends Controller
             'id' => $conversation->id,
             'title' => $conversation->title,
             'turn_status' => $conversation->turn_status,
+            'at' => $conversation->updated_at?->toIso8601String(),
             'pending_input' => $conversation->pending_input,
             'turn_error' => $conversation->turn_error,
             'messages' => $messages->map(fn (ConversationMessage $m) => $presenter->present($m, $authors->all()))->filter()->values(),

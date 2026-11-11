@@ -12,6 +12,7 @@ use App\Models\Page;
 use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
 use Laravel\Ai\Models\Conversation as SdkConversation;
@@ -126,6 +127,35 @@ final class FactoryOperations
         return $page;
     }
 
+    /** Move a page or folder into a folder, or to the top level with null. A folder cannot go inside itself. */
+    public function pageMove(Actor $actor, Page $page, ?int $parentId): Page
+    {
+        $this->own($page);
+        $parent = $parentId === null ? null : $this->pageFind($parentId, 'folder');
+
+        if ($parent && ($parent->id === $page->id || $this->isInside($parent, $page))) {
+            throw new OperationException('invalid', 'A folder cannot be moved into itself or into something inside it.');
+        }
+
+        if ($page->parent_id !== $parent?->id) {
+            $page->update(['parent_id' => $parent?->id, 'updated_by' => $actor->name()]);
+            $this->record($actor, 'page.moved', "Moved \"{$page->title}\" to ".($parent ? "\"{$parent->title}\"" : 'the top level'), "page:{$page->id}");
+        }
+
+        return $page;
+    }
+
+    /** A copy of a page next to the original. Folders are not copied. */
+    public function pageDuplicate(Actor $actor, Page $page): Page
+    {
+        $this->own($page);
+        if ($page->kind !== 'page') {
+            throw new OperationException('invalid', 'Only pages can be duplicated.');
+        }
+
+        return $this->pageCreate($actor, ['title' => Str::limit($page->title, 240, '').' copy', 'kind' => 'page', 'parent_id' => $page->parent_id, 'html' => $page->html]);
+    }
+
     public function pageFind(int $id, ?string $kind = null): Page
     {
         return $this->factory->pages()->when($kind, fn ($q) => $q->where('kind', $kind))->whereKey($id)->first()
@@ -172,6 +202,13 @@ final class FactoryOperations
     {
         $user = $actor->user ?? throw new OperationException('denied', 'Only a person can start a conversation.');
         $agent = $this->factory->agents()->orderBy('id')->first() ?? throw new OperationException('invalid', 'This factory has no agent yet.');
+
+        // Starting again while the last one is still empty gives that one back, so empty conversations do not pile up.
+        $empty = $this->factory->conversations()->where('started_by_user_id', $user->id)->where('title', 'New conversation')->where('turn_status', 'idle')->orderByDesc('created_at')->get()
+            ->first(fn (Conversation $c) => ! DB::table('agent_conversation_messages')->where('conversation_id', $c->id)->exists());
+        if ($empty) {
+            return $empty;
+        }
 
         $conversation = $this->factory->conversations()->create(['agent_id' => $agent->id, 'started_by_user_id' => $user->id, 'title' => 'New conversation']);
         app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
@@ -330,7 +367,7 @@ final class FactoryOperations
     }
 
     /** One plain line: no heading marks, list marks, emphasis or backticks, because titles are shown as plain text. */
-    private static function plainTitle(string $text): string
+    public static function plainTitle(string $text): string
     {
         $line = trim((string) preg_replace('/^(#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/', '', trim(strtok($text, "\n") ?: $text)));
         $line = (string) preg_replace(['/(\*\*|__)(.+?)\1/', '/(\*|_)(.+?)\1/', '/`([^`]*)`/'], ['$2', '$2', '$1'], $line);
@@ -343,6 +380,19 @@ final class FactoryOperations
         if ($page->factory_id !== $this->factory->id) {
             throw new OperationException('not_found', 'No such page in this factory.');
         }
+    }
+
+    /** True when $page sits somewhere inside $folder. */
+    private function isInside(Page $page, Page $folder): bool
+    {
+        for ($parentId = $page->parent_id, $guard = 0; $parentId && $guard < 100; $guard++) {
+            if ($parentId === $folder->id) {
+                return true;
+            }
+            $parentId = Page::query()->whereKey($parentId)->value('parent_id');
+        }
+
+        return false;
     }
 
     private function descendants(Page $page): int

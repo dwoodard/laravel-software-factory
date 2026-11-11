@@ -18,6 +18,7 @@ export type ConversationSummary = {
     id: string;
     title: string;
     turn_status: 'idle' | 'thinking' | 'failed';
+    at: string | null;
 };
 
 export type ChatMessage = {

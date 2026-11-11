@@ -33,6 +33,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('cron/{cron_job}/run', [CronController::class, 'run'])->name('lsf.factories.cron.run');
         Route::post('pages', [PageController::class, 'store'])->name('lsf.factories.pages.store');
         Route::patch('pages/{page}', [PageController::class, 'update'])->name('lsf.factories.pages.update');
+        Route::patch('pages/{page}/move', [PageController::class, 'move'])->name('lsf.factories.pages.move');
+        Route::post('pages/{page}/duplicate', [PageController::class, 'duplicate'])->name('lsf.factories.pages.duplicate');
         Route::delete('pages/{page}', [PageController::class, 'destroy'])->name('lsf.factories.pages.destroy');
         Route::post('pages/{page}/send', [PageController::class, 'send'])->middleware('throttle:20,1')->name('lsf.factories.pages.send');
         Route::post('work-items/{work_item}/run', [ConversationController::class, 'run'])->name('lsf.factories.work-items.run');

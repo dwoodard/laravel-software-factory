@@ -3,6 +3,7 @@ import { router } from '@inertiajs/vue3';
 import { nextTick, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import ContextBar from '@/components/factory/ContextBar.vue';
+import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ToolActivity from '@/components/factory/ToolActivity.vue';
 import { plainTitle } from '@/lib/markdown';
@@ -68,15 +69,7 @@ watch(
                 </span>
             </div>
             <div class="flex gap-2">
-                <select
-                    v-if="conversations.length"
-                    class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-sm"
-                    :value="conversation?.id"
-                    aria-label="Conversation"
-                    @change="open(($event.target as HTMLSelectElement).value)"
-                >
-                    <option v-for="c in conversations" :key="c.id" :value="c.id">{{ c.title }}</option>
-                </select>
+                <ConversationPicker v-if="conversations.length" :conversations="conversations" :current-id="conversation?.id ?? null" @select="open" />
                 <Button size="sm" variant="outline" :disabled="!agent" @click="start">New</Button>
             </div>
         </header>

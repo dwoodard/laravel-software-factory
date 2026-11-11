@@ -6,8 +6,10 @@ use App\Models\ToolDefinition;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Cron\ListCronJobs;
+use App\Tools\Platform\Pages\CreateFolder;
 use App\Tools\Platform\Pages\DeletePage;
 use App\Tools\Platform\Pages\ListPages;
+use App\Tools\Platform\Pages\MovePage;
 use App\Tools\Platform\Pages\ReadPage;
 use App\Tools\Platform\Pages\WritePage;
 use App\Tools\Platform\Settings\GetSettings;
@@ -26,7 +28,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, ListFiles::class, ReadFile::class, SearchFiles::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array

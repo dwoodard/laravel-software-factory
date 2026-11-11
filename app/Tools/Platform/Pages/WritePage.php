@@ -42,6 +42,7 @@ final class WritePage implements FactoryTool
         return [
             'id' => $schema->integer()->description('The page to replace. Leave out to create a new page.'),
             'title' => $schema->string()->description('The page title.')->required(),
+            'parent_id' => $schema->integer()->description('The folder for a new page. Leave out for the top level. Ignored when replacing a page.'),
             'html' => $schema->string()->description('The full HTML of the page.')->required(),
         ];
     }
@@ -49,7 +50,7 @@ final class WritePage implements FactoryTool
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['id' => ['sometimes', 'nullable', 'integer'], 'title' => ['required', 'string', 'max:255'], 'html' => ['required', 'string', 'max:200000']];
+        return ['id' => ['sometimes', 'nullable', 'integer'], 'title' => ['required', 'string', 'max:255'], 'parent_id' => ['sometimes', 'nullable', 'integer'], 'html' => ['required', 'string', 'max:200000']];
     }
 
     /**
@@ -63,7 +64,7 @@ final class WritePage implements FactoryTool
 
         $page = ! empty($input['id'])
             ? $ops->pageUpdate($actor, $ops->pageFind((int) $input['id'], 'page'), ['title' => $input['title'], 'html' => $input['html']])
-            : $ops->pageCreate($actor, ['title' => $input['title'], 'kind' => 'page', 'html' => $input['html']]);
+            : $ops->pageCreate($actor, ['title' => $input['title'], 'kind' => 'page', 'parent_id' => $input['parent_id'] ?? null, 'html' => $input['html']]);
 
         return ['id' => $page->id, 'title' => $page->title];
     }

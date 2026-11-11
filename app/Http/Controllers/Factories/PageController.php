@@ -8,9 +8,11 @@ use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 /** Pages are HTML the user (and, later, the agent) keeps for a factory. They are rendered only in a sandboxed iframe. */
 class PageController extends Controller
@@ -31,6 +33,33 @@ class PageController extends Controller
         $this->operations($factory)->pageUpdate($this->actor($request), $page, $data);
 
         return back();
+    }
+
+    public function move(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+        $data = $request->validate(['parent_id' => ['present', 'nullable', 'integer']]);
+
+        try {
+            $this->operations($factory)->pageMove($this->actor($request), $page, $data['parent_id']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['parent_id' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    public function duplicate(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+
+        try {
+            $copy = $this->operations($factory)->pageDuplicate($this->actor($request), $page);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['page' => $e->getMessage()]);
+        }
+
+        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'page' => $copy->id]);
     }
 
     public function destroy(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
