@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\FactoryLifecycle;
+use App\Enums\FactoryStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\FactoryInstanceResource;
 use App\Models\FactoryInstance;
@@ -51,6 +53,8 @@ class FactoryInstanceController extends Controller
             'name' => 'required|string|max:255',
             'slug' => 'required|string|max:255',
             'mission' => 'nullable|string',
+            'lifecycle' => 'sometimes|in:'.implode(',', array_column(FactoryLifecycle::cases(), 'value')),
+            'status' => 'sometimes|in:'.implode(',', array_column(FactoryStatus::cases(), 'value')),
             'settings' => 'nullable|array',
         ];
 

@@ -22,6 +22,8 @@ return new class extends Migration
             $table->string('name');
             $table->string('slug');
             $table->text('mission')->nullable();
+            $table->string('lifecycle')->default('persistent');
+            $table->string('status')->default('active');
             $table->json('settings')->nullable();
             $table->timestamps();
             $table->unique(['project_id', 'slug']);

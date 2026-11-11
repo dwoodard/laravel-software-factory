@@ -62,3 +62,13 @@ test('lsf:token issues a usable token', function () {
 
     expect($user->tokens()->count())->toBe(1);
 });
+
+test('factories support lifecycle and status', function () {
+    $project = Project::factory()->create();
+
+    $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Fix test', 'slug' => 'fix-test', 'lifecycle' => 'temporary'])
+        ->assertCreated()->assertJsonPath('data.lifecycle', 'temporary')->assertJsonPath('data.status', 'active');
+
+    $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Bad', 'slug' => 'bad', 'lifecycle' => 'forever'])
+        ->assertUnprocessable();
+});

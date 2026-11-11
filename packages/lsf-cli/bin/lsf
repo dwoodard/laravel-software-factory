@@ -106,6 +106,43 @@ if ($command === 'init') {
 
     [, $factories] = api('GET', "projects/{$project['id']}/factories");
     echo "Project: {$project['name']} ({$project['uuid']})\nFactories: ".count($factories['data'])."\n";
+} elseif ($command === 'factory') {
+    $id = projectId($projectFile);
+    if (! $id) {
+        fail('No .lsf/project.yaml with a project id. Run lsf init.');
+    }
+    [, $json] = api('GET', 'projects?uuid='.$id);
+    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run lsf init.');
+    $sub = $argv[2] ?? 'list';
+
+    if ($sub === 'list') {
+        [, $list] = api('GET', "projects/{$project['id']}/factories");
+        foreach ($list['data'] as $f) {
+            echo sprintf("%s  %-12s %-10s %s\n", $f['slug'], $f['lifecycle'], $f['status'], $f['mission'] ?? '');
+        }
+        if (! $list['data']) {
+            echo "No factories. Create one with: lsf factory create <name> [--mission=...] [--temporary]\n";
+        }
+    } elseif ($sub === 'create') {
+        $name = $argv[3] ?? fail('Usage: lsf factory create <name> [--mission=...] [--temporary]');
+        $opts = array_slice($argv, 4);
+        $mission = null;
+        foreach ($opts as $o) {
+            if (str_starts_with($o, '--mission=')) {
+                $mission = substr($o, 10);
+            }
+        }
+        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+        [, $created] = api('POST', "projects/{$project['id']}/factories", array_filter([
+            'name' => $name,
+            'slug' => $slug,
+            'mission' => $mission,
+            'lifecycle' => in_array('--temporary', $opts, true) ? 'temporary' : 'persistent',
+        ]));
+        echo "Created factory \"{$created['data']['name']}\" ({$created['data']['lifecycle']}).\n";
+    } else {
+        fail('Usage: lsf factory list | lsf factory create <name> [--mission=...] [--temporary]');
+    }
 } else {
-    echo "Usage: lsf init | lsf status\n";
+    echo "Usage: lsf init | lsf status | lsf factory list|create\n";
 }

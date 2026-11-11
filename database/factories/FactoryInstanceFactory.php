@@ -24,6 +24,8 @@ class FactoryInstanceFactory extends Factory
             'name' => $name = fake()->unique()->company(),
             'slug' => Str::slug($name),
             'mission' => fake()->sentence(),
+            'lifecycle' => 'persistent',
+            'status' => 'active',
             'settings' => [],
         ];
     }
