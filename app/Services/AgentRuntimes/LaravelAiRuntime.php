@@ -20,15 +20,23 @@ final class LaravelAiRuntime implements AgentRuntime
 
     public function available(): bool
     {
-        return filled(config('ai.providers.'.config('lsf.default_provider').'.key'));
+        return $this->configured((string) config('lsf.default_provider'));
+    }
+
+    /** Local providers such as Ollama have no API key, so they only need a URL. */
+    private function configured(string $provider): bool
+    {
+        return config("ai.providers.{$provider}.driver") === 'ollama'
+            ? filled(config("ai.providers.{$provider}.url"))
+            : filled(config("ai.providers.{$provider}.key"));
     }
 
     public function run(Agent $agent, string $input): string
     {
         $provider = $agent->provider ?: config('lsf.default_provider');
 
-        if (! filled(config("ai.providers.{$provider}.key"))) {
-            throw new RuntimeException("No API key configured for AI provider [{$provider}].");
+        if (! $this->configured($provider)) {
+            throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
         $response = (new AnonymousAgent((string) $agent->instructions, [], []))->prompt(
