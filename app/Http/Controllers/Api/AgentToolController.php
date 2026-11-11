@@ -7,12 +7,14 @@ use App\Http\Resources\ToolDefinitionResource;
 use App\Models\Agent;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Gate;
 
 /** Replaces the set of tools an agent may use. */
 class AgentToolController extends Controller
 {
     public function __invoke(Request $request, Agent $agent): AnonymousResourceCollection
     {
+        Gate::authorize('update', $agent);
         $data = $request->validate([
             'tools' => ['present', 'array'],
             'tools.*.id' => ['required', 'integer', 'exists:lsf_tools,id'],

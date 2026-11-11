@@ -16,6 +16,15 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        Schema::create('lsf_project_user', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('project_id')->constrained('lsf_projects')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->string('role')->default('member');
+            $table->timestamps();
+            $table->unique(['project_id', 'user_id']);
+        });
+
         Schema::create('lsf_factories', function (Blueprint $table) {
             $table->id();
             $table->foreignId('project_id')->constrained('lsf_projects')->cascadeOnDelete();
@@ -56,6 +65,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('work_item_id')->constrained('lsf_work_items')->cascadeOnDelete();
             $table->foreignId('agent_id')->nullable()->constrained('lsf_agents')->nullOnDelete();
+            $table->foreignId('requested_by_user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->string('status')->default('pending');
             $table->json('definition')->nullable();
             $table->timestamp('started_at')->nullable();
@@ -109,7 +119,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        foreach (['lsf_agent_tool', 'lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
+        foreach (['lsf_project_user', 'lsf_agent_tool', 'lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
             Schema::dropIfExists($table);
         }
     }

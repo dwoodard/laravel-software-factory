@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Contracts\ProjectScoped;
 use Database\Factories\ApprovalRequestFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-final class ApprovalRequest extends Model
+final class ApprovalRequest extends Model implements ProjectScoped
 {
     /** @use HasFactory<ApprovalRequestFactory> */
     use HasFactory;
@@ -28,5 +29,10 @@ final class ApprovalRequest extends Model
         return [
             'requested_action' => 'array',
         ];
+    }
+
+    public function owningProject(): Project
+    {
+        return $this->stepRun->owningProject();
     }
 }

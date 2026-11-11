@@ -2,9 +2,21 @@
 
 namespace App\Providers;
 
+use App\Models\Agent;
+use App\Models\ApprovalRequest;
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\StepRun;
+use App\Models\ToolDefinition;
+use App\Models\User;
+use App\Models\WorkflowRun;
+use App\Models\WorkItem;
+use App\Policies\ProjectScopedPolicy;
+use App\Policies\ToolPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -24,6 +36,19 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        $this->configureAuthorization();
+    }
+
+    /** Project membership decides access. Admins pass every check. */
+    protected function configureAuthorization(): void
+    {
+        Gate::before(fn (User $user) => $user->isLsfAdmin() ? true : null);
+
+        foreach ([Project::class, FactoryInstance::class, Agent::class, WorkItem::class, WorkflowRun::class, StepRun::class, ApprovalRequest::class] as $model) {
+            Gate::policy($model, ProjectScopedPolicy::class);
+        }
+
+        Gate::policy(ToolDefinition::class, ToolPolicy::class);
     }
 
     /**

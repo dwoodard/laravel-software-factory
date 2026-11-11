@@ -37,6 +37,7 @@ function fakeRuntime(?string $text, ?string $error = null): void
 test('executing a work item runs the agent and records the result', function () {
     fakeRuntime('done');
     $factory = FactoryInstance::factory()->create();
+    grant($factory->project);
     Agent::factory()->for($factory, 'factoryInstance')->create();
     $item = WorkItem::factory()->for($factory, 'factoryInstance')->create(['title' => 'Fix it', 'description' => 'now']);
 
@@ -51,6 +52,7 @@ test('executing a work item runs the agent and records the result', function () 
 test('a failing runtime marks step, run and work item failed', function () {
     fakeRuntime(null, 'boom');
     $factory = FactoryInstance::factory()->create();
+    grant($factory->project);
     Agent::factory()->for($factory, 'factoryInstance')->create();
     $item = WorkItem::factory()->for($factory, 'factoryInstance')->create();
 
@@ -64,12 +66,14 @@ test('a failing runtime marks step, run and work item failed', function () {
 
 test('execution needs an agent', function () {
     $item = WorkItem::factory()->create();
+    grant($item->owningProject());
 
     $this->postJson("/api/v1/work-items/{$item->id}/execute")->assertUnprocessable();
 });
 
 test('agent controls and tools can be configured', function () {
     $agent = Agent::factory()->create();
+    grant($agent->owningProject());
     $tool = ToolDefinition::factory()->create();
 
     $this->patchJson("/api/v1/agents/{$agent->id}", ['provider' => 'gemini', 'reasoning' => 'high', 'context' => ['history' => 'compact']])

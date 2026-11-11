@@ -26,11 +26,11 @@ class ProjectRegistrationController extends Controller
         $project = null;
 
         if (! empty($data['uuid'])) {
-            $project = Project::query()->where('uuid', $data['uuid'])->first();
+            $project = Project::query()->visibleTo($request->user())->where('uuid', $data['uuid'])->first();
         }
 
         if (! $project && ! empty($data['repository_url'])) {
-            $project = Project::query()->where('repository_url', $data['repository_url'])->first();
+            $project = Project::query()->visibleTo($request->user())->where('repository_url', $data['repository_url'])->first();
         }
 
         $created = ! $project;
@@ -40,6 +40,10 @@ class ProjectRegistrationController extends Controller
             'repository_url' => $data['repository_url'] ?? null,
             'slug' => $this->uniqueSlug($data['name']),
         ]);
+
+        if ($created) {
+            $project->members()->attach($request->user()->id, ['role' => 'owner']);
+        }
 
         return (new ProjectResource($project->refresh()))->response()->setStatusCode($created ? 201 : 200);
     }

@@ -8,6 +8,7 @@ use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 class ProjectController extends Controller
@@ -15,7 +16,7 @@ class ProjectController extends Controller
     public function index(Request $request): JsonResource
     {
         return ProjectResource::collection(
-            Project::query()->when($request->query('uuid'), fn ($q, $uuid) => $q->where('uuid', $uuid))->paginate()
+            Project::query()->visibleTo($request->user())->when($request->query('uuid'), fn ($q, $uuid) => $q->where('uuid', $uuid))->paginate()
         );
     }
 
@@ -23,16 +24,22 @@ class ProjectController extends Controller
     {
         $data = $request->validate($this->rules());
 
-        return (new ProjectResource(Project::query()->create($data)->refresh()))->response()->setStatusCode(201);
+        $project = Project::query()->create($data);
+        $project->members()->attach($request->user()->id, ['role' => 'owner']);
+
+        return (new ProjectResource($project->refresh()))->response()->setStatusCode(201);
     }
 
     public function show(Project $project): JsonResource
     {
+        Gate::authorize('view', $project);
+
         return new ProjectResource($project);
     }
 
     public function update(Request $request, Project $project): JsonResource
     {
+        Gate::authorize('update', $project);
         $data = $request->validate($this->rules($project));
         $project->update($data);
 
@@ -41,6 +48,7 @@ class ProjectController extends Controller
 
     public function destroy(Project $project): JsonResponse
     {
+        Gate::authorize('delete', $project);
         $project->delete();
 
         return response()->json(null, 204);

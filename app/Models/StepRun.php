@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Contracts\ProjectScoped;
 use Database\Factories\StepRunFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-final class StepRun extends Model
+final class StepRun extends Model implements ProjectScoped
 {
     /** @use HasFactory<StepRunFactory> */
     use HasFactory;
@@ -36,5 +37,10 @@ final class StepRun extends Model
             'input' => 'array',
             'output' => 'array',
         ];
+    }
+
+    public function owningProject(): Project
+    {
+        return $this->workflowRun->owningProject();
     }
 }

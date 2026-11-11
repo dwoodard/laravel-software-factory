@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Contracts\ProjectScoped;
 use Database\Factories\AgentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-final class Agent extends Model
+final class Agent extends Model implements ProjectScoped
 {
     /** @use HasFactory<AgentFactory> */
     use HasFactory;
@@ -36,5 +37,10 @@ final class Agent extends Model
             'settings' => 'array',
             'context' => 'array',
         ];
+    }
+
+    public function owningProject(): Project
+    {
+        return $this->factoryInstance->project;
     }
 }

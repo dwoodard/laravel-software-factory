@@ -10,16 +10,20 @@ use App\Models\WorkItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 
 class WorkItemController extends Controller
 {
     public function index(FactoryInstance $factory): JsonResource
     {
+        Gate::authorize('view', $factory);
+
         return WorkItemResource::collection($factory->workItems()->paginate());
     }
 
     public function store(Request $request, FactoryInstance $factory): JsonResponse
     {
+        Gate::authorize('view', $factory);
         $data = $request->validate($this->rules());
 
         return (new WorkItemResource($factory->workItems()->create($data)->refresh()))->response()->setStatusCode(201);
@@ -27,11 +31,14 @@ class WorkItemController extends Controller
 
     public function show(WorkItem $workItem): JsonResource
     {
+        Gate::authorize('view', $workItem);
+
         return new WorkItemResource($workItem);
     }
 
     public function update(Request $request, WorkItem $workItem): JsonResource
     {
+        Gate::authorize('update', $workItem);
         $data = $request->validate($this->rules($workItem));
         $workItem->update($data);
 
@@ -40,6 +47,7 @@ class WorkItemController extends Controller
 
     public function destroy(WorkItem $workItem): JsonResponse
     {
+        Gate::authorize('delete', $workItem);
         $workItem->delete();
 
         return response()->json(null, 204);

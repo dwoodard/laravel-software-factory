@@ -11,16 +11,20 @@ use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 
 class FactoryInstanceController extends Controller
 {
     public function index(Project $project): JsonResource
     {
+        Gate::authorize('view', $project);
+
         return FactoryInstanceResource::collection($project->factories()->paginate());
     }
 
     public function store(Request $request, Project $project): JsonResponse
     {
+        Gate::authorize('view', $project);
         $data = $request->validate($this->rules());
 
         return (new FactoryInstanceResource($project->factories()->create($data)->refresh()))->response()->setStatusCode(201);
@@ -28,11 +32,14 @@ class FactoryInstanceController extends Controller
 
     public function show(FactoryInstance $factory): JsonResource
     {
+        Gate::authorize('view', $factory);
+
         return new FactoryInstanceResource($factory);
     }
 
     public function update(Request $request, FactoryInstance $factory): JsonResource
     {
+        Gate::authorize('update', $factory);
         $data = $request->validate($this->rules($factory));
         $factory->update($data);
 
@@ -41,6 +48,7 @@ class FactoryInstanceController extends Controller
 
     public function destroy(FactoryInstance $factory): JsonResponse
     {
+        Gate::authorize('delete', $factory);
         $factory->delete();
 
         return response()->json(null, 204);

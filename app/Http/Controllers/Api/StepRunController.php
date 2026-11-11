@@ -11,16 +11,20 @@ use App\Models\WorkflowRun;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 
 class StepRunController extends Controller
 {
     public function index(WorkflowRun $workflow_run): JsonResource
     {
+        Gate::authorize('view', $workflow_run);
+
         return StepRunResource::collection($workflow_run->steps()->paginate());
     }
 
     public function store(Request $request, WorkflowRun $workflow_run): JsonResponse
     {
+        Gate::authorize('view', $workflow_run);
         $data = $request->validate($this->rules());
 
         return (new StepRunResource($workflow_run->steps()->create($data)->refresh()))->response()->setStatusCode(201);
@@ -28,11 +32,14 @@ class StepRunController extends Controller
 
     public function show(StepRun $stepRun): JsonResource
     {
+        Gate::authorize('view', $stepRun);
+
         return new StepRunResource($stepRun);
     }
 
     public function update(Request $request, StepRun $stepRun): JsonResource
     {
+        Gate::authorize('update', $stepRun);
         $data = $request->validate($this->rules($stepRun));
         $stepRun->update($data);
 
@@ -41,6 +48,7 @@ class StepRunController extends Controller
 
     public function destroy(StepRun $stepRun): JsonResponse
     {
+        Gate::authorize('delete', $stepRun);
         $stepRun->delete();
 
         return response()->json(null, 204);

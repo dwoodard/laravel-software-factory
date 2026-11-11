@@ -8,6 +8,7 @@ use App\Models\ToolDefinition;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 
 class ToolDefinitionController extends Controller
 {
@@ -18,6 +19,7 @@ class ToolDefinitionController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        Gate::authorize('create', ToolDefinition::class);
         $data = $request->validate($this->rules());
 
         return (new ToolDefinitionResource(ToolDefinition::query()->create($data)->refresh()))->response()->setStatusCode(201);
@@ -25,11 +27,14 @@ class ToolDefinitionController extends Controller
 
     public function show(ToolDefinition $tool): JsonResource
     {
+        Gate::authorize('view', $tool);
+
         return new ToolDefinitionResource($tool);
     }
 
     public function update(Request $request, ToolDefinition $tool): JsonResource
     {
+        Gate::authorize('update', $tool);
         $data = $request->validate($this->rules($tool));
         $tool->update($data);
 
@@ -38,6 +43,7 @@ class ToolDefinitionController extends Controller
 
     public function destroy(ToolDefinition $tool): JsonResponse
     {
+        Gate::authorize('delete', $tool);
         $tool->delete();
 
         return response()->json(null, 204);

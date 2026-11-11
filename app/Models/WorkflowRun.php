@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Contracts\ProjectScoped;
 use Database\Factories\WorkflowRunFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-final class WorkflowRun extends Model
+final class WorkflowRun extends Model implements ProjectScoped
 {
     /** @use HasFactory<WorkflowRunFactory> */
     use HasFactory;
@@ -41,5 +42,10 @@ final class WorkflowRun extends Model
         return [
             'definition' => 'array',
         ];
+    }
+
+    public function owningProject(): Project
+    {
+        return $this->workItem->factoryInstance->project;
     }
 }

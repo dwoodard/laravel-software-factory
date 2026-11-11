@@ -31,6 +31,7 @@ test('full chain can be created, read, updated and deleted through the api', fun
 });
 
 test('tools can be registered and validation errors are returned', function () {
+    Sanctum::actingAs(User::factory()->create(['email' => 'admin@admin.com']));
     $this->postJson('/api/v1/tools', ['name' => 'lint', 'version' => '1.0.0'])->assertCreated()->assertJsonPath('data.approved', false);
     $this->postJson('/api/v1/tools', [])->assertUnprocessable()->assertJsonValidationErrors(['name', 'version']);
     $this->postJson('/api/v1/projects', ['name' => 'x', 'slug' => Project::factory()->create()->slug])->assertUnprocessable();
@@ -64,7 +65,7 @@ test('lsf:token issues a usable token', function () {
 });
 
 test('factories support lifecycle and status', function () {
-    $project = Project::factory()->create();
+    $project = grant(Project::factory()->create());
 
     $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Fix test', 'slug' => 'fix-test', 'lifecycle' => 'temporary'])
         ->assertCreated()->assertJsonPath('data.lifecycle', 'temporary')->assertJsonPath('data.status', 'active');

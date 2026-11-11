@@ -9,16 +9,20 @@ use App\Models\FactoryInstance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 
 class AgentController extends Controller
 {
     public function index(FactoryInstance $factory): JsonResource
     {
+        Gate::authorize('view', $factory);
+
         return AgentResource::collection($factory->agents()->paginate());
     }
 
     public function store(Request $request, FactoryInstance $factory): JsonResponse
     {
+        Gate::authorize('view', $factory);
         $data = $request->validate($this->rules());
 
         return (new AgentResource($factory->agents()->create($data)->refresh()))->response()->setStatusCode(201);
@@ -26,11 +30,14 @@ class AgentController extends Controller
 
     public function show(Agent $agent): JsonResource
     {
+        Gate::authorize('view', $agent);
+
         return new AgentResource($agent);
     }
 
     public function update(Request $request, Agent $agent): JsonResource
     {
+        Gate::authorize('update', $agent);
         $data = $request->validate($this->rules($agent));
         $agent->update($data);
 
@@ -39,6 +46,7 @@ class AgentController extends Controller
 
     public function destroy(Agent $agent): JsonResponse
     {
+        Gate::authorize('delete', $agent);
         $agent->delete();
 
         return response()->json(null, 204);
