@@ -43,6 +43,8 @@ return [
     // The Claude Code CLI runtime. Always read-only (Read, Grep, Glob). Sign in once with `claude auth login` as the worker's user.
     'claude' => [
         'binary' => env('LSF_CLAUDE_BINARY', 'claude'),
+        // Aliases the CLI resolves to the latest model of that size. Add a full model name here to offer a specific one.
+        'models' => ['fable' => 'Fable (latest)', 'opus' => 'Opus (latest)', 'sonnet' => 'Sonnet (latest)', 'haiku' => 'Haiku (latest)'],
         'timeout_seconds' => (int) env('LSF_CLAUDE_TIMEOUT', 600),
     ],
     'allow_generated_tools' => false,

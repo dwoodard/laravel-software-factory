@@ -27,6 +27,13 @@ abstract class CliRuntime implements AgentRuntime
     /** The command a person runs in a terminal, as the server user, to sign this CLI in. */
     abstract public function signInCommand(): string;
 
+    /**
+     * The models this CLI offers, for the model picker. An empty list means the CLI could not say, and the picker falls back to typing.
+     *
+     * @return list<array{id: string, label: string}>
+     */
+    abstract public function models(): array;
+
     /** The config key under `lsf.` that holds this CLI's `binary` and `timeout_seconds`. */
     abstract protected function configKey(): string;
 

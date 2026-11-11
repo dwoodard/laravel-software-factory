@@ -36,6 +36,12 @@ final class ClaudeCliRuntime extends CliRuntime
         return $this->cliName().' auth login';
     }
 
+    /** Claude has no list command. These aliases always mean the latest model of that size, so the list does not go out of date. */
+    public function models(): array
+    {
+        return collect((array) config('lsf.claude.models'))->map(fn ($label, $id) => ['id' => (string) $id, 'label' => (string) $label])->values()->all();
+    }
+
     protected function configKey(): string
     {
         return 'claude';

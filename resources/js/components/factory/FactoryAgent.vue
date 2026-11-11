@@ -112,6 +112,76 @@ const loadChoices = async () => {
 };
 watch(blind, (isBlind) => isBlind && loadChoices(), { immediate: true });
 
+// What is answering: the provider and model, or the CLI's name (its own default model when none is set).
+const RUNTIME_NAMES: Record<string, string> = { 'codex-cli': 'Codex CLI', 'claude-cli': 'Claude CLI' };
+const modelLabel = computed(() => {
+    const a = props.agent;
+    if (!a) return '';
+    const cli = RUNTIME_NAMES[a.runtime];
+    if (cli) return a.model ? `${cli} · ${a.model}` : `${cli} · default model`;
+    return [a.provider, a.model].filter(Boolean).join(' · ') || 'No model set';
+});
+
+// The model dropdown by the message box. A CLI runtime offers its own models, the factory agent offers its providers' models.
+type PickOption = { value: string; label: string; group?: string };
+const options = ref<PickOption[]>([]);
+const isCli = computed(() => !!props.agent && props.agent.runtime in RUNTIME_NAMES);
+const thinking = computed(() => props.conversation?.turn_status === 'thinking');
+// The value of the option that is in use now: a model id for a CLI, "provider::model" for the factory agent.
+const currentModel = computed(() => {
+    const a = props.agent;
+    if (!a) return '';
+    return isCli.value ? (a.model ?? '') : `${a.provider ?? ''}::${a.model ?? ''}`;
+});
+// The saved model stays selectable even when the list does not include it, so the box never shows something that is not in use.
+const shownOptions = computed(() => (options.value.some((o) => o.value === currentModel.value) ? options.value : [{ value: currentModel.value, label: modelLabel.value }, ...options.value]));
+const optionGroups = computed(() => {
+    const groups: { name: string; items: PickOption[] }[] = [];
+    for (const o of shownOptions.value) {
+        const name = o.group ?? '';
+        (groups.find((g) => g.name === name) ?? groups[groups.push({ name, items: [] }) - 1]).items.push(o);
+    }
+    return groups;
+});
+
+async function loadOptions() {
+    const a = props.agent;
+    if (!a || !props.canManage) return;
+    const asked = a.runtime;
+    try {
+        if (isCli.value) {
+            const res = await fetch(`${props.base}/runtime-status?runtime=${asked}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (!res.ok || props.agent?.runtime !== asked) return;
+            const models = (await res.json()).models as { id: string; label: string }[];
+            options.value = [{ value: '', label: 'Default model' }, ...models.map((m) => ({ value: m.id, label: m.label }))];
+        } else {
+            const res = await fetch(`${props.base}/models`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (!res.ok || props.agent?.runtime !== asked) return;
+            const providers = (await res.json()).providers as { name: string; configured: boolean; models: { id: string }[] }[];
+            options.value = providers.filter((p) => p.configured).flatMap((p) => p.models.map((m) => ({ value: `${p.name}::${m.id}`, label: m.id, group: p.name })));
+        }
+    } catch {
+        options.value = [];
+    }
+}
+watch(() => [props.agent?.runtime, props.canManage], () => { options.value = []; void loadOptions(); }, { immediate: true });
+
+function pickModel(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const value = select.value;
+    const label = shownOptions.value.find((o) => o.value === value)?.label ?? value;
+    const [provider, model] = value.split('::');
+    router.patch(`${props.base}/agent`, isCli.value ? { model: value || null } : { provider, model }, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => toast.success(`Now using ${label}. It applies from your next message.`),
+        onError: (errors) => {
+            select.value = currentModel.value;
+            toast.error(String(Object.values(errors)[0] ?? 'Could not switch the model.'));
+        },
+    });
+}
+
 const switchTo = (choice: Choice) =>
     router.patch(`${props.base}/agent`, { provider: choice.provider, model: choice.id }, {
         preserveScroll: true,
@@ -288,6 +358,26 @@ watch(
                     <Paperclip class="size-4" /> Attach
                 </button>
                 <input ref="picker" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="hidden" aria-label="Attach pictures" @change="onPick" />
+                <select
+                    v-if="agent && canManage"
+                    :value="currentModel"
+                    :disabled="thinking"
+                    :title="modelLabel"
+                    class="mx-2 min-w-0 flex-1 truncate rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground"
+                    aria-label="Model"
+                    data-testid="agent-model"
+                    @change="pickModel"
+                >
+                    <template v-for="g in optionGroups" :key="g.name">
+                        <optgroup v-if="g.name" :label="g.name">
+                            <option v-for="o in g.items" :key="o.value" :value="o.value">{{ o.label }}</option>
+                        </optgroup>
+                        <template v-else>
+                            <option v-for="o in g.items" :key="o.value" :value="o.value">{{ o.label }}</option>
+                        </template>
+                    </template>
+                </select>
+                <span v-else-if="agent" class="mx-2 min-w-0 flex-1 truncate text-right text-xs text-muted-foreground" :title="modelLabel" data-testid="agent-model">{{ modelLabel }}</span>
                 <Button type="submit" size="sm" :disabled="!canSend">Send</Button>
             </div>
         </form>

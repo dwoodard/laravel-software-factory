@@ -132,6 +132,7 @@ class FactorySettingsController extends Controller
             'runtime' => $runtime,
             'signed_in' => Cache::remember("lsf.runtime-status.{$runtime}", now()->addSeconds(30), fn () => $cli->available()),
             'command' => $cli->signInCommand(),
+            'models' => $cli->models(),
         ]);
     }
 

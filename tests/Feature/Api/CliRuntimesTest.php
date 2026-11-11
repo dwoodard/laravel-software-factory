@@ -13,6 +13,7 @@ use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CodexCliRuntime;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Process;
 use Laravel\Ai\Models\ConversationMessage;
 
@@ -286,4 +287,39 @@ test('a bare cli name is found in ~/.local/bin even when the web server PATH doe
         putenv("PATH={$oldPath}");
         @unlink("{$home}/.local/bin/codex");
     }
+});
+
+test('the agent pane shows the model that answers, and never the factory default for a cli runtime', function () {
+    config(['lsf.default_provider' => 'lmstudio', 'lsf.default_model' => 'openai/gpt-oss-20b']);
+    [$agent, , $owner] = codexSetup();
+    $url = "/factories/{$agent->factoryInstance->uuid}";
+
+    $agent->update(['runtime' => 'codex-cli', 'model' => null]);
+    $this->actingAs($owner)->get($url)->assertInertia(fn ($page) => $page->where('agent.runtime', 'codex-cli')->where('agent.provider', null)->where('agent.model', null)->where('agent.vision', null));
+
+    $agent->update(['model' => 'gpt-5-codex']);
+    $this->actingAs($owner)->get($url)->assertInertia(fn ($page) => $page->where('agent.model', 'gpt-5-codex'));
+
+    $agent->update(['runtime' => 'laravel-ai', 'provider' => null, 'model' => null]);
+    $this->actingAs($owner)->get($url)->assertInertia(fn ($page) => $page->where('agent.provider', 'lmstudio')->where('agent.model', 'openai/gpt-oss-20b'));
+});
+
+test('the model picker offers the models of the chosen cli, not the factory defaults', function () {
+    [$agent, , $owner] = codexSetup();
+    $url = "/factories/{$agent->factoryInstance->uuid}/runtime-status";
+    Cache::forget('lsf.codex-models');
+    Process::fake(['*models*' => Process::result(json_encode(['models' => [
+        ['slug' => 'gpt-5.6-terra', 'display_name' => 'GPT-5.6-Terra', 'visibility' => 'list', 'priority' => 8],
+        ['slug' => 'gpt-5.6-sol', 'display_name' => 'GPT-5.6-Sol', 'visibility' => 'list', 'priority' => 6],
+        ['slug' => 'codex-auto-review', 'display_name' => 'Codex Auto Review', 'visibility' => 'hide', 'priority' => 43],
+        ['slug' => 'kimi-k3:cloud', 'display_name' => 'kimi-k3:cloud', 'visibility' => 'list', 'priority' => -3],
+    ]])), '*' => Process::result('ok')]);
+
+    $this->actingAs($owner)->getJson("{$url}?runtime=codex-cli")->assertOk()
+        ->assertExactJson(['runtime' => 'codex-cli', 'signed_in' => true, 'command' => 'codex login', 'models' => [
+            ['id' => 'gpt-5.6-sol', 'label' => 'GPT-5.6-Sol'], ['id' => 'gpt-5.6-terra', 'label' => 'GPT-5.6-Terra'],
+        ]]);
+
+    $claude = $this->actingAs($owner)->getJson("{$url}?runtime=claude-cli")->json('models');
+    expect(array_column($claude, 'id'))->toBe(['fable', 'opus', 'sonnet', 'haiku']);
 });

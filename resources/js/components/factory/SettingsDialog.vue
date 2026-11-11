@@ -75,7 +75,7 @@ async function loadModels(refresh = false) {
     }
 }
 
-type RuntimeStatus = { runtime: string; signed_in: boolean; command: string };
+type RuntimeStatus = { runtime: string; signed_in: boolean; command: string; models: { id: string; label: string }[] };
 const runtimeStatus = ref<RuntimeStatus | null>(null);
 const checkingRuntime = ref(false);
 
@@ -86,7 +86,12 @@ async function checkRuntime(refresh = false) {
     try {
         const res = await fetch(`${props.base}/runtime-status?runtime=${asked}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
         // The person may have picked another runtime while this was running. Keep only the answer that is still asked for.
-        if (res.ok && form.value.runtime === asked) runtimeStatus.value = await res.json();
+        if (res.ok && form.value.runtime === asked) {
+            runtimeStatus.value = await res.json();
+            // A model saved for another runtime is not one of this CLI's, so it falls back to the CLI's default instead of being sent to it.
+            const models = runtimeStatus.value?.models ?? [];
+            if (models.length && form.value.model && !models.some((m) => m.id === form.value.model)) form.value.model = '';
+        }
     } finally {
         checkingRuntime.value = false;
     }
@@ -303,8 +308,15 @@ const err = (key: string) => props.errors[key];
                                 </ol>
                                 <p class="text-muted-foreground">If the command is not found, install the CLI first, or set its full path in LSF_CODEX_BINARY or LSF_CLAUDE_BINARY.</p>
                             </div>
-                            <label class="block">Model
+                            <label v-if="runtimeStatus?.models.length" class="block">Model
+                                <select v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                                    <option value="">Default (the CLI's own)</option>
+                                    <option v-for="m in runtimeStatus.models" :key="m.id" :value="m.id">{{ m.label }}{{ m.label === m.id ? '' : ` (${m.id})` }}</option>
+                                </select>
+                            </label>
+                            <label v-else class="block">Model
                                 <input v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Leave empty for the CLI's own default" />
+                                <span class="mt-1 block text-xs text-muted-foreground">The CLI did not list its models, so type one or leave this empty.</span>
                             </label>
                         </template>
 

@@ -84,8 +84,7 @@ class FactoryController extends Controller
 
         return Inertia::render('factories/Show', [
             'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name],
-            'agent' => $agent ? ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model'),
-                'vision' => app(ModelCatalog::class)->visionOf($agent->provider ?: (string) config('lsf.default_provider'), $agent->model ?: config('lsf.default_model'))] : null,
+            'agent' => $agent ? self::agentSummary($agent) : null,
             'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
@@ -137,6 +136,24 @@ class FactoryController extends Controller
                 'title' => $named ? $c->title : (isset($first[$c->id]) ? FactoryOperations::plainTitle((string) $first[$c->id]) : 'New conversation'),
             ];
         })->filter()->values()->all();
+    }
+
+    /**
+     * What the Agent pane shows about the agent. A CLI runtime has its own provider and model, so the factory defaults
+     * (an Ollama or LM Studio model) must not be shown for it. No model means the CLI's own default.
+     *
+     * @return array<string, mixed>
+     */
+    public static function agentSummary(Agent $agent): array
+    {
+        if ($agent->runtime !== 'laravel-ai') {
+            return ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];
+        }
+
+        $provider = $agent->provider ?: config('lsf.default_provider');
+        $model = $agent->model ?: config('lsf.default_model');
+
+        return ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $provider, 'model' => $model, 'vision' => app(ModelCatalog::class)->visionOf((string) $provider, $model)];
     }
 
     /** @return array<string, mixed> */
