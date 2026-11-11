@@ -99,4 +99,19 @@ class ConversationController extends Controller
 
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid]);
     }
+
+    /** Dismisses the work items a person is looking at. The page sends the ids in its current view. */
+    public function clear(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+        $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['integer']]);
+
+        try {
+            FactoryOperations::for($factory)->workItemsClear(Actor::human($request->user()), array_map('intval', $data['ids']));
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['clear' => $e->getMessage()]);
+        }
+
+        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid]);
+    }
 }

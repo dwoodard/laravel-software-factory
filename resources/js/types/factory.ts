@@ -158,6 +158,28 @@ export type ApprovalView = {
     created_at: string | null;
 };
 
+export type TraceTool = { tool: string; status: string; ms: number | null; subagent: boolean; error: string | null };
+
+export type TraceTurn = {
+    id: string;
+    at: string;
+    conversation: string;
+    provider: string;
+    model: string;
+    input: number;
+    output: number;
+    tools: TraceTool[];
+};
+
+export type UsageRow = {
+    provider: string;
+    model: string;
+    turns: number;
+    input: number;
+    cached: number;
+    output: number;
+};
+
 export type ActivityView = {
     id: number;
     actor: string;

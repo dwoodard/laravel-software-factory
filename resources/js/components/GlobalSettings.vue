@@ -8,9 +8,9 @@ import { SETTINGS_KEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
-import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView } from '@/types/factory';
+import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
-type Bundle = { settings: SettingsPayload; approvals: ApprovalView[]; activity: ActivityView[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
+type Bundle = { settings: SettingsPayload; approvals: ApprovalView[]; activity: ActivityView[]; usage: Record<string, UsageRow[]>; traces: TraceTurn[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
 
 const { open, tab, currentFactory, lastFactory, openSettings } = useSettingsDialog();
 const page = usePage();
@@ -36,7 +36,7 @@ const errors = computed(() => (page.props.errors ?? {}) as Record<string, string
 
 const COMMANDS: [SettingsTab, string, string][] = [
     ['agent', 'Agent and prompt', 'S'], ['model', 'Model', 'M'], ['context', 'Context', 'C'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T'],
-    ['cron', 'Cron jobs', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['theme', 'Theme and appearance', 'H'], ['hotkeys', 'Hotkeys', '?'],
+    ['cron', 'Cron jobs', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme and appearance', 'H'], ['hotkeys', 'Hotkeys', '?'],
 ];
 registerCommands(() => COMMANDS.map(([t, label, hint]): Command => ({ id: `settings:${t}`, group: 'Settings', label, hint, run: () => openSettings(t) })));
 
@@ -84,6 +84,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :settings="bundle?.settings"
         :approvals="bundle?.approvals"
         :activity="bundle?.activity"
+        :usage="bundle?.usage"
+        :traces="bundle?.traces"
         :cron="bundle?.cron"
         :subagents="bundle?.subagents"
         :subagent-defaults="bundle?.subagent_defaults"

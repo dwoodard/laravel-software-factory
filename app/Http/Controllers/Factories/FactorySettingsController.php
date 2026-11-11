@@ -13,6 +13,8 @@ use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\CliRuntime;
 use App\Services\ModelCapabilities;
 use App\Services\ModelCatalog;
+use App\Services\TraceReport;
+use App\Services\UsageReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -77,6 +79,8 @@ class FactorySettingsController extends Controller
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),
             'subagent_defaults' => config('lsf.subagents'),
+            'traces' => TraceReport::for($factory),
+            'usage' => ['7' => UsageReport::for($factory, 7), '30' => UsageReport::for($factory, 30)],
             'theme' => FactoryOperations::for($factory)->theme(),
             'can_manage' => Gate::allows('update', $factory),
         ]);

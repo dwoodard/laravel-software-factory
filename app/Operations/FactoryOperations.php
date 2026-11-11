@@ -285,6 +285,39 @@ final class FactoryOperations
         return $item;
     }
 
+    /**
+     * Set aside work items in one go: the given ids, or every pending one when none are given. Items that are running,
+     * have a run in progress or are already dismissed are left alone. An agent clearing more than one needs a person's
+     * approval, bound to how many there are. Returns how many were dismissed.
+     *
+     * @param  list<int>|null  $ids
+     */
+    public function workItemsClear(Actor $actor, ?array $ids = null): int
+    {
+        if ($ids !== null && count($ids) > 200) {
+            throw new OperationException('invalid', 'Clear at most 200 work items at once.');
+        }
+
+        $items = fn () => $this->factory->workItems()->whereNotIn('status', ['running', 'dismissed'])
+            ->when($ids === null, fn ($q) => $q->where('status', 'pending'), fn ($q) => $q->whereKey($ids))
+            ->whereDoesntHave('runs', fn ($q) => $q->whereIn('status', ['pending', 'running']));
+
+        $count = $items()->count();
+        if ($count > 1) {
+            $this->requireApproval($actor, "work-items.clear {$count}", "Dismiss {$count} work items");
+        }
+
+        return DB::transaction(function () use ($actor, $items) {
+            $dismissed = $items()->get();
+            foreach ($dismissed as $item) {
+                $item->update(['status' => 'dismissed']);
+            }
+            $dismissed->isNotEmpty() && $this->record($actor, 'work-item.cleared', "Dismissed {$dismissed->count()} work item(s)");
+
+            return $dismissed->count();
+        });
+    }
+
     // --- conversations -------------------------------------------------------------------------------------
 
     /** Start a conversation with this factory's agent. A person starts it, so their name is on it. */

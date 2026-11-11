@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp } from '@lucide/vue';
-import { Link } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 import { useStorage } from '@vueuse/core';
 import { computed } from 'vue';
+import { toast } from 'vue-sonner';
 import PageTree from '@/components/factory/PageTree.vue';
 import { Badge } from '@/components/ui/badge';
+import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import type { PageNode, WorkItemSummary } from '@/types/factory';
 
@@ -37,6 +39,17 @@ const shown = computed(() =>
         .map((item, index, all) => ({ item, heading: index === 0 || rangeOf(all[index - 1].created_at) !== rangeOf(item.created_at) ? rangeOf(item.created_at) : null })),
 );
 
+// What the filter shows, without the selected item that is kept on screen for other reasons. Running and dismissed items are not cleared.
+const clearable = computed(() => props.workItems.filter((w) => (filter.value === 'active' ? w.status !== 'dismissed' : filter.value === 'all' || w.status === filter.value) && !['running', 'dismissed'].includes(w.status)));
+const clear = async () => {
+    const ok = await confirmAction({
+        title: `Clear ${clearable.value.length} work item${clearable.value.length === 1 ? '' : 's'}?`,
+        description: 'They leave the list without being run. The record keeps them as dismissed.',
+        confirmLabel: 'Clear',
+    });
+    if (ok) router.post(`${props.base}/work-items/clear`, { ids: clearable.value.map((w) => w.id) }, { preserveScroll: true, onError: (e) => toast.error(e.clear ?? 'Could not clear these work items.') });
+};
+
 const href = (extra: Record<string, string | number | null>) => {
     const query = new URLSearchParams();
     if (props.conversationId) query.set('conversation', props.conversationId);
@@ -53,6 +66,7 @@ const href = (extra: Record<string, string | number | null>) => {
 
             <header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm">
                 <span class="whitespace-nowrap font-semibold">Work items</span>
+                <button v-if="clearable.length" type="button" class="text-xs text-muted-foreground hover:text-foreground" :title="`Dismiss the ${clearable.length} items in this view`" @click="clear">Clear {{ clearable.length }}</button>
                 <select v-model="filter" aria-label="Filter work items" class="min-w-0 max-w-full rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
                     <option value="active">Active ({{ workItems.length - count('dismissed') }})</option>
                     <option v-for="status in STATUSES" :key="status" :value="status">{{ status }} ({{ count(status) }})</option>

@@ -24,6 +24,7 @@ use App\Tools\Platform\Settings\GetSettings;
 use App\Tools\Platform\Settings\ListModels;
 use App\Tools\Platform\Settings\SetTheme;
 use App\Tools\Platform\Settings\UpdateSettings;
+use App\Tools\Platform\WorkItems\ClearWorkItems;
 use App\Tools\Platform\WorkItems\CreateWorkItem;
 use App\Tools\Platform\WorkItems\ListWorkItems;
 use App\Tools\ToolContext;
@@ -51,7 +52,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(20)->and(ToolDefinition::where('approved', true)->count())->toBe(20)
+    expect(ToolDefinition::count())->toBe(21)->and(ToolDefinition::where('approved', true)->count())->toBe(21)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -213,6 +214,26 @@ test('an agent needs approval to delete a folder with content, once per approval
     $other = $factory->pages()->create(['title' => 'More', 'kind' => 'folder']);
     $factory->pages()->create(['title' => 'x', 'parent_id' => $other->id]);
     expect($executor->execute($delete, $context, ['id' => $other->id])['approval_required'])->toBeTrue()->and($factory->pages()->count())->toBe(2);
+});
+
+test('an agent clearing several work items needs approval, and only pending ones with no run in progress go', function () {
+    $context = toolContext(['clear_work_items']);
+    $factory = $context->factory;
+    $pending = $factory->workItems()->createMany([['title' => 'a'], ['title' => 'b']]);
+    $done = $factory->workItems()->create(['title' => 'c', 'status' => 'completed']);
+    $executor = app(ToolExecutor::class);
+    $clear = app(ClearWorkItems::class);
+
+    expect($executor->execute($clear, $context, [])['approval_required'])->toBeTrue()->and($factory->workItems()->where('status', 'pending')->count())->toBe(2);
+
+    FactoryOperations::for($factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true);
+
+    expect($executor->execute($clear, $context, [])['dismissed'])->toBe(2)->and($done->refresh()->status)->toBe('completed')
+        ->and($pending->every(fn ($i) => $i->refresh()->status === 'dismissed'))->toBeTrue();
+
+    // One item, or none, needs no approval.
+    $factory->workItems()->create(['title' => 'd']);
+    expect($executor->execute($clear, $context, [])['dismissed'])->toBe(1)->and($executor->execute($clear, $context, [])['dismissed'])->toBe(0);
 });
 
 test('an agent may delete a single page and a person may delete a folder without being asked', function () {

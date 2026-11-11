@@ -174,6 +174,7 @@ abstract class CliRuntime implements AgentRuntime
             ]);
             ConversationMessage::query()->create($base + [
                 'id' => (string) Str::orderedUuid(), 'role' => 'assistant', 'content' => $result['text'], 'usage' => $result['usage'], 'attachments' => [],
+                'meta' => ['provider' => $this->name(), 'model' => $agent->model],
             ]);
 
             $result['session'] && $conversation->update(['external_session_id' => $this->name().':'.$result['session']]);

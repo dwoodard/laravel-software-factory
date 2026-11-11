@@ -32,6 +32,7 @@ function key(event: KeyboardEvent) {
     if (event.key === 'ArrowDown') index.value = Math.min(index.value + 1, results.value.length - 1);
     else if (event.key === 'ArrowUp') index.value = Math.max(index.value - 1, 0);
     else if (event.key === 'Enter') run(results.value[index.value]);
+    else if (event.key === 'Escape') open.value = false;
     else return;
     event.preventDefault();
     nextTick(() => document.querySelector('[data-palette-active="true"]')?.scrollIntoView({ block: 'nearest' }));

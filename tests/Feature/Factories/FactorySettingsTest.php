@@ -487,6 +487,23 @@ it('does not let a stranger dismiss a work item', function () {
     expect($item->refresh()->status)->toBe('pending');
 });
 
+it('clears the work items in the view, and leaves running, other factories and other items alone', function () {
+    [$owner, $factory] = ownedFactory();
+    $make = fn ($status, $f = null) => WorkItem::factory()->for($f ?? $factory, 'factoryInstance')->create(['status' => $status]);
+    [$a, $b, $done, $running, $notSent] = [$make('pending'), $make('failed'), $make('completed'), $make('running'), $make('pending')];
+    [, $other] = ownedFactory();
+    $foreign = $make('pending', $other);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/clear", ['ids' => [$a->id, $b->id, $done->id, $running->id, $foreign->id]])->assertRedirect();
+
+    expect($a->refresh()->status)->toBe('dismissed')->and($b->refresh()->status)->toBe('dismissed')->and($done->refresh()->status)->toBe('dismissed')
+        ->and($running->refresh()->status)->toBe('running')->and($notSent->refresh()->status)->toBe('pending')->and($foreign->refresh()->status)->toBe('pending');
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/clear", ['ids' => []])->assertSessionHasErrors('ids');
+    $this->actingAs(User::factory()->create())->post("/factories/{$factory->uuid}/work-items/clear", ['ids' => [$notSent->id]])->assertNotFound();
+    expect($notSent->refresh()->status)->toBe('pending');
+});
+
 it('sends when the selected work item was created', function () {
     [$owner, $factory] = ownedFactory();
     $item = WorkItem::factory()->for($factory, 'factoryInstance')->create();

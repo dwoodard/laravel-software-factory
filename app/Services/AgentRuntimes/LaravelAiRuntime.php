@@ -15,6 +15,7 @@ use App\Support\MessagePresenter;
 use App\Tools\ToolContext;
 use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Files\Image;
+use Laravel\Ai\Models\ConversationMessage;
 use RuntimeException;
 use Throwable;
 
@@ -124,6 +125,10 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),
         ), $agent, $conversationId);
+
+        // Remember which provider and model wrote the reply, so usage can be reported by them later.
+        ConversationMessage::query()->where('conversation_id', $conversationId)->where('role', 'assistant')->orderByDesc('created_at')->orderByDesc('id')->first()
+            ?->update(['meta' => ['provider' => $provider, 'model' => $agent->model ?: config('lsf.default_model')]]);
 
         return (string) $response;
     }

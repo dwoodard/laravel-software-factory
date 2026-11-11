@@ -47,6 +47,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('pages/{page}/duplicate', [PageController::class, 'duplicate'])->name('lsf.factories.pages.duplicate');
         Route::delete('pages/{page}', [PageController::class, 'destroy'])->name('lsf.factories.pages.destroy');
         Route::post('pages/{page}/send', [PageController::class, 'send'])->middleware('throttle:20,1')->name('lsf.factories.pages.send');
+        Route::post('work-items/clear', [ConversationController::class, 'clear'])->name('lsf.factories.work-items.clear');
         Route::post('work-items/{work_item}/run', [ConversationController::class, 'run'])->name('lsf.factories.work-items.run');
         Route::post('work-items/{work_item}/dismiss', [ConversationController::class, 'dismiss'])->name('lsf.factories.work-items.dismiss');
     });

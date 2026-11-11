@@ -11,7 +11,7 @@ import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
-import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView } from '@/types/factory';
+import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
 const tab = defineModel<SettingsTab>('tab', { required: true });
@@ -24,6 +24,8 @@ const props = defineProps<{
     theme: string;
     approvals?: ApprovalView[];
     activity?: ActivityView[];
+    usage?: Record<string, UsageRow[]>;
+    traces?: TraceTurn[];
     cron?: CronView[];
     subagents?: SubagentView[];
     subagentDefaults?: SubagentDefaults;
@@ -32,13 +34,31 @@ const props = defineProps<{
 const emit = defineEmits<{ refresh: [] }>();
 
 
+const usageDays = ref('7');
+const usageRows = computed(() => props.usage?.[usageDays.value] ?? []);
+
+const traceSearch = ref('');
+const traceFilter = ref<'all' | 'tools' | 'errors' | 'subagent'>('all');
+const visibleTraces = computed(() => {
+    const q = traceSearch.value.trim().toLowerCase();
+
+    return (props.traces ?? []).filter((turn) => {
+        if (traceFilter.value === 'tools' && !turn.tools.length) return false;
+        if (traceFilter.value === 'errors' && !turn.tools.some((t) => t.status !== 'completed' || t.error)) return false;
+        if (traceFilter.value === 'subagent' && !turn.tools.some((t) => t.subagent)) return false;
+        if (!q) return true;
+
+        return [turn.conversation, turn.provider, turn.model, ...turn.tools.flatMap((t) => [t.tool, t.status, t.error ?? ''])].some((s) => s.toLowerCase().includes(q));
+    });
+});
+
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
     { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T']] },
-    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
+    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
 ];
 
-const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents', 'approvals', 'activity'];
+const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents', 'approvals', 'activity', 'traces', 'usage'];
 // Without a factory only the personal tabs make sense.
 const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
 watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
@@ -455,6 +475,64 @@ const err = (key: string) => props.errors[key];
                             <div>{{ e.summary }}</div>
                             <div class="text-xs text-muted-foreground">{{ e.actor }} · {{ e.kind }} · {{ at(e.at) }}</div>
                         </div>
+                    </div>
+
+                    <div v-else-if="tab === 'traces'" class="space-y-3">
+                        <p class="text-muted-foreground">The agent's recent turns, newest first: the model that answered, its tokens, and each tool it called.</p>
+                        <div class="flex items-center gap-2">
+                            <input v-model="traceSearch" type="search" aria-label="Search traces" placeholder="Search conversation, model, tool or error" class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs" />
+                            <select v-model="traceFilter" aria-label="Filter traces" class="rounded-md border bg-background px-1.5 py-1 text-xs">
+                                <option value="all">All turns</option>
+                                <option value="tools">Used tools</option>
+                                <option value="errors">Tool errors</option>
+                                <option value="subagent">Subagent calls</option>
+                            </select>
+                        </div>
+                        <p v-if="!(traces ?? []).length" class="text-muted-foreground">No replies yet.</p>
+                        <p v-else-if="!visibleTraces.length" class="text-muted-foreground">No turns match.</p>
+                        <div v-for="turn in visibleTraces" :key="turn.id" class="rounded-md border p-3">
+                            <div class="flex items-baseline justify-between gap-2">
+                                <span class="truncate font-medium">{{ turn.conversation }}</span>
+                                <span class="shrink-0 text-xs text-muted-foreground">{{ at(turn.at) }}</span>
+                            </div>
+                            <div class="text-xs text-muted-foreground">{{ turn.provider }} · {{ turn.model }} · {{ turn.input.toLocaleString() }} in · {{ turn.output.toLocaleString() }} out</div>
+                            <ul v-if="turn.tools.length" class="mt-2 space-y-1 text-xs">
+                                <li v-for="(t, i) in turn.tools" :key="i" class="flex flex-wrap items-baseline gap-x-2">
+                                    <span class="font-mono">{{ t.tool }}</span>
+                                    <span :class="t.status === 'completed' ? 'text-muted-foreground' : 'text-destructive'">{{ t.status }}</span>
+                                    <span v-if="t.ms !== null" class="text-muted-foreground">{{ t.ms }} ms</span>
+                                    <span v-if="t.subagent" class="text-muted-foreground">subagent</span>
+                                    <span v-if="t.error" class="w-full truncate text-destructive">{{ t.error }}</span>
+                                </li>
+                            </ul>
+                            <p v-else class="mt-1 text-xs text-muted-foreground">No tools called.</p>
+                        </div>
+                    </div>
+
+                    <div v-else-if="tab === 'usage'" class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <p class="text-muted-foreground">Tokens used in this factory's conversations, by provider and model.</p>
+                            <select v-model="usageDays" aria-label="Time range" class="rounded-md border bg-background px-1.5 py-0.5 text-xs">
+                                <option value="7">Last 7 days</option>
+                                <option value="30">Last 30 days</option>
+                            </select>
+                        </div>
+                        <p v-if="!usageRows.length" class="text-muted-foreground">No replies in this time range.</p>
+                        <table v-else class="w-full text-left text-xs">
+                            <thead class="text-muted-foreground">
+                                <tr><th class="py-1 font-medium">Provider · model</th><th class="py-1 text-right font-medium">Replies</th><th class="py-1 text-right font-medium">In</th><th class="py-1 text-right font-medium">Cached</th><th class="py-1 text-right font-medium">Out</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="r in usageRows" :key="r.provider + r.model" class="border-t">
+                                    <td class="py-1.5">{{ r.provider }} · {{ r.model }}</td>
+                                    <td class="py-1.5 text-right tabular-nums">{{ r.turns }}</td>
+                                    <td class="py-1.5 text-right tabular-nums">{{ r.input.toLocaleString() }}</td>
+                                    <td class="py-1.5 text-right tabular-nums">{{ r.cached.toLocaleString() }}</td>
+                                    <td class="py-1.5 text-right tabular-nums">{{ r.output.toLocaleString() }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p class="text-xs text-muted-foreground">Counts only. For quota and cost, see the provider's own dashboard. Replies from before this was recorded are counted under the agent's current provider and model.</p>
                     </div>
 
                     <!-- Hotkeys -->

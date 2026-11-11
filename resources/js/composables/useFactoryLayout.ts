@@ -7,7 +7,7 @@ export const SIZE_LIMITS = {
 
 export const SPLIT = { min: 240, fallback: 560 } as const;
 
-export type SettingsTab = 'agent' | 'model' | 'context' | 'prompt' | 'tools' | 'cron' | 'subagents' | 'approvals' | 'activity' | 'theme' | 'hotkeys';
+export type SettingsTab = 'agent' | 'model' | 'context' | 'prompt' | 'tools' | 'cron' | 'subagents' | 'approvals' | 'activity' | 'traces' | 'usage' | 'theme' | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
 export function useFactoryLayout() {
@@ -38,6 +38,8 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     g: 'subagents',
     a: 'approvals',
     o: 'activity',
+    u: 'usage',
+    e: 'traces',
     h: 'theme',
     '?': 'hotkeys',
 };
@@ -51,7 +53,7 @@ export const HOTKEYS: [string, string][] = [
     ["'", 'Close the open page or work item'],
     ['/', 'Go to the message box'],
     ['Cmd+, or ,', 'Open settings (Ctrl+, off macOS). Cmd+, also works while typing'],
-    ['S M C P T R A O H', 'Settings, from any page: agent, model, context, prompt, tools, cron, approvals, activity, theme (G for subagents)'],
+    ['S M C P T R A O E U H', 'Settings, from any page: agent, model, context, prompt, tools, cron, approvals, activity, traces, usage, theme (G for subagents)'],
     ['?', 'Show this list'],
     ['Esc', 'Leave the message box or close settings'],
 ];
