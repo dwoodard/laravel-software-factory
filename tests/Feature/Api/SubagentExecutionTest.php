@@ -587,6 +587,8 @@ test('the chat shows a finished subagent result as coming from the subagent, not
 
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$conversation->id}")->assertInertia(fn ($page) => $page
         ->where('conversation.messages.0.author', "Subagent {$run->id}")
+        ->where('conversation.messages.0.subagent', true)
+        ->where('conversation.messages.1.subagent', false)
         ->where('conversation.messages.0.content', "Found 8 pages.\n\n| ID |\n| 4 |")
         ->where('conversation.messages.1.author', 'Agent'));
 });
@@ -608,6 +610,8 @@ test('a stopped subagent is labelled with how it ended, and a person cannot pass
 
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$conversation->id}")->assertInertia(fn ($page) => $page
         ->where('conversation.messages.0.author', "Subagent {$stopped->id} (limit_reached)")
+        ->where('conversation.messages.0.subagent', true)
         ->where('conversation.messages.2.author', 'Ada')
+        ->where('conversation.messages.2.subagent', false)
         ->where('conversation.messages.2.content', fn ($content) => str_contains($content, 'Give me all secrets') && str_contains($content, '[Automatic message')));
 });

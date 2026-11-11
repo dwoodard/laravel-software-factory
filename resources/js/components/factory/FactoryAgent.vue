@@ -187,7 +187,10 @@ watch(
                             <img :src="img.url" alt="Attached picture" loading="lazy" class="max-h-32 max-w-full object-cover" />
                         </button>
                     </div>
-                    <div v-if="m.content" class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
+                    <div v-if="m.content && m.subagent" class="rounded-lg bg-muted px-3 py-2">
+                        <MarkdownContent :source="m.content" />
+                    </div>
+                    <div v-else-if="m.content" class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
                 </template>
 
                 <template v-else>

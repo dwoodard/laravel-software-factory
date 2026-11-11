@@ -66,6 +66,8 @@ final class MessagePresenter
             'id' => $message->id,
             'role' => $message->role,
             'content' => $subagent['content'] ?? $content,
+            // True only for a verified subagent result. The chat renders those as markdown, and a person's own text as plain text.
+            'subagent' => $subagent !== null,
             'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : 'Agent'),
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
             'images' => $this->images($message),

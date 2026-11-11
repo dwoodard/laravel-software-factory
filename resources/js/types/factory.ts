@@ -28,6 +28,8 @@ export type ChatMessage = {
     role: 'user' | 'assistant';
     content: string;
     author: string;
+    /** A finished subagent's result, which the chat renders as markdown. */
+    subagent: boolean;
     at: string | null;
     images: { url: string; name: string }[];
     tools: ToolActivity[];
