@@ -2,14 +2,14 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, ref, watch } from 'vue';
-import CommandPalette from '@/components/factory/CommandPalette.vue';
+import { computed, watch } from 'vue';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import SettingsDialog from '@/components/factory/SettingsDialog.vue';
+import { registerCommands, useCommandPalette } from '@/composables/useCommandPalette';
 import { SETTINGS_KEYS, useFactoryLayout } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import type { Command } from '@/lib/palette';
@@ -80,7 +80,7 @@ const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
 watch(settingsOpen, (open) => open && refresh());
 
-const paletteOpen = ref(false);
+const palette = useCommandPalette();
 
 const cid = () => (props.conversation ? { conversation: props.conversation.id } : {});
 
@@ -114,11 +114,12 @@ const commands = computed<Command[]>(() => {
     list.push({ id: 'pane:list', group: 'View', label: 'Toggle the resources pane', hint: '[', run: () => (panels.value.list = !panels.value.list) });
     list.push({ id: 'pane:focus', group: 'View', label: 'Toggle the focus pane', hint: '\\', run: () => (panels.value.focus = !panels.value.focus) });
     list.push({ id: 'pane:agent', group: 'View', label: 'Toggle the agent pane', hint: ']', run: () => (panels.value.agent = !panels.value.agent) });
-    list.push({ id: 'factories', group: 'Go to', label: 'All factories', run: () => router.get('/factories') });
-    list.push({ id: 'dashboard', group: 'Go to', label: 'Dashboard', run: () => router.get('/dashboard') });
 
     return list;
 });
+
+// These appear in the app-wide palette while this page is open.
+registerCommands(() => commands.value);
 
 function pageSend(message: string, pageId: number) {
     if (!props.conversation) return;
@@ -126,13 +127,6 @@ function pageSend(message: string, pageId: number) {
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-    // Cmd+K opens the command palette from anywhere, including while typing.
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        paletteOpen.value = !paletteOpen.value;
-        return;
-    }
-
     // Cmd+, (Ctrl+, elsewhere) opens settings from anywhere, including while typing.
     if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
@@ -176,7 +170,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <span>{{ factory.name }} · {{ factory.project }}</span>
             <span class="flex items-center gap-3">
                 <span v-if="pendingApprovals" class="text-amber-600">{{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting</span>
-                <button class="underline" @click="paletteOpen = true">Commands (⌘K)</button>
+                <button class="underline" @click="palette.show()">Commands (⌘K)</button>
                 <button class="underline" @click="openSettings()">Settings (⌘,)</button>
             </span>
         </div>
@@ -202,8 +196,6 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             </template>
         </div>
     </div>
-
-    <CommandPalette v-model:open="paletteOpen" :commands="commands" />
 
     <SettingsDialog
         v-model:open="settingsOpen"

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Project;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -41,6 +42,11 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
+            // Where the command palette can jump to, on every page.
+            'factoryLinks' => fn () => $request->user()
+                ? Project::query()->visibleTo($request->user())->with('factories:id,project_id,name,uuid')->orderBy('name')->get()
+                    ->flatMap(fn (Project $p) => $p->factories->map(fn ($f) => ['uuid' => $f->uuid, 'name' => $f->name, 'project' => $p->name]))->values()->all()
+                : [],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

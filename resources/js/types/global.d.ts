@@ -20,6 +20,7 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             sidebarOpen: boolean;
+            factoryLinks: { uuid: string; name: string; project: string }[];
             [key: string]: unknown;
         };
     }

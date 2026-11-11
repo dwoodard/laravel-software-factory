@@ -176,6 +176,22 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        Schema::create('lsf_tool_calls', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('factory_id')->constrained('lsf_factories')->cascadeOnDelete();
+            $table->foreignId('agent_id')->nullable()->constrained('lsf_agents')->nullOnDelete();
+            $table->string('conversation_id', 36)->nullable();
+            $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->string('tool');
+            $table->string('status');
+            $table->json('input')->nullable();
+            $table->json('output')->nullable();
+            $table->text('error')->nullable();
+            $table->unsignedInteger('duration_ms')->default(0);
+            $table->timestamp('created_at')->useCurrent();
+            $table->index(['factory_id', 'id']);
+        });
+
         Schema::create('lsf_approval_requests', function (Blueprint $table) {
             $table->id();
             $table->foreignId('step_run_id')->constrained('lsf_step_runs')->cascadeOnDelete();
@@ -190,7 +206,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        foreach (['lsf_pages', 'lsf_cron_runs', 'lsf_cron_jobs', 'lsf_events', 'lsf_login_links', 'lsf_project_user', 'lsf_agent_tool', 'lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_conversations', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
+        foreach (['lsf_tool_calls', 'lsf_pages', 'lsf_cron_runs', 'lsf_cron_jobs', 'lsf_events', 'lsf_login_links', 'lsf_project_user', 'lsf_agent_tool', 'lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_conversations', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
             Schema::dropIfExists($table);
         }
     }

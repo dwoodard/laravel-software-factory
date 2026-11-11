@@ -2,16 +2,14 @@
 
 namespace Database\Seeders;
 
-use App\Models\ToolDefinition;
+use App\Tools\ToolRegistry;
 use Illuminate\Database\Seeder;
 
 class ToolDefinitionSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
+    /** Records the tools the platform ships. */
     public function run(): void
     {
-        ToolDefinition::factory()->count(3)->create();
+        ToolRegistry::sync();
     }
 }

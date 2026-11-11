@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
+use App\Tools\ToolRegistry;
 use Database\Factories\FactoryInstanceFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -65,7 +66,13 @@ final class FactoryInstance extends Model implements ProjectScoped
     /** Give a new factory an agent built from the configured defaults. */
     public function createDefaultAgent(): Agent
     {
-        return $this->agents()->create(config('lsf.default_agent'));
+        ToolRegistry::sync();
+        $agent = $this->agents()->create(config('lsf.default_agent'));
+        $agent->tools()->sync(
+            ToolDefinition::query()->whereIn('name', config('lsf.default_tools'))->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
+        );
+
+        return $agent;
     }
 
     /** @return HasMany<FactoryEvent, $this> */

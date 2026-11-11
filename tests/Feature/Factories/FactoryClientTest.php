@@ -183,3 +183,13 @@ test('creating a factory through the API gives it a default agent and a uuid', f
 
     expect($data['uuid'])->toBeString()->and(FactoryInstance::find($data['id'])->agents()->count())->toBe(1);
 });
+
+test('every page shares only the factories the user can reach for the command palette', function () {
+    $me = User::factory()->create();
+    factoryFor($me, 'Mine');
+    factoryFor(User::factory()->create(), 'Theirs');
+
+    $this->actingAs($me)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
+        ->has('factoryLinks', 1)->where('factoryLinks.0.name', 'Mine'));
+    $this->actingAs($me)->get('/settings/profile')->assertInertia(fn (Assert $page) => $page->has('factoryLinks', 1));
+});

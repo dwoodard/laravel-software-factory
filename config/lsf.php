@@ -16,6 +16,8 @@ return [
     'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 600),
     'requeue_pending_after_seconds' => (int) env('LSF_REQUEUE_PENDING_AFTER', 300),
     'default_context_window' => (int) env('LSF_CONTEXT_WINDOW', 8192),
+    // Tools a new factory's agent may use from the start. Tools that change things are opt-in.
+    'default_tools' => ['list_work_items', 'list_pages', 'read_page'],
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
     'workflow_engine_enabled' => false,

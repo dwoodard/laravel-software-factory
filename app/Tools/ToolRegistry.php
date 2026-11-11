@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Tools;
+
+use App\Models\ToolDefinition;
+use App\Tools\Platform\CreateWorkItem;
+use App\Tools\Platform\ListPages;
+use App\Tools\Platform\ListWorkItems;
+use App\Tools\Platform\ReadPage;
+use App\Tools\Platform\WritePage;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\Support\Facades\Validator;
+
+/** The tools this platform ships. The database table records which are approved and which an agent may use. */
+final class ToolRegistry
+{
+    /** @var list<class-string<FactoryTool>> */
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class];
+
+    /** @return array<string, FactoryTool> keyed by name */
+    public static function all(): array
+    {
+        $tools = [];
+        foreach (self::TOOLS as $class) {
+            $tools[$class::name()] = app($class);
+        }
+
+        return $tools;
+    }
+
+    public static function find(string $name): ?FactoryTool
+    {
+        return self::all()[$name] ?? null;
+    }
+
+    /** Make the database match the code. Built-in tools are approved because they ship with the platform. */
+    public static function sync(): void
+    {
+        foreach (self::all() as $name => $tool) {
+            $definition = ToolDefinition::query()->firstOrNew(['name' => $name, 'version' => $tool->version()]);
+            $definition->setAttribute('contract', [
+                'description' => $tool->description(),
+                'read_only' => $tool->readOnly(),
+                'schema' => self::describe($tool),
+            ]);
+            $definition->approved = true;
+            $definition->save();
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private static function describe(FactoryTool $tool): array
+    {
+        return collect($tool->schema(new JsonSchemaTypeFactory))->map(fn ($type) => $type->toArray())->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    public static function validate(FactoryTool $tool, array $input): array
+    {
+        return Validator::validate($input, $tool->rules());
+    }
+}

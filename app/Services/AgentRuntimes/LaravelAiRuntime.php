@@ -5,7 +5,9 @@ namespace App\Services\AgentRuntimes;
 use App\Agents\FactoryAgent;
 use App\Contracts\AgentRuntime;
 use App\Models\Agent;
+use App\Models\Conversation;
 use App\Models\User;
+use App\Tools\ToolContext;
 use Laravel\Ai\AnonymousAgent;
 use RuntimeException;
 
@@ -58,7 +60,9 @@ final class LaravelAiRuntime implements AgentRuntime
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
-        $response = (new FactoryAgent($agent))->continue($conversationId, as: $user)->prompt(
+        $context = new ToolContext($agent->factoryInstance, $agent, Conversation::query()->find($conversationId), $user);
+
+        $response = (new FactoryAgent($agent, $context))->continue($conversationId, as: $user)->prompt(
             $message,
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),

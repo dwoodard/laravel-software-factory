@@ -6,12 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\WorkflowRunResource;
 use App\Models\FactoryInstance;
 use App\Models\WorkflowRun;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 
 /** Every run in a factory, newest first. */
 class FactoryRunController extends Controller
 {
-    public function __invoke(FactoryInstance $factory)
+    public function __invoke(FactoryInstance $factory): AnonymousResourceCollection
     {
         Gate::authorize('view', $factory);
 
