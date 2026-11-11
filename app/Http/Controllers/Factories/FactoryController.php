@@ -39,7 +39,7 @@ class FactoryController extends Controller
     /** @return array<int, array<string, mixed>> */
     public static function approvalsPayload(FactoryInstance $factory): array
     {
-        return ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
+        return ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
             'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
         ])->values()->all();
     }

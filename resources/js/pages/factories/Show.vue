@@ -3,6 +3,7 @@ import { Head, router, usePage } from '@inertiajs/vue3';
 import { useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
 import { computed, onBeforeUnmount, watch } from 'vue';
+import { toast } from 'vue-sonner';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
@@ -74,6 +75,15 @@ const refresh = () => router.reload({ only: liveProps() });
 useEcho(`factory.${props.factory.uuid}`, '.factory.updated', refresh);
 const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
+// When a new approval appears, say so and offer to go straight to it.
+watch(() => props.pendingApprovals, (now, before) => {
+    if (now > before) {
+        toast.warning(now === 1 ? 'An agent is waiting for your approval' : `${now} approvals are waiting for you`, {
+            duration: 20000,
+            action: { label: 'Review', onClick: () => openSettings('approvals') },
+        });
+    }
+});
 watch(() => props.theme, (t) => (document.documentElement.dataset.theme = t), { immediate: true });
 onBeforeUnmount(() => delete document.documentElement.dataset.theme);
 
@@ -146,7 +156,9 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         <div class="flex items-center justify-between gap-3 border-b px-4 py-1 text-xs text-muted-foreground">
             <span>{{ factory.name }} · {{ factory.project }}</span>
             <span class="flex items-center gap-3">
-                <span v-if="pendingApprovals" class="text-amber-600">{{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting</span>
+                <button v-if="pendingApprovals" class="font-medium text-amber-600 underline" @click="openSettings('approvals')">
+                    {{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting
+                </button>
                 <button class="underline" @click="palette.show()">Commands (⌘K)</button>
                 <button class="underline" @click="openSettings()">Settings (⌘,)</button>
             </span>

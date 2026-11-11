@@ -312,3 +312,18 @@ test('several pages can be moved or deleted in one request, all or nothing', fun
     $this->actingAs($owner)->delete("/factories/{$factory->uuid}/page-batch", ['ids' => [$inbox->id, $a->id]])->assertRedirect();
     expect($factory->pages()->count())->toBe(0);
 });
+
+test('approvals waiting for a person are listed first, even when decided ones are newer', function () {
+    [$owner, $factory] = ownedFactory();
+    $make = fn (string $summary, string $status) => ApprovalRequest::query()->create([
+        'factory_id' => $factory->id, 'key' => $summary, 'summary' => $summary, 'status' => $status, 'expires_at' => now()->addDay(),
+    ]);
+    $make('older but waiting', 'pending');
+    $make('newer, already denied', 'denied');
+    $make('newest, used', 'consumed');
+
+    $summaries = collect($this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->json('approvals'))->pluck('summary')->all();
+
+    expect($summaries)->toBe(['older but waiting', 'newest, used', 'newer, already denied']);
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingApprovals', 1));
+});
