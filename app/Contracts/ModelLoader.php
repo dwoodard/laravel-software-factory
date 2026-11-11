@@ -6,7 +6,7 @@ use App\Services\ModelLoading\LoadProgress;
 
 /**
  * How one kind of provider brings a model into memory. A local provider such as LM Studio or Ollama loads a model the
- * first time it is asked for, and the person waits with nothing to look at. A loader lets LSF do that load itself and
+ * first time it is asked for, and the person waits with nothing to look at. A loader lets Laravel Software Factory do that load itself and
  * report how far it got. A provider with nothing to load (a hosted one) simply has no loader.
  *
  * Implementations run a fixed action for a model name that was checked against the provider's own list. They never

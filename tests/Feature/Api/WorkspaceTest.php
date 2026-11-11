@@ -31,11 +31,11 @@ function workspaceContext(Project $project, array $enable = ['list_files', 'read
 }
 
 beforeEach(function () {
-    config(['lsf.workspaces_path' => sys_get_temp_dir().'/lsf-ws-'.uniqid()]);
+    config(['factory.workspaces_path' => sys_get_temp_dir().'/factory-ws-'.uniqid()]);
 });
 
 afterEach(function () {
-    File::deleteDirectory((string) config('lsf.workspaces_path'));
+    File::deleteDirectory((string) config('factory.workspaces_path'));
 });
 
 test('a workspace is a clone made by an operator, and syncing picks up new commits', function () {
@@ -44,7 +44,7 @@ test('a workspace is a clone made by an operator, and syncing picks up new commi
     $workspace = Workspace::for($project);
 
     expect($workspace->exists())->toBeFalse();
-    $this->artisan('lsf:workspace', ['project' => (string) $project->id, '--source' => $source])->assertSuccessful();
+    $this->artisan('factory:workspace', ['project' => (string) $project->id, '--source' => $source])->assertSuccessful();
     expect($workspace->exists())->toBeTrue()->and($workspace->root)->not->toBe($source);
 
     file_put_contents("{$source}/NEW.md", "new\n");
@@ -52,10 +52,10 @@ test('a workspace is a clone made by an operator, and syncing picks up new commi
     Process::path($source)->run(['git', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'two']);
 
     expect($workspace->list())->not->toContain('NEW.md');
-    $this->artisan('lsf:workspace', ['project' => $project->slug])->assertSuccessful();
+    $this->artisan('factory:workspace', ['project' => $project->slug])->assertSuccessful();
     expect($workspace->list())->toContain('NEW.md');
 
-    $this->artisan('lsf:workspace', ['project' => 'nope', '--source' => $source])->assertFailed();
+    $this->artisan('factory:workspace', ['project' => 'nope', '--source' => $source])->assertFailed();
 });
 
 test('the tools list, read and search the project source for any repository', function () {
@@ -123,14 +123,14 @@ test('a project with no workspace says what an operator must do, and the tools n
     $context = workspaceContext($project);
     $executor = app(ToolExecutor::class);
 
-    expect($executor->execute(app(ListFiles::class), $context, [])['error'])->toContain('lsf:workspace');
+    expect($executor->execute(app(ListFiles::class), $context, [])['error'])->toContain('factory:workspace');
 
     $off = workspaceContext($project, []);
     expect($executor->execute(app(ListFiles::class), $off, [])['error'])->toContain('not enabled');
 });
 
 test('the repository inspector preset adds its tools to a limited default list', function () {
-    config(['lsf.default_tools' => ['list_pages']]);
+    config(['factory.default_tools' => ['list_pages']]);
     $factory = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create();
     $agent = $factory->createDefaultAgent('repo-inspector');
     $names = $agent->tools()->wherePivot('enabled', true)->pluck('name');

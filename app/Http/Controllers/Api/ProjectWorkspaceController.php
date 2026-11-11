@@ -30,7 +30,7 @@ class ProjectWorkspaceController extends Controller
             return response()->json(['message' => 'This project has no repository URL. Register one, or an administrator can pass --source or --here.'], 422);
         }
 
-        if (! $request->user()->isLsfAdmin() && ($source !== $project->repository_url || ! preg_match(self::REMOTE, $source))) {
+        if (! $request->user()->isFactoryAdmin() && ($source !== $project->repository_url || ! preg_match(self::REMOTE, $source))) {
             return response()->json(['message' => 'Owners can prepare the workspace only from the project\'s registered remote repository (https, ssh or git@). An administrator can use any source.'], 403);
         }
 

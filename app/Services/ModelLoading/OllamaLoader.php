@@ -43,7 +43,7 @@ final class OllamaLoader implements ModelLoader
         $report(new LoadProgress);
 
         // No prompt: Ollama loads the model and stops. It is then kept for a while so the next turn does not wait again.
-        $response = Http::timeout(600)->post($this->base($provider).'/api/generate', ['model' => $model, 'keep_alive' => (string) config('lsf.model_loading.keep_alive'), 'stream' => false]);
+        $response = Http::timeout(600)->post($this->base($provider).'/api/generate', ['model' => $model, 'keep_alive' => (string) config('factory.model_loading.keep_alive'), 'stream' => false]);
 
         if (! $response->successful() || $response->json('error')) {
             throw new RuntimeException('Ollama could not load the model: '.($response->json('error') ?: 'HTTP '.$response->status()));

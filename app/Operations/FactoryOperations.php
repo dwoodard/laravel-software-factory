@@ -350,8 +350,8 @@ final class FactoryOperations
 
         if ($images) {
             $agent = $conversation->agent;
-            $provider = $agent?->provider ?: (string) config('lsf.default_provider');
-            $model = $agent?->model ?: config('lsf.default_model');
+            $provider = $agent?->provider ?: (string) config('factory.default_provider');
+            $model = $agent?->model ?: config('factory.default_model');
             if (app(ModelCatalog::class)->visionOf($provider, $model) === false) {
                 throw new OperationException('invalid', "This agent's model ({$provider} {$model}) cannot see pictures. Pick a model that can in Settings, Model (the models marked vision), then send again.");
             }
@@ -376,11 +376,11 @@ final class FactoryOperations
     public function agentSettings(Agent $agent): array
     {
         $this->ownAgent($agent);
-        $context = (array) $agent->context + ['window' => config('lsf.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
+        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
 
         return [
             'name' => $agent->name, 'instructions' => $agent->instructions,
-            'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model'),
+            'provider' => $agent->provider ?: config('factory.default_provider'), 'model' => $agent->model ?: config('factory.default_model'),
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
             'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'],
             'theme' => $this->theme(), 'themes' => self::THEMES,
@@ -462,7 +462,7 @@ final class FactoryOperations
      */
     public function subagentSpawn(Actor $actor, array $data): SubagentRun
     {
-        $limits = config('lsf.subagents');
+        $limits = config('factory.subagents');
         $tools = array_values(array_unique($data['tools'] ?? []));
         // With no tools a subagent can only talk, and a model asked to do something it has no tool for can invent the result.
         if ($tools === []) {
@@ -537,7 +537,7 @@ final class FactoryOperations
     private function spawnableTools(Actor $actor): array
     {
         if ($actor->isAgent()) {
-            return array_values($actor->agent->tools()->wherePivot('enabled', true)->where('lsf_tools.approved', true)->pluck('lsf_tools.name')->map(fn (mixed $name): string => (string) $name)->all());
+            return array_values($actor->agent->tools()->wherePivot('enabled', true)->where('factory_tools.approved', true)->pluck('factory_tools.name')->map(fn (mixed $name): string => (string) $name)->all());
         }
 
         return array_values(ToolDefinition::query()->where('approved', true)->pluck('name')->map(fn (mixed $name): string => (string) $name)->all());

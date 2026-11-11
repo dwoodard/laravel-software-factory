@@ -1,14 +1,14 @@
 // Pages are HTML kept for a factory. They render in a sandboxed iframe with no network access and no
-// access to the app. A page can talk back only through lsf.send(), which the server treats as untrusted input.
+// access to the app. A page can talk back only through factory.send(), which the server treats as untrusted input.
 
 const CSP = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:";
 
 const BRIDGE = `
-window.lsf = { send: function (m) { parent.postMessage({ lsf: "send", message: String(m).slice(0, 2000) }, "*"); } };
-document.addEventListener("keydown", function (e) { if (e.key === "Escape") parent.postMessage({ lsf: "escape" }, "*"); });
+window.factory = { send: function (m) { parent.postMessage({ factory: "send", message: String(m).slice(0, 2000) }, "*"); } };
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") parent.postMessage({ factory: "escape" }, "*"); });
 document.addEventListener("click", function (e) {
   var t = e.target && e.target.closest && e.target.closest("[data-send]");
-  if (t) { e.preventDefault(); window.lsf.send(t.getAttribute("data-send")); }
+  if (t) { e.preventDefault(); window.factory.send(t.getAttribute("data-send")); }
 });`;
 
 const BASE_CSS = `
@@ -40,13 +40,13 @@ export function buildFrameHtml(html: string, vars: { fg: string; accent: string;
 /** Accept only the one message shape the bridge sends. Anything else is ignored. */
 export function parseFrameMessage(data: unknown): string | null {
     if (typeof data !== 'object' || data === null) return null;
-    const d = data as { lsf?: unknown; message?: unknown };
-    if (d.lsf !== 'send' || typeof d.message !== 'string') return null;
+    const d = data as { factory?: unknown; message?: unknown };
+    if (d.factory !== 'send' || typeof d.message !== 'string') return null;
     const message = d.message.trim();
     return message ? message.slice(0, 2000) : null;
 }
 
 /** A page frame reports Esc so the app can take focus back from it. */
 export function isFrameEscape(data: unknown): boolean {
-    return typeof data === 'object' && data !== null && (data as { lsf?: unknown }).lsf === 'escape';
+    return typeof data === 'object' && data !== null && (data as { factory?: unknown }).factory === 'escape';
 }

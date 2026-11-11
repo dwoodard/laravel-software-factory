@@ -78,7 +78,7 @@ class FactorySettingsController extends Controller
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),
-            'subagent_defaults' => config('lsf.subagents'),
+            'subagent_defaults' => config('factory.subagents'),
             'traces' => TraceReport::for($factory),
             'usage' => ['7' => UsageReport::for($factory, 7), '30' => UsageReport::for($factory, 30)],
             'theme' => FactoryOperations::for($factory)->theme(),
@@ -99,7 +99,7 @@ class FactorySettingsController extends Controller
     {
         Gate::authorize('update', $factory);
         $agent = $factory->agents()->orderBy('id')->first() ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
-        $data = $request->validate(['tools' => ['present', 'array'], 'tools.*.id' => ['required', 'integer', 'exists:lsf_tools,id'], 'tools.*.enabled' => ['sometimes', 'boolean']]);
+        $data = $request->validate(['tools' => ['present', 'array'], 'tools.*.id' => ['required', 'integer', 'exists:factory_tools,id'], 'tools.*.enabled' => ['sometimes', 'boolean']]);
 
         $sync = [];
         foreach ($data['tools'] as $tool) {
@@ -130,11 +130,11 @@ class FactorySettingsController extends Controller
         $cli = $runtimes->for($runtime);
         abort_unless($cli instanceof CliRuntime, 404);
 
-        $request->boolean('refresh') && Cache::forget("lsf.runtime-status.{$runtime}");
+        $request->boolean('refresh') && Cache::forget("factory.runtime-status.{$runtime}");
 
         return response()->json([
             'runtime' => $runtime,
-            'signed_in' => Cache::remember("lsf.runtime-status.{$runtime}", now()->addSeconds(30), fn () => $cli->available()),
+            'signed_in' => Cache::remember("factory.runtime-status.{$runtime}", now()->addSeconds(30), fn () => $cli->available()),
             'command' => $cli->signInCommand(),
             'models' => $cli->models(),
         ]);
@@ -144,14 +144,14 @@ class FactorySettingsController extends Controller
     public static function payload(FactoryInstance $factory): array
     {
         $agent = $factory->agents()->orderBy('id')->first();
-        $enabled = $agent ? DB::table('lsf_agent_tool')->where('agent_id', $agent->id)->pluck('enabled', 'tool_id')->all() : [];
+        $enabled = $agent ? DB::table('factory_agent_tool')->where('agent_id', $agent->id)->pluck('enabled', 'tool_id')->all() : [];
 
         return [
             'agent' => $agent ? [
                 'name' => $agent->name, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
-                'defaults' => ['provider' => config('lsf.default_provider'), 'model' => config('lsf.default_model')],
+                'defaults' => ['provider' => config('factory.default_provider'), 'model' => config('factory.default_model')],
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
-                'context' => ($agent->context ?? []) + ['window' => config('lsf.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'],
+                'context' => ($agent->context ?? []) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'],
             ] : null,
             'tools' => ToolDefinition::query()->orderBy('name')->get()->map(fn ($t) => [
                 'id' => $t->id, 'name' => $t->name, 'version' => $t->version, 'approved' => $t->approved,

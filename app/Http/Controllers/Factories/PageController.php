@@ -23,7 +23,7 @@ class PageController extends Controller
         $data = $request->validate(['title' => ['required', 'string', 'max:255'], 'kind' => ['sometimes', 'in:page,folder'], 'parent_id' => ['nullable', 'integer'], 'html' => ['nullable', 'string', 'max:500000']]);
         $page = $this->operations($factory)->pageCreate($this->actor($request), $data);
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'page' => $page->id]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid, 'page' => $page->id]);
     }
 
     public function update(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
@@ -69,7 +69,7 @@ class PageController extends Controller
         $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['integer']]);
         $this->operations($factory)->pagesDelete($this->actor($request), $data['ids']);
 
-        return redirect()->route('lsf.factories.show', $factory->uuid);
+        return redirect()->route('factory.show', $factory->uuid);
     }
 
     public function duplicate(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
@@ -82,7 +82,7 @@ class PageController extends Controller
             throw ValidationException::withMessages(['page' => $e->getMessage()]);
         }
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'page' => $copy->id]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid, 'page' => $copy->id]);
     }
 
     public function destroy(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
@@ -90,7 +90,7 @@ class PageController extends Controller
         Gate::authorize('update', $factory);
         $this->operations($factory)->pageDelete($this->actor($request), $page);
 
-        return redirect()->route('lsf.factories.show', $factory->uuid);
+        return redirect()->route('factory.show', $factory->uuid);
     }
 
     /** A button on a page sends a message to a conversation. It is labeled so the agent knows it came from a page. */

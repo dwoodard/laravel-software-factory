@@ -29,7 +29,7 @@ final class ImageUploads
 
     public static function directory(FactoryInstance $factory): string
     {
-        return "lsf/images/{$factory->id}";
+        return "factory/images/{$factory->id}";
     }
 
     public static function absoluteDirectory(FactoryInstance $factory): string

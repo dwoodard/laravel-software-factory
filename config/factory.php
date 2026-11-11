@@ -3,49 +3,49 @@
 use App\Support\AgentPresets;
 
 return [
-    'admin_emails' => array_filter(array_map('trim', explode(',', (string) env('LSF_ADMIN_EMAILS', 'admin@admin.com')))),
-    'agent_runtime' => env('LSF_AGENT_RUNTIME', 'laravel-ai'),
-    'default_provider' => env('LSF_AI_PROVIDER', 'ollama'),
-    'default_model' => env('LSF_AI_MODEL'),
+    'admin_emails' => array_filter(array_map('trim', explode(',', (string) env('FACTORY_ADMIN_EMAILS', 'admin@admin.com')))),
+    'agent_runtime' => env('FACTORY_AGENT_RUNTIME', 'laravel-ai'),
+    'default_provider' => env('FACTORY_AI_PROVIDER', 'ollama'),
+    'default_model' => env('FACTORY_AI_MODEL'),
     'default_agent' => [
         'name' => 'Agent',
-        'runtime' => env('LSF_AGENT_RUNTIME', 'laravel-ai'),
-        'provider' => env('LSF_AGENT_PROVIDER'),
-        'model' => env('LSF_AGENT_MODEL'),
-        'instructions' => env('LSF_AGENT_INSTRUCTIONS') ?: AgentPresets::general(),
+        'runtime' => env('FACTORY_AGENT_RUNTIME', 'laravel-ai'),
+        'provider' => env('FACTORY_AGENT_PROVIDER'),
+        'model' => env('FACTORY_AGENT_MODEL'),
+        'instructions' => env('FACTORY_AGENT_INSTRUCTIONS') ?: AgentPresets::general(),
     ],
     // Longer than the job timeout (900s). A run or turn older than this with no progress is treated as interrupted.
-    'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 1200),
-    'requeue_pending_after_seconds' => (int) env('LSF_REQUEUE_PENDING_AFTER', 300),
-    'default_context_window' => (int) env('LSF_CONTEXT_WINDOW', 8192),
+    'stale_after_seconds' => (int) env('FACTORY_STALE_AFTER', 1200),
+    'requeue_pending_after_seconds' => (int) env('FACTORY_REQUEUE_PENDING_AFTER', 300),
+    'default_context_window' => (int) env('FACTORY_CONTEXT_WINDOW', 8192),
     // Tools a new factory's agent may use from the start. '*' means every tool the platform ships (for now). List names to limit it.
     'default_tools' => ['*'],
     // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
-    'workspaces_path' => env('LSF_WORKSPACES_PATH', storage_path('app/lsf/workspaces')),
+    'workspaces_path' => env('FACTORY_WORKSPACES_PATH', storage_path('app/factory/workspaces')),
     // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.
     'model_loading' => [
-        'enabled' => (bool) env('LSF_PRELOAD_MODELS', true),
+        'enabled' => (bool) env('FACTORY_PRELOAD_MODELS', true),
         'lms' => env('LMSTUDIO_CLI', 'lms'),
-        'keep_alive' => env('LSF_OLLAMA_KEEP_ALIVE', '30m'),
+        'keep_alive' => env('FACTORY_OLLAMA_KEEP_ALIVE', '30m'),
     ],
     // One-off subagents. A spawn may ask for less than these ceilings, never more. Depth is always 1.
     'subagents' => [
-        'max_tool_calls' => (int) env('LSF_SUBAGENT_MAX_TOOL_CALLS', 8),
-        'timeout_seconds' => (int) env('LSF_SUBAGENT_TIMEOUT', 300),
+        'max_tool_calls' => (int) env('FACTORY_SUBAGENT_MAX_TOOL_CALLS', 8),
+        'timeout_seconds' => (int) env('FACTORY_SUBAGENT_TIMEOUT', 300),
         // Local models serve one request at a time, so this stays small.
-        'max_concurrent' => (int) env('LSF_SUBAGENT_MAX_CONCURRENT', 2),
+        'max_concurrent' => (int) env('FACTORY_SUBAGENT_MAX_CONCURRENT', 2),
     ],
     // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
     'codex' => [
-        'binary' => env('LSF_CODEX_BINARY', 'codex'),
-        'timeout_seconds' => (int) env('LSF_CODEX_TIMEOUT', 600),
+        'binary' => env('FACTORY_CODEX_BINARY', 'codex'),
+        'timeout_seconds' => (int) env('FACTORY_CODEX_TIMEOUT', 600),
     ],
     // The Claude Code CLI runtime. Always read-only (Read, Grep, Glob). Sign in once with `claude auth login` as the worker's user.
     'claude' => [
-        'binary' => env('LSF_CLAUDE_BINARY', 'claude'),
+        'binary' => env('FACTORY_CLAUDE_BINARY', 'claude'),
         // Aliases the CLI resolves to the latest model of that size. Add a full model name here to offer a specific one.
         'models' => ['fable' => 'Fable (latest)', 'opus' => 'Opus (latest)', 'sonnet' => 'Sonnet (latest)', 'haiku' => 'Haiku (latest)'],
-        'timeout_seconds' => (int) env('LSF_CLAUDE_TIMEOUT', 600),
+        'timeout_seconds' => (int) env('FACTORY_CLAUDE_TIMEOUT', 600),
     ],
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],

@@ -11,7 +11,7 @@ const props = defineProps<{ base: string; pages: PageNode[]; selectedPageId: num
 
 type Row = { node: PageNode | null; depth: number; key: string; creating?: { kind: 'page' | 'folder' } };
 
-const expanded = useStorage<Record<string, boolean>>(`lsf.expanded.${props.base}`, {});
+const expanded = useStorage<Record<string, boolean>>(`factory.expanded.${props.base}`, {});
 const creating = ref<{ kind: 'page' | 'folder'; parentId: number | null } | null>(null);
 const newTitle = ref('');
 const renamingId = ref<number | null>(null);

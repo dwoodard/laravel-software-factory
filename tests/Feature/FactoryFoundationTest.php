@@ -14,7 +14,7 @@ test('factory step types are declared', function () {
 });
 
 test('laravel-ai availability follows the configured provider key and pi-durable stays unavailable', function () {
-    config(['lsf.default_provider' => 'gemini', 'ai.providers.gemini.key' => null]);
+    config(['factory.default_provider' => 'gemini', 'ai.providers.gemini.key' => null]);
     expect(app(LaravelAiRuntime::class)->available())->toBeFalse();
 
     config(['ai.providers.gemini.key' => 'test-key']);

@@ -20,7 +20,7 @@ defineProps<{
 
     <div class="flex flex-col gap-8 p-6">
         <p v-if="!projects.length" class="text-muted-foreground">
-            No projects yet. Run <code>lsf init</code> in a project, then <code>lsf factory create &lt;name&gt;</code>.
+            No projects yet. Run <code>factory init</code> in a project, then <code>factory factory create &lt;name&gt;</code>.
         </p>
 
         <section v-for="project in projects" :key="project.name" class="flex flex-col gap-3">

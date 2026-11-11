@@ -36,7 +36,7 @@ final class CodexCliRuntime extends CliRuntime
      */
     public function models(): array
     {
-        return Cache::remember('lsf.codex-models', now()->addMinutes(10), function (): array {
+        return Cache::remember('factory.codex-models', now()->addMinutes(10), function (): array {
             try {
                 $process = Process::env($this->environment())->timeout(15)->run([$this->binary(), 'debug', 'models']);
                 $catalog = $process->successful() ? json_decode($process->output(), true) : null;

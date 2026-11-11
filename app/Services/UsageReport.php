@@ -15,8 +15,8 @@ final class UsageReport
     public static function for(FactoryInstance $factory, int $days): array
     {
         $rows = DB::table('agent_conversation_messages as m')
-            ->join('lsf_conversations as c', 'c.id', '=', 'm.conversation_id')
-            ->join('lsf_agents as a', 'a.id', '=', 'c.agent_id')
+            ->join('factory_conversations as c', 'c.id', '=', 'm.conversation_id')
+            ->join('factory_agents as a', 'a.id', '=', 'c.agent_id')
             ->where('c.factory_id', $factory->id)->where('m.role', 'assistant')->where('m.created_at', '>=', now()->subDays($days))
             ->get(['m.usage', 'm.meta', 'a.provider', 'a.runtime', 'a.model']);
 

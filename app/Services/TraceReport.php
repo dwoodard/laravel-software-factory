@@ -16,13 +16,13 @@ final class TraceReport
     public static function for(FactoryInstance $factory, int $limit = 30): array
     {
         $replies = DB::table('agent_conversation_messages as m')
-            ->join('lsf_conversations as c', 'c.id', '=', 'm.conversation_id')
-            ->join('lsf_agents as a', 'a.id', '=', 'c.agent_id')
+            ->join('factory_conversations as c', 'c.id', '=', 'm.conversation_id')
+            ->join('factory_agents as a', 'a.id', '=', 'c.agent_id')
             ->where('c.factory_id', $factory->id)->where('m.role', 'assistant')
             ->orderByDesc('m.created_at')->orderByDesc('m.id')->limit($limit)
             ->get(['m.id', 'm.conversation_id', 'm.created_at', 'm.usage', 'm.meta', 'c.title', 'a.provider', 'a.runtime', 'a.model']);
 
-        $calls = DB::table('lsf_tool_calls')->where('factory_id', $factory->id)->whereIn('conversation_id', $replies->pluck('conversation_id')->unique())
+        $calls = DB::table('factory_tool_calls')->where('factory_id', $factory->id)->whereIn('conversation_id', $replies->pluck('conversation_id')->unique())
             ->where('created_at', '>=', $replies->min('created_at') ? now()->parse($replies->min('created_at'))->subMinutes(30) : now())
             ->orderBy('id')->get(['conversation_id', 'tool', 'status', 'duration_ms', 'error', 'subagent_run_id', 'created_at']);
 

@@ -8,7 +8,7 @@
 - Step types: CODE, AI, HUMAN, TOOL, CONTROL, WAIT. These are vocabulary only in v1.
 - `AgentRuntime` is a pluggable contract; both provided implementations return `available=false`.
 - No workflow scheduler, durable agent recovery, tools executor, approval API, or permissions have been implemented.
-- Server-based isolated Git workspaces and /lsf Claude integrations are future phases.
+- Server-based isolated Git workspaces and /factory Claude integrations are future phases.
 - Do not run untrusted tool code or authorize merges/deployments implicitly.
 
 ## Mac bootstrap
@@ -20,19 +20,19 @@ server or Redis daemon, run migrations, provision WSL2, or deploy.
 
 ## What this project is
 
-LSF is the platform that creates, configures and operates software factories for any project. It is not one factory for its own repository.
-Registering this repository with `lsf init` is a development consumer of the platform, nothing more.
+Laravel Software Factory is the platform that creates, configures and operates software factories for any project. It is not one factory for its own repository.
+Registering this repository with `factory init` is a development consumer of the platform, nothing more.
 
 - **Platform:** project registration, factories, agents, conversations, work items, runs, tools, approvals, scheduling, history, clients.
 - **Factory:** configuration and data on the platform (mission, agent, model, tools, context, pages, schedules). Not a copy of the app.
-- **Clients:** the `lsf` CLI, `/lsf`, and the browser client. They connect to factories and hold no durable state.
+- **Clients:** the `factory` CLI, `/factory`, and the browser client. They connect to factories and hold no durable state.
 
 Rule for every change: is this a reusable platform capability, or behavior hard-coded for one project or factory? Only the first belongs in the platform code.
 
 ## Tools
 
-Tools are platform code (`app/Tools`), registered in `lsf_tools`, enabled per agent in `lsf_agent_tool`, and run only through `ToolExecutor`.
-The executor requires the tool to be registered, approved and enabled, validates input, records every call (including refusals) in `lsf_tool_calls`, and returns errors to the model as data.
+Tools are platform code (`app/Tools`), registered in `factory_tools`, enabled per agent in `factory_agent_tool`, and run only through `ToolExecutor`.
+The executor requires the tool to be registered, approved and enabled, validates input, records every call (including refusals) in `factory_tool_calls`, and returns errors to the model as data.
 A tool receives a `ToolContext` built by the platform from the agent record. The model cannot name a factory, project or user.
 
 ## Batch tools
@@ -60,7 +60,7 @@ Rules every batch follows:
 ## Loading local models
 
 A local provider (LM Studio, Ollama) loads a model the first time it is asked for, and the person waits with nothing to
-look at. LSF loads it first, through a contract, and shows how far it got.
+look at. The platform loads it first, through a contract, and shows how far it got.
 
 - **The contract is `App\Contracts\ModelLoader`.** A loader says which providers it handles, whether a model is loaded
   now (`true`, `false`, or `null` when that cannot be told), and how to load one, calling a callback with a percent only
@@ -71,9 +71,9 @@ look at. LSF loads it first, through a contract, and shows how far it got.
 - **Loaders today:** `LmStudioLoader` runs the `lms load` command under a pseudo-terminal and reads the percent it prints.
   `OllamaLoader` makes one call that returns when the model is ready. Ollama reports no progress, so the coordinator
   remembers how long each load took, and screens show that as an estimate.
-- **To support another provider,** implement `ModelLoader` and add it to the `lsf.model-loaders` tag in
+- **To support another provider,** implement `ModelLoader` and add it to the `factory.model-loaders` tag in
   `AppServiceProvider`. Nothing else changes: the Agent pane and the Model tab read the same `LoadState`.
 - **Safety:** a loader runs a fixed action. The model name must be a plain id, must be one the provider itself lists, and is
   never an option or a path. Starting a load from the Model tab is for project owners.
-- **Setting:** `LSF_PRELOAD_MODELS=false` turns this off. `LMSTUDIO_CLI` is the path to `lms` if it is not on the workers' PATH.
+- **Setting:** `FACTORY_PRELOAD_MODELS=false` turns this off. `LMSTUDIO_CLI` is the path to `lms` if it is not on the workers' PATH.
 

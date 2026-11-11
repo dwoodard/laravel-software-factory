@@ -19,8 +19,8 @@ final class ModelLoaders
     private readonly iterable $loaders;
 
     /**
-     * Without loaders given, it uses the ones LSF ships, so nothing has to be registered for it to work. The
-     * `lsf.model-loaders` tag in AppServiceProvider supplies the list when one is registered.
+     * Without loaders given, it uses the ones the platform ships, so nothing has to be registered for it to work. The
+     * `factory.model-loaders` tag in AppServiceProvider supplies the list when one is registered.
      *
      * @param  iterable<ModelLoader>|null  $loaders
      */
@@ -60,7 +60,7 @@ final class ModelLoaders
     /** @return bool true when the model is ready or there is nothing to do, false when a load was tried and failed */
     public function ensureLoaded(string $provider, ?string $model): bool
     {
-        if (! config('lsf.model_loading.enabled') || ! $model || ! self::safe($model) || ! ($loader = $this->for($provider))) {
+        if (! config('factory.model_loading.enabled') || ! $model || ! self::safe($model) || ! ($loader = $this->for($provider))) {
             return true;
         }
 
@@ -69,7 +69,7 @@ final class ModelLoaders
         }
 
         // One load at a time per model. A second turn waits for the first, and then finds it loaded.
-        $lock = Cache::lock('lsf.load.lock.'.$provider.'.'.md5($model), 900);
+        $lock = Cache::lock('factory.load.lock.'.$provider.'.'.md5($model), 900);
         try {
             $lock->block(600);
         } catch (LockTimeoutException) {
@@ -84,7 +84,7 @@ final class ModelLoaders
 
             $this->state->loading($provider, $model, null, $started);
             $last = null;
-            $loader->load($provider, $model, (int) config('lsf.default_context_window'), function (LoadProgress $progress) use ($provider, $model, $started, &$last): void {
+            $loader->load($provider, $model, (int) config('factory.default_context_window'), function (LoadProgress $progress) use ($provider, $model, $started, &$last): void {
                 if ($progress->percent !== $last) {
                     $last = $progress->percent;
                     $this->state->loading($provider, $model, $progress->percent, $started, $progress->message);

@@ -19,7 +19,7 @@ class LoginLinks
     {
         $code = Str::random(48);
 
-        DB::table('lsf_login_links')->insert([
+        DB::table('factory_login_links')->insert([
             'code_hash' => hash('sha256', $code),
             'user_id' => $user->id,
             'factory_id' => $factory->id,
@@ -28,7 +28,7 @@ class LoginLinks
             'updated_at' => now(),
         ]);
 
-        return route('lsf.open', $code);
+        return route('factory.open', $code);
     }
 
     /**
@@ -40,7 +40,7 @@ class LoginLinks
     {
         $hash = hash('sha256', $code);
 
-        $claimed = DB::table('lsf_login_links')
+        $claimed = DB::table('factory_login_links')
             ->where('code_hash', $hash)->whereNull('used_at')->where('expires_at', '>', now())
             ->update(['used_at' => now()]);
 
@@ -48,7 +48,7 @@ class LoginLinks
             return null;
         }
 
-        $link = DB::table('lsf_login_links')->where('code_hash', $hash)->first();
+        $link = DB::table('factory_login_links')->where('code_hash', $hash)->first();
 
         return [User::query()->findOrFail((int) $link->user_id), FactoryInstance::query()->findOrFail((int) $link->factory_id)];
     }

@@ -35,7 +35,7 @@ watch([open, base], ([isOpen]) => isOpen && load());
 const errors = computed(() => (page.props.errors ?? {}) as Record<string, string>);
 
 const COMMANDS: [SettingsTab, string, string][] = [
-    ['agent', 'Agent and prompt', 'S'], ['model', 'Model', 'M'], ['context', 'Context', 'C'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T'],
+    ['agent', 'Agent and prompts', 'S'], ['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T'],
     ['cron', 'Cron jobs', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme and appearance', 'H'], ['hotkeys', 'Hotkeys', '?'],
 ];
 registerCommands(() => COMMANDS.map(([t, label, hint]): Command => ({ id: `settings:${t}`, group: 'Settings', label, hint, run: () => openSettings(t) })));

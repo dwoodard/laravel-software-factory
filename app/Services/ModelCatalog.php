@@ -40,7 +40,7 @@ class ModelCatalog
             }
 
             $configured = $driver === 'ollama' ? filled(config("ai.providers.{$name}.url")) : filled(config("ai.providers.{$name}.key"));
-            $refresh && Cache::forget("lsf.models.{$name}");
+            $refresh && Cache::forget("factory.models.{$name}");
 
             $providers[] = [
                 'name' => $name,
@@ -56,7 +56,7 @@ class ModelCatalog
     /** @return list<array<string, mixed>> */
     private function cached(string $name, string $driver): array
     {
-        return Cache::remember("lsf.models.{$name}", now()->addMinutes($driver === 'ollama' || $this->isLmStudio($name) ? 1 : 10), fn () => $this->fetch($name, $driver));
+        return Cache::remember("factory.models.{$name}", now()->addMinutes($driver === 'ollama' || $this->isLmStudio($name) ? 1 : 10), fn () => $this->fetch($name, $driver));
     }
 
     /** Whether the provider itself lists this model. */

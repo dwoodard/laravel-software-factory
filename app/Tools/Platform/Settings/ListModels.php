@@ -82,7 +82,7 @@ final class ListModels implements FactoryTool
         }
 
         return [
-            'current' => ['provider' => $context->agent->provider ?: config('lsf.default_provider'), 'model' => $context->agent->model ?: config('lsf.default_model')],
+            'current' => ['provider' => $context->agent->provider ?: config('factory.default_provider'), 'model' => $context->agent->model ?: config('factory.default_model')],
             'providers' => $providers,
         ];
     }

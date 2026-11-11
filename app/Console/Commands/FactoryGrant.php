@@ -8,9 +8,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lsf:grant {email : The user to add} {project : The project uuid} {--role=member : owner or member}')]
+#[Signature('factory:grant {email : The user to add} {project : The project uuid} {--role=member : owner or member}')]
 #[Description('Give a user access to a project')]
-class LsfGrant extends Command
+class FactoryGrant extends Command
 {
     public function handle(): int
     {

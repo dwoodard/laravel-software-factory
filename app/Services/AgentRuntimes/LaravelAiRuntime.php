@@ -45,7 +45,7 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
 
     public function available(): bool
     {
-        return $this->configured((string) config('lsf.default_provider'));
+        return $this->configured((string) config('factory.default_provider'));
     }
 
     /** Local providers such as Ollama have no API key, so they only need a URL. */
@@ -58,19 +58,19 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
 
     public function run(Agent $agent, string $input): string
     {
-        $provider = $agent->provider ?: config('lsf.default_provider');
+        $provider = $agent->provider ?: config('factory.default_provider');
 
         if (! $this->configured($provider)) {
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
-        $this->ensureLoaded($provider, $agent->model ?: config('lsf.default_model'));
+        $this->ensureLoaded($provider, $agent->model ?: config('factory.default_model'));
 
         // A run gets the same tools, through the same checks, as a conversation. It has no conversation or person attached.
         $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
             $input,
             provider: $provider,
-            model: $agent->model ?: config('lsf.default_model'),
+            model: $agent->model ?: config('factory.default_model'),
         ), $agent);
 
         return MessagePresenter::stripLeak((string) $response);
@@ -89,19 +89,19 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
         $agent = ($run->parentAgent ?? $run->factoryInstance->agents()->orderBy('id')->first()) ?? throw new RuntimeException('This factory has no agent to run the subagent as.');
         $agent->instructions = trim(($run->instructions ?: $agent->instructions)."\n\n".self::SUBAGENT_RULES);
         $agent->model = $run->model ?: $agent->model;
-        $provider = $agent->provider ?: config('lsf.default_provider');
+        $provider = $agent->provider ?: config('factory.default_provider');
 
         if (! $this->configured($provider)) {
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
-        $this->ensureLoaded($provider, $agent->model ?: config('lsf.default_model'));
+        $this->ensureLoaded($provider, $agent->model ?: config('factory.default_model'));
 
         $context = new ToolContext($run->factoryInstance, $agent, null, null, $run);
         $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, $context))->prompt(
             $run->prompt,
             provider: $provider,
-            model: $agent->model ?: config('lsf.default_model'),
+            model: $agent->model ?: config('factory.default_model'),
         ), $agent, null, $run->id);
 
         return MessagePresenter::stripLeak((string) $response);
@@ -109,13 +109,13 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
 
     public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
     {
-        $provider = $agent->provider ?: config('lsf.default_provider');
+        $provider = $agent->provider ?: config('factory.default_provider');
 
         if (! $this->configured($provider)) {
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
-        $this->ensureLoaded($provider, $agent->model ?: config('lsf.default_model'));
+        $this->ensureLoaded($provider, $agent->model ?: config('factory.default_model'));
 
         $context = new ToolContext($agent->factoryInstance, $agent, Conversation::query()->find($conversationId), $user);
 
@@ -123,12 +123,12 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
             $message,
             attachments: array_map(fn (string $path) => Image::fromPath(ImageUploads::absolute($path)), $images),
             provider: $provider,
-            model: $agent->model ?: config('lsf.default_model'),
+            model: $agent->model ?: config('factory.default_model'),
         ), $agent, $conversationId);
 
         // Remember which provider and model wrote the reply, so usage can be reported by them later.
         ConversationMessage::query()->where('conversation_id', $conversationId)->where('role', 'assistant')->orderByDesc('created_at')->orderByDesc('id')->first()
-            ?->update(['meta' => ['provider' => $provider, 'model' => $agent->model ?: config('lsf.default_model')]]);
+            ?->update(['meta' => ['provider' => $provider, 'model' => $agent->model ?: config('factory.default_model')]]);
 
         return (string) $response;
     }

@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 /**
- * Idempotent project registration used by the lsf CLI.
+ * Idempotent project registration used by the factory CLI.
  * Match order: uuid, then repository_url, otherwise create.
  */
 class ProjectRegistrationController extends Controller

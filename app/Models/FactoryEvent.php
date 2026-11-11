@@ -10,7 +10,7 @@ final class FactoryEvent extends Model implements ProjectScoped
 {
     public const UPDATED_AT = null;
 
-    protected $table = 'lsf_events';
+    protected $table = 'factory_events';
 
     protected $guarded = ['id'];
 

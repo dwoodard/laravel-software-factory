@@ -30,7 +30,7 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->navigationItems([
-                NavigationItem::make('Back to site')->icon('heroicon-o-arrow-left')->url(fn (): string => route('lsf.factories.index'))->sort(-3),
+                NavigationItem::make('Back to site')->icon('heroicon-o-arrow-left')->url(fn (): string => route('factory.index'))->sort(-3),
             ])
             ->colors([
                 'primary' => Color::Amber,

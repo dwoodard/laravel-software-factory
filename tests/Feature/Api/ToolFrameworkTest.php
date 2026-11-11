@@ -68,7 +68,7 @@ test('a new factory agent starts with every tool the platform ships while the de
     expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->sort()->values()->all());
 
     // A named list limits it again.
-    config(['lsf.default_tools' => ['list_pages']]);
+    config(['factory.default_tools' => ['list_pages']]);
     $limited = FactoryInstance::factory()->for($project, 'project')->create()->createDefaultAgent();
     expect($limited->tools()->wherePivot('enabled', true)->pluck('name')->all())->toBe(['list_pages']);
 });

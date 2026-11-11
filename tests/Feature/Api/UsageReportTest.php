@@ -39,7 +39,7 @@ test('a trace lists the newest turns first, with the tools each one called and w
     $factory = FactoryInstance::factory()->create();
     $agent = Agent::factory()->for($factory, 'factoryInstance')->create(['runtime' => 'laravel-ai', 'provider' => 'groq', 'model' => 'llama']);
     $c = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 'Chat'])->id;
-    $call = fn (string $tool, string $status, ?string $error = null, $at = null) => DB::table('lsf_tool_calls')->insert([
+    $call = fn (string $tool, string $status, ?string $error = null, $at = null) => DB::table('factory_tool_calls')->insert([
         'factory_id' => $factory->id, 'agent_id' => $agent->id, 'conversation_id' => $c, 'tool' => $tool, 'status' => $status, 'input' => '{"secret":"x"}', 'output' => '{"big":"y"}',
         'error' => $error, 'duration_ms' => 12, 'created_at' => $at ?? now(),
     ]);

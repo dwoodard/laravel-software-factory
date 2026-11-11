@@ -2,7 +2,7 @@
 
 use App\Models\User;
 
-test('admin panel resources load for an lsf admin', function (string $path) {
+test('admin panel resources load for an factory admin', function (string $path) {
     $admin = User::factory()->create(['email' => 'admin@admin.com']);
 
     $this->actingAs($admin)->get("/admin/{$path}")->assertOk();

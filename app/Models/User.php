@@ -52,19 +52,19 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Pas
         ];
     }
 
-    public function isLsfAdmin(): bool
+    public function isFactoryAdmin(): bool
     {
-        return in_array($this->email, config('lsf.admin_emails'), true);
+        return in_array($this->email, config('factory.admin_emails'), true);
     }
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->isLsfAdmin();
+        return $this->isFactoryAdmin();
     }
 
     /** @return BelongsToMany<Project, $this> */
     public function projects(): BelongsToMany
     {
-        return $this->belongsToMany(Project::class, 'lsf_project_user', 'user_id', 'project_id')->withPivot('role')->withTimestamps();
+        return $this->belongsToMany(Project::class, 'factory_project_user', 'user_id', 'project_id')->withPivot('role')->withTimestamps();
     }
 }

@@ -37,7 +37,7 @@ test('a person can spawn a subagent run, which starts pending and is recorded', 
 
 test('limits are clamped to the configured ceilings and cannot be raised', function () {
     [$factory] = subagentFactory();
-    config(['lsf.subagents.max_tool_calls' => 8, 'lsf.subagents.timeout_seconds' => 300, 'lsf.subagents.max_concurrent' => 10]);
+    config(['factory.subagents.max_tool_calls' => 8, 'factory.subagents.timeout_seconds' => 300, 'factory.subagents.max_concurrent' => 10]);
     $ops = FactoryOperations::for($factory);
 
     $big = $ops->subagentSpawn(Actor::system(), ['prompt' => 'a', 'tools' => ['read_page'], 'max_tool_calls' => 500, 'timeout_seconds' => 9999]);
@@ -78,7 +78,7 @@ test('a subagent can never be given the ability to spawn subagents', function ()
 
 test('no more than the configured number of subagents can be active at once, and finished ones free a slot', function () {
     [$factory] = subagentFactory();
-    config(['lsf.subagents.max_concurrent' => 2]);
+    config(['factory.subagents.max_concurrent' => 2]);
     $ops = FactoryOperations::for($factory);
 
     $first = $ops->subagentSpawn(Actor::system(), ['prompt' => '1', 'tools' => ['read_page']]);
@@ -94,7 +94,7 @@ test('no more than the configured number of subagents can be active at once, and
 test('the cap is per factory and the list only shows this factory, newest first', function () {
     [$one] = subagentFactory();
     [$two] = subagentFactory();
-    config(['lsf.subagents.max_concurrent' => 1]);
+    config(['factory.subagents.max_concurrent' => 1]);
 
     $a = FactoryOperations::for($one)->subagentSpawn(Actor::system(), ['prompt' => 'one', 'tools' => ['read_page']]);
     $b = FactoryOperations::for($two)->subagentSpawn(Actor::system(), ['prompt' => 'two', 'tools' => ['read_page']]);

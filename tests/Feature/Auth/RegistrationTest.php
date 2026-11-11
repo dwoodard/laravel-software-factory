@@ -34,6 +34,6 @@ class RegistrationTest extends TestCase
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('lsf.factories.index', absolute: false));
+        $response->assertRedirect(route('factory.index', absolute: false));
     }
 }

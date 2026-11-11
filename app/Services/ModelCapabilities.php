@@ -14,8 +14,8 @@ class ModelCapabilities
 {
     public function supportsTools(?string $provider, ?string $model): bool
     {
-        $provider = $provider ?: config('lsf.default_provider');
-        $model = $model ?: config('lsf.default_model');
+        $provider = $provider ?: config('factory.default_provider');
+        $model = $model ?: config('factory.default_model');
 
         if (config("ai.providers.{$provider}.driver") !== 'ollama') {
             return true;
@@ -31,8 +31,8 @@ class ModelCapabilities
     /** True or false for a local Ollama model, null when the provider does not say. */
     public function supportsVision(?string $provider, ?string $model): ?bool
     {
-        $provider = $provider ?: config('lsf.default_provider');
-        $model = $model ?: config('lsf.default_model');
+        $provider = $provider ?: config('factory.default_provider');
+        $model = $model ?: config('factory.default_model');
 
         if (config("ai.providers.{$provider}.driver") !== 'ollama' || ! $model) {
             return null;
@@ -44,7 +44,7 @@ class ModelCapabilities
     /** @return list<string> */
     private function ollamaCapabilities(string $provider, string $model): array
     {
-        return Cache::remember("lsf.caps.{$provider}.{$model}", now()->addMinutes(10), function () use ($provider, $model): array {
+        return Cache::remember("factory.caps.{$provider}.{$model}", now()->addMinutes(10), function () use ($provider, $model): array {
             try {
                 $response = Http::timeout(3)->post(rtrim((string) config("ai.providers.{$provider}.url"), '/').'/api/show', ['model' => $model]);
 

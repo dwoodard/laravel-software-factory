@@ -8,7 +8,7 @@ final class CronRun extends Model
 {
     public $timestamps = false;
 
-    protected $table = 'lsf_cron_runs';
+    protected $table = 'factory_cron_runs';
 
     protected $guarded = ['id'];
 }

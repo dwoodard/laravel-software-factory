@@ -17,7 +17,7 @@ final class FactoryInstance extends Model implements ProjectScoped
     /** @use HasFactory<FactoryInstanceFactory> */
     use HasFactory, HasUuids;
 
-    protected $table = 'lsf_factories';
+    protected $table = 'factory_instances';
 
     protected $guarded = ['id'];
 
@@ -68,7 +68,7 @@ final class FactoryInstance extends Model implements ProjectScoped
     public function createDefaultAgent(?string $preset = null): Agent
     {
         ToolRegistry::sync();
-        $values = config('lsf.default_agent');
+        $values = config('factory.default_agent');
 
         if ($preset) {
             $values['name'] = AgentPresets::get($preset)['agent'];
@@ -77,7 +77,7 @@ final class FactoryInstance extends Model implements ProjectScoped
 
         $agent = $this->agents()->create($values);
         $agent->tools()->sync(
-            ToolDefinition::query()->when(! in_array('*', config('lsf.default_tools'), true), fn ($q) => $q->whereIn('name', [...config('lsf.default_tools'), ...($preset ? AgentPresets::get($preset)['tools'] ?? [] : [])]))->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
+            ToolDefinition::query()->when(! in_array('*', config('factory.default_tools'), true), fn ($q) => $q->whereIn('name', [...config('factory.default_tools'), ...($preset ? AgentPresets::get($preset)['tools'] ?? [] : [])]))->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
         );
 
         return $agent;

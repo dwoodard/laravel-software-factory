@@ -86,11 +86,11 @@ test('attached pictures are passed to codex and kept in the stored message', fun
     [$agent, $conversation, $user] = codexSetup();
     Process::fake(['*' => Process::result(codexOutput('A red pixel.'))]);
 
-    app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'What is this?', ["lsf/images/{$agent->factory_id}/a.png"]);
+    app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'What is this?', ["factory/images/{$agent->factory_id}/a.png"]);
 
     Process::assertRan(fn (PendingProcess $process) => in_array('--image', $process->command, true));
     $user = ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->first();
-    expect($user->attachments[0])->toBe(['type' => 'local-image', 'path' => "lsf/images/{$agent->factory_id}/a.png"]);
+    expect($user->attachments[0])->toBe(['type' => 'local-image', 'path' => "factory/images/{$agent->factory_id}/a.png"]);
 });
 
 test('a failed turn throws and leaves no messages behind', function () {
@@ -269,7 +269,7 @@ test('the runtime status says whether the cli is signed in and how to sign in', 
 });
 
 test('a bare cli name is found in ~/.local/bin even when the web server PATH does not include it', function () {
-    $home = sys_get_temp_dir().'/lsf-home-'.uniqid();
+    $home = sys_get_temp_dir().'/factory-home-'.uniqid();
     mkdir("{$home}/.local/bin", 0777, true);
     file_put_contents("{$home}/.local/bin/codex", "#!/bin/sh\n");
     chmod("{$home}/.local/bin/codex", 0755);
@@ -290,7 +290,7 @@ test('a bare cli name is found in ~/.local/bin even when the web server PATH doe
 });
 
 test('the agent pane shows the model that answers, and never the factory default for a cli runtime', function () {
-    config(['lsf.default_provider' => 'lmstudio', 'lsf.default_model' => 'openai/gpt-oss-20b']);
+    config(['factory.default_provider' => 'lmstudio', 'factory.default_model' => 'openai/gpt-oss-20b']);
     [$agent, , $owner] = codexSetup();
     $url = "/factories/{$agent->factoryInstance->uuid}";
 
@@ -307,7 +307,7 @@ test('the agent pane shows the model that answers, and never the factory default
 test('the model picker offers the models of the chosen cli, not the factory defaults', function () {
     [$agent, , $owner] = codexSetup();
     $url = "/factories/{$agent->factoryInstance->uuid}/runtime-status";
-    Cache::forget('lsf.codex-models');
+    Cache::forget('factory.codex-models');
     Process::fake(['*models*' => Process::result(json_encode(['models' => [
         ['slug' => 'gpt-5.6-terra', 'display_name' => 'GPT-5.6-Terra', 'visibility' => 'list', 'priority' => 8],
         ['slug' => 'gpt-5.6-sol', 'display_name' => 'GPT-5.6-Sol', 'visibility' => 'list', 'priority' => 6],

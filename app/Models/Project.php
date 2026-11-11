@@ -17,7 +17,7 @@ final class Project extends Model implements ProjectScoped
     /** @use HasFactory<ProjectFactory> */
     use HasFactory, HasUuids;
 
-    protected $table = 'lsf_projects';
+    protected $table = 'factory_projects';
 
     protected $guarded = ['id'];
 
@@ -41,7 +41,7 @@ final class Project extends Model implements ProjectScoped
     /** @return BelongsToMany<User, $this> */
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'lsf_project_user', 'project_id', 'user_id')->withPivot('role')->withTimestamps();
+        return $this->belongsToMany(User::class, 'factory_project_user', 'project_id', 'user_id')->withPivot('role')->withTimestamps();
     }
 
     /**
@@ -50,11 +50,11 @@ final class Project extends Model implements ProjectScoped
      */
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        return $user->isLsfAdmin() ? $query : $query->whereHas('members', fn ($q) => $q->whereKey($user->id));
+        return $user->isFactoryAdmin() ? $query : $query->whereHas('members', fn ($q) => $q->whereKey($user->id));
     }
 
     public function roleOf(User $user): ?string
     {
-        return DB::table('lsf_project_user')->where('project_id', $this->id)->where('user_id', $user->id)->value('role');
+        return DB::table('factory_project_user')->where('project_id', $this->id)->where('user_id', $user->id)->value('role');
     }
 }

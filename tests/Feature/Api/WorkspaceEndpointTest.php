@@ -8,11 +8,11 @@ use Illuminate\Support\Facades\Process;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(function () {
-    config(['lsf.workspaces_path' => sys_get_temp_dir().'/lsf-ws-'.uniqid(), 'lsf.admin_emails' => ['boss@example.com']]);
+    config(['factory.workspaces_path' => sys_get_temp_dir().'/factory-ws-'.uniqid(), 'factory.admin_emails' => ['boss@example.com']]);
 });
 
 afterEach(function () {
-    File::deleteDirectory((string) config('lsf.workspaces_path'));
+    File::deleteDirectory((string) config('factory.workspaces_path'));
 });
 
 test('an administrator can prepare a workspace from a local checkout', function () {

@@ -37,8 +37,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         // Each provider kind brings its own loader. To support another, implement ModelLoader and add it here.
-        $this->app->tag([LmStudioLoader::class, OllamaLoader::class], 'lsf.model-loaders');
-        $this->app->when(ModelLoaders::class)->needs('$loaders')->giveTagged('lsf.model-loaders');
+        $this->app->tag([LmStudioLoader::class, OllamaLoader::class], 'factory.model-loaders');
+        $this->app->when(ModelLoaders::class)->needs('$loaders')->giveTagged('factory.model-loaders');
         $this->app->singleton(LoadState::class);
 
         //
@@ -56,7 +56,7 @@ class AppServiceProvider extends ServiceProvider
     /** Project membership decides access. Admins pass every check. */
     protected function configureAuthorization(): void
     {
-        Gate::before(fn (User $user) => $user->isLsfAdmin() ? true : null);
+        Gate::before(fn (User $user) => $user->isFactoryAdmin() ? true : null);
 
         foreach ([Project::class, FactoryInstance::class, Conversation::class, CronJob::class, Page::class, FactoryEvent::class, Agent::class, WorkItem::class, WorkflowRun::class, StepRun::class, ApprovalRequest::class, SubagentRun::class] as $model) {
             Gate::policy($model, ProjectScopedPolicy::class);

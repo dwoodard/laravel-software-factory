@@ -95,7 +95,7 @@ test('the model list comes from the configured providers, with tool support for 
 });
 
 test('the context bar reports an estimate with its markers', function () {
-    config(['lsf.default_context_window' => 8192]);
+    config(['factory.default_context_window' => 8192]);
     [$owner, $factory] = ownedFactory();
     $c = $factory->conversations()->create(['agent_id' => $factory->agents()->first()->id, 'title' => 't']);
 
@@ -351,7 +351,7 @@ test('pictures can be attached to a message: only real PNG, JPEG, GIF and WebP f
     [$owner, $factory] = ownedFactory();
     $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
     $url = "/factories/{$factory->uuid}/conversations/{$conversation->id}/messages";
-    $stored = fn () => Storage::disk('local')->allFiles('lsf/images');
+    $stored = fn () => Storage::disk('local')->allFiles('factory/images');
     $refuse = function (array $payload) use ($owner, $url, $stored) {
         $this->actingAs($owner)->post($url, $payload)->assertSessionHasErrors();
         expect($stored())->toBe([]);
@@ -370,7 +370,7 @@ test('pictures can be attached to a message: only real PNG, JPEG, GIF and WebP f
     // A good message with two pictures. The job gets the stored paths, and the file names are random.
     $this->actingAs($owner)->post($url, ['message' => 'what is this?', 'images' => [pictureFile('holiday-photo.png'), pictureFile('sunset.gif', GIF_1X1)]])->assertSessionHasNoErrors();
     $files = $stored();
-    expect($files)->toHaveCount(2)->and($files[0])->toStartWith("lsf/images/{$factory->id}/")->and(implode(' ', $files))->not->toContain('holiday')->not->toContain('sunset');
+    expect($files)->toHaveCount(2)->and($files[0])->toStartWith("factory/images/{$factory->id}/")->and(implode(' ', $files))->not->toContain('holiday')->not->toContain('sunset');
     Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->message === 'what is this?' && count($job->images) === 2 && collect($job->images)->sort()->values()->all() === collect($files)->sort()->values()->all());
 
     // A picture alone is enough.
@@ -397,7 +397,7 @@ test('a message with a picture is refused, before anything is kept, when the age
     $agent->update(['provider' => 'lmstudio', 'model' => 'text-only']);
     $this->actingAs($owner)->post($url, ['message' => 'look', 'images' => [pictureFile()]])->assertSessionHasErrors('message');
     expect(session('errors')->first('message'))->toContain('cannot see pictures');
-    expect(Storage::disk('local')->allFiles('lsf/images'))->toBe([]);
+    expect(Storage::disk('local')->allFiles('factory/images'))->toBe([]);
     Queue::assertNothingPushed();
     $conversation->refresh();
     expect($conversation->turn_status)->toBe('idle');
@@ -456,7 +456,7 @@ test('the pane shows a message\'s pictures only when they are this factory\'s ow
 
     $message = FactoryController::conversationPayload($conversation->fresh())['messages'][0];
 
-    expect($message['images'])->toHaveCount(1)->and($message['images'][0]['url'])->toBe(route('lsf.factories.images.show', ['factory' => $factory->uuid, 'image' => basename($own)]));
+    expect($message['images'])->toHaveCount(1)->and($message['images'][0]['url'])->toBe(route('factory.images.show', ['factory' => $factory->uuid, 'image' => basename($own)]));
 });
 
 it('dismisses a work item without running it and still sends it to the page for the filter', function () {

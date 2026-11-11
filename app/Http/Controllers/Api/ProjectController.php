@@ -59,7 +59,7 @@ class ProjectController extends Controller
     {
         $rules = [
             'name' => 'required|string|max:255',
-            'slug' => ['required', 'string', 'max:255', Rule::unique('lsf_projects', 'slug')->ignore($current)],
+            'slug' => ['required', 'string', 'max:255', Rule::unique('factory_projects', 'slug')->ignore($current)],
             'repository_url' => 'nullable|url',
         ];
 

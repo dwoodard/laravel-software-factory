@@ -2,7 +2,7 @@
 #
 #   just dev          start everything (server processes, queue, Vite, logs)
 #   just check        everything CI would run
-#   just lsf <args>   the lsf CLI, e.g. `just lsf factory list`
+#   just factory <args>   the factory CLI, e.g. `just factory factory list`
 
 set shell := ["bash", "-cu"]
 
@@ -44,7 +44,7 @@ horizon:
 reverb:
     {{php}} artisan reverb:start
 
-# Scheduler: runs lsf:reconcile and lsf:cron every minute. Needed for recovery and scheduled prompts.
+# Scheduler: runs factory:reconcile and factory:cron every minute. Needed for recovery and scheduled prompts.
 schedule:
     {{php}} artisan schedule:work
 
@@ -100,38 +100,38 @@ build:
 # Everything: style, types, tests, build (stan is listed separately because of the known starter-kit errors)
 check: lint-check types test build
 
-# --- lsf -------------------------------------------------------------------------------------------------------
+# --- factory -------------------------------------------------------------------------------------------------------
 
-# Signs in first when needed. Examples: `just lsf init`, `just lsf factory create billing`, `just lsf open`
-lsf *args:
-    @test -f "$HOME/.lsf/config.json" || just login
-    packages/lsf-cli/bin/lsf {{args}}
+# Signs in first when needed. Examples: `just factory init`, `just factory factory create billing`, `just factory open`
+factory *args:
+    @test -f "$HOME/.factory/config.json" || just login
+    packages/factory-cli/bin/factory {{args}}
 
-# Save CLI server settings (~/.lsf/config.json) using a fresh token for a local user and this app's APP_URL
+# Save CLI server settings (~/.factory/config.json) using a fresh token for a local user and this app's APP_URL
 login email="admin@admin.com":
-    packages/lsf-cli/bin/lsf login --url="$(grep '^APP_URL=' .env | cut -d= -f2- | tr -d '"')" --token="$({{php}} artisan lsf:token {{email}})"
+    packages/factory-cli/bin/factory login --url="$(grep '^APP_URL=' .env | cut -d= -f2- | tr -d '"')" --token="$({{php}} artisan factory:token {{email}})"
 
-# Make `lsf` available in every project: links the CLI into ~/.local/bin (make sure that is on your PATH)
+# Make `factory` available in every project: links the CLI into ~/.local/bin (make sure that is on your PATH)
 link-cli:
     mkdir -p "$HOME/.local/bin"
-    ln -sf "$PWD/packages/lsf-cli/bin/lsf" "$HOME/.local/bin/lsf"
-    @echo "Linked. Run: lsf init (from any project)"
+    ln -sf "$PWD/packages/factory-cli/bin/factory" "$HOME/.local/bin/factory"
+    @echo "Linked. Run: factory init (from any project)"
 
 # Issue an API token for a user (prints it once)
 token email="admin@admin.com":
-    {{php}} artisan lsf:token {{email}}
+    {{php}} artisan factory:token {{email}}
 
 # Give a user access to a project: `just grant someone@example.com <project-uuid> owner`
 grant email project role="member":
-    {{php}} artisan lsf:grant {{email}} {{project}} --role={{role}}
+    {{php}} artisan factory:grant {{email}} {{project}} --role={{role}}
 
 # Settle runs and conversation turns that a stopped worker left behind
 reconcile:
-    {{php}} artisan lsf:reconcile
+    {{php}} artisan factory:reconcile
 
 # Fire scheduled prompts that are due this minute
 cron:
-    {{php}} artisan lsf:cron
+    {{php}} artisan factory:cron
 
 # --- tools -----------------------------------------------------------------------------------------------------
 

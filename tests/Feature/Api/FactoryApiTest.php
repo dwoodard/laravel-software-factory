@@ -58,11 +58,11 @@ test('project registration is idempotent by uuid and by repository url', functio
     $this->getJson('/api/v1/projects?uuid='.$first['uuid'])->assertOk()->assertJsonCount(1, 'data');
 });
 
-test('lsf:token issues a usable token', function () {
+test('factory:token issues a usable token', function () {
     $user = User::factory()->create();
 
-    $this->artisan('lsf:token', ['email' => $user->email])->assertSuccessful();
-    $this->artisan('lsf:token', ['email' => 'nobody@example.com'])->assertFailed();
+    $this->artisan('factory:token', ['email' => $user->email])->assertSuccessful();
+    $this->artisan('factory:token', ['email' => 'nobody@example.com'])->assertFailed();
 
     expect($user->tokens()->count())->toBe(1);
 });

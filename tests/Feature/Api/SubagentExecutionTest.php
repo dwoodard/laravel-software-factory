@@ -303,7 +303,7 @@ test('get_subagent_run reads one run of this factory and never waits', function 
 
 test('recovery fails a subagent stuck past its deadline or never picked up, and reports it, but spares live ones', function () {
     Queue::fake();
-    config(['lsf.stale_after_seconds' => 600]);
+    config(['factory.stale_after_seconds' => 600]);
     [$factory, $agent] = subFactory();
     $user = User::factory()->create();
     $conversation = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 'c']);
@@ -460,7 +460,7 @@ test('the list of runs counts tool calls in one query, not one per run', functio
     DB::flushQueryLog();
     DB::enableQueryLog();
     $views = FactoryOperations::for($factory)->subagentList()->map(fn ($run) => $run->view());
-    $counts = collect(DB::getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'lsf_tool_calls'))->count();
+    $counts = collect(DB::getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'factory_tool_calls'))->count();
     DB::disableQueryLog();
 
     expect($views)->toHaveCount(5)->and($counts)->toBe(1);
@@ -478,7 +478,7 @@ test('a subagent is only offered the tools it was handed, even though its parent
 test('runSubagent runs the prompt as the parent agent with the run overrides, without saving them', function () {
     [$factory, $agent] = subFactory();
     $agent->update(['provider' => 'anthropic', 'instructions' => 'Original instructions', 'model' => 'parent-model']);
-    config(['ai.providers.anthropic.key' => 'test-key', 'lsf.model_loading.enabled' => false]);
+    config(['ai.providers.anthropic.key' => 'test-key', 'factory.model_loading.enabled' => false]);
     FactoryAgent::fake(['A fake answer']);
     $run = makeRun($factory, $agent, ['instructions' => 'Be brief', 'model' => 'run-model', 'prompt' => 'Count the pages']);
 
@@ -491,7 +491,7 @@ test('runSubagent runs the prompt as the parent agent with the run overrides, wi
 test('a subagent started by an agent that was since deleted does not run as a different agent', function () {
     [$factory, $agent] = subFactory();
     $agent->update(['provider' => 'anthropic']);
-    config(['ai.providers.anthropic.key' => 'test-key', 'lsf.model_loading.enabled' => false]);
+    config(['ai.providers.anthropic.key' => 'test-key', 'factory.model_loading.enabled' => false]);
     FactoryAgent::fake(['should not run']);
     $other = Agent::factory()->for($factory, 'factoryInstance')->create(['provider' => 'anthropic']);
     $run = makeRun($factory, $agent, ['spawned_by' => 'agent:Ada']);
@@ -565,7 +565,7 @@ test('a subagent with no tools is refused, because it could only make up an answ
 test('a subagent is told to report only what its tools returned, on top of its own instructions', function () {
     [$factory, $agent] = subFactory();
     $agent->update(['provider' => 'anthropic', 'instructions' => 'Original instructions']);
-    config(['ai.providers.anthropic.key' => 'test-key', 'lsf.model_loading.enabled' => false]);
+    config(['ai.providers.anthropic.key' => 'test-key', 'factory.model_loading.enabled' => false]);
     FactoryAgent::fake(['ok']);
     $run = makeRun($factory, $agent, ['instructions' => 'Be brief', 'prompt' => 'Count the pages']);
 

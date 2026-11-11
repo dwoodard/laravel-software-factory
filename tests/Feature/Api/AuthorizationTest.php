@@ -126,11 +126,11 @@ test('registration never returns or exposes another user project', function () {
     expect($mine['uuid'])->not->toBe($theirs->uuid)->and(Project::count())->toBe(3);
 });
 
-test('lsf:grant adds a member', function () {
+test('factory:grant adds a member', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create();
 
-    $this->artisan('lsf:grant', ['email' => $user->email, 'project' => $project->uuid, '--role' => 'owner'])->assertSuccessful();
+    $this->artisan('factory:grant', ['email' => $user->email, 'project' => $project->uuid, '--role' => 'owner'])->assertSuccessful();
     expect($project->roleOf($user))->toBe('owner');
-    $this->artisan('lsf:grant', ['email' => 'no@example.com', 'project' => $project->uuid])->assertFailed();
+    $this->artisan('factory:grant', ['email' => 'no@example.com', 'project' => $project->uuid])->assertFailed();
 });

@@ -1,8 +1,8 @@
 #!/usr/bin/env php
 <?php
 
-// Central lsf CLI. Install/symlink once; it works from any project root.
-// Server settings come from LSF_URL / LSF_TOKEN, or ~/.lsf/config.json {"url": "...", "token": "..."}.
+// Central factory CLI. Install/symlink once; it works from any project root.
+// Server settings come from FACTORY_URL / FACTORY_TOKEN, or ~/.factory/config.json {"url": "...", "token": "..."}.
 
 function fail(string $message, int $code = 1): never
 {
@@ -12,14 +12,14 @@ function fail(string $message, int $code = 1): never
 
 function config(): array
 {
-    $file = (getenv('HOME') ?: '').'/.lsf/config.json';
+    $file = (getenv('HOME') ?: '').'/.factory/config.json';
     $stored = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
 
-    $url = getenv('LSF_URL') ?: ($stored['url'] ?? null);
-    $token = getenv('LSF_TOKEN') ?: ($stored['token'] ?? null);
+    $url = getenv('FACTORY_URL') ?: ($stored['url'] ?? null);
+    $token = getenv('FACTORY_TOKEN') ?: ($stored['token'] ?? null);
 
     if (! $url || ! $token) {
-        fail("Missing server settings. Set LSF_URL and LSF_TOKEN, or create ~/.lsf/config.json with \"url\" and \"token\".");
+        fail("Missing server settings. Set FACTORY_URL and FACTORY_TOKEN, or create ~/.factory/config.json with \"url\" and \"token\".");
     }
 
     return [rtrim($url, '/'), $token];
@@ -66,7 +66,7 @@ function localFactory(string $file): ?string
     return is_file($file) && preg_match('/^\s*factory:\s*(\S+)\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
 }
 
-/** The conversation `lsf ask` continues, kept next to the chosen factory in the git-ignored local.yaml. */
+/** The conversation `factory ask` continues, kept next to the chosen factory in the git-ignored local.yaml. */
 function localConversation(string $file): ?string
 {
     return is_file($file) && preg_match('/^\s*conversation:\s*(\S+)\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
@@ -112,10 +112,10 @@ function findFactory(array $project, string $slug): array
             return $f;
         }
     }
-    fail("No factory \"{$slug}\" in this project. Run: lsf factory list");
+    fail("No factory \"{$slug}\" in this project. Run: factory list");
 }
 
-/** Find the factory this command is about: --factory=slug, else .lsf/local.yaml, else the project's only factory. */
+/** Find the factory this command is about: --factory=slug, else .factory/local.yaml, else the project's only factory. */
 function currentFactory(array $project, array $argv, string $configDir): array
 {
     $slug = null;
@@ -128,7 +128,7 @@ function currentFactory(array $project, array $argv, string $configDir): array
     if (! $slug) {
         [, $list] = api('GET', "projects/{$project['id']}/factories");
         if (count($list['data']) !== 1) {
-            fail('Choose a factory first: lsf factory use <slug>  (see: lsf factory list)');
+            fail('Choose a factory first: factory use <slug>  (see: factory list)');
         }
 
         return $list['data'][0];
@@ -139,10 +139,10 @@ function currentFactory(array $project, array $argv, string $configDir): array
 
 function currentProject(string $projectFile): array
 {
-    $id = projectId($projectFile) ?? fail('No .lsf/project.yaml with a project id. Run lsf init.');
+    $id = projectId($projectFile) ?? fail('No .factory/project.yaml with a project id. Run factory init.');
     [, $json] = api('GET', 'projects?uuid='.$id);
 
-    return $json['data'][0] ?? fail('Project is not registered on the server. Run lsf init.');
+    return $json['data'][0] ?? fail('Project is not registered on the server. Run factory init.');
 }
 
 function statusLabel(string $status): string
@@ -178,8 +178,14 @@ function printResult(array $r): void
 }
 
 $command = $argv[1] ?? 'help';
+
+// `factory list|presets|create|use|delete` manage factories. They are handled by the `factory` branch below, which reads its subcommand from $argv[2].
+if (in_array($command, ['list', 'presets', 'create', 'use', 'delete'], true)) {
+    array_splice($argv, 1, 0, 'factory');
+    $command = 'factory';
+}
 $root = getcwd();
-$configDir = $root.'/.lsf';
+$configDir = $root.'/.factory';
 $projectFile = $configDir.'/project.yaml';
 
 if ($command === 'login') {
@@ -190,9 +196,9 @@ if ($command === 'login') {
         }
     }
     if (empty($opts['url']) || empty($opts['token'])) {
-        fail('Usage: lsf login --url=https://your-server --token=<token>  (issue a token with: php artisan lsf:token <email>)');
+        fail('Usage: factory login --url=https://your-server --token=<token>  (issue a token with: php artisan factory:token <email>)');
     }
-    $dir = (getenv('HOME') ?: '').'/.lsf';
+    $dir = (getenv('HOME') ?: '').'/.factory';
     if (! is_dir($dir)) {
         mkdir($dir, 0700, true);
     }
@@ -233,13 +239,13 @@ if ($command === 'login') {
 } elseif ($command === 'status') {
     $id = projectId($projectFile);
     if (! $id) {
-        fail('No .lsf/project.yaml with a project id. Run lsf init.');
+        fail('No .factory/project.yaml with a project id. Run factory init.');
     }
 
     [, $json] = api('GET', 'projects?uuid='.$id);
     $project = $json['data'][0] ?? null;
     if (! $project) {
-        fail("Project {$id} is not registered on the server. Run lsf init.");
+        fail("Project {$id} is not registered on the server. Run factory init.");
     }
 
     [, $factories] = api('GET', "projects/{$project['id']}/factories");
@@ -247,10 +253,10 @@ if ($command === 'login') {
 } elseif ($command === 'factory') {
     $id = projectId($projectFile);
     if (! $id) {
-        fail('No .lsf/project.yaml with a project id. Run lsf init.');
+        fail('No .factory/project.yaml with a project id. Run factory init.');
     }
     [, $json] = api('GET', 'projects?uuid='.$id);
-    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run lsf init.');
+    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run factory init.');
     $sub = $argv[2] ?? 'list';
 
     if ($sub === 'list') {
@@ -259,10 +265,10 @@ if ($command === 'login') {
             echo sprintf("%s  %-12s %-10s %s\n", $f['slug'], $f['lifecycle'], $f['status'], $f['mission'] ?? '');
         }
         if (! $list['data']) {
-            echo "No factories. Create one with: lsf factory create <name> [--mission=...] [--temporary]\n";
+            echo "No factories. Create one with: factory create <name> [--mission=...] [--temporary]\n";
         }
     } elseif ($sub === 'create') {
-        $name = $argv[3] ?? fail('Usage: lsf factory create <name> [--mission=...] [--temporary]');
+        $name = $argv[3] ?? fail('Usage: factory create <name> [--mission=...] [--temporary]');
         $opts = array_slice($argv, 4);
         $mission = null;
         $preset = null;
@@ -287,15 +293,15 @@ if ($command === 'login') {
         foreach ($presets['data'] as $p) {
             echo sprintf("%-16s %-11s %s\n", $p['key'], $p['lifecycle'], $p['mission']);
         }
-        echo "\nCreate one with: lsf factory create <name> --preset=<key>\n";
+        echo "\nCreate one with: factory create <name> --preset=<key>\n";
     } elseif ($sub === 'use') {
-        $slug = $argv[3] ?? fail('Usage: lsf factory use <slug>');
+        $slug = $argv[3] ?? fail('Usage: factory use <slug>');
         $factory = findFactory($project, $slug);
         saveLocal($configDir.'/local.yaml', $factory['slug'], null);
         file_put_contents($configDir.'/.gitignore', "local.yaml\n");
-        echo "Using factory \"{$factory['name']}\". Open it with: lsf open\n";
+        echo "Using factory \"{$factory['name']}\". Open it with: factory open\n";
     } elseif ($sub === 'delete') {
-        $slug = $argv[3] ?? fail('Usage: lsf factory delete <slug> [--yes]');
+        $slug = $argv[3] ?? fail('Usage: factory delete <slug> [--yes]');
         $factory = findFactory($project, $slug);
 
         // Deleting removes the factory's agents, conversations, work items, runs, pages and history for good.
@@ -315,13 +321,76 @@ if ($command === 'login') {
         }
         echo "Deleted \"{$factory['name']}\".\n";
     } else {
-        fail('Usage: lsf factory list | presets | create <name> [--preset=<key>] | use <slug> | delete <slug> [--yes]');
+        fail('Usage: factory list | presets | create <name> [--preset=<key>] | use <slug> | delete <slug> [--yes]');
     }
 } elseif ($command === 'run') {
     $project = currentProject($projectFile);
     $factory = currentFactory($project, $argv, $configDir);
     $words = array_values(array_filter(array_slice($argv, 2), fn ($a) => ! str_starts_with($a, '--')));
-    $prompt = trim(implode(' ', $words)) ?: fail('Usage: lsf run "what you want done" [--factory=slug] [--wait]');
+    $prompt = trim(implode(' ', $words));
+
+    // Starts a run for an existing work item and waits for it. Returns the run's status.
+    $runItem = function (int $itemId) use ($argv): string {
+        [, $started] = api('POST', "work-items/{$itemId}/execute");
+        $runId = $started['data']['id'];
+
+        for ($i = 0; $i < 150; $i++) {
+            [, $r] = api('GET', "workflow-runs/{$runId}/result");
+            if (in_array($r['run']['status'], ['completed', 'failed'], true)) {
+                printResult($r);
+
+                return $r['run']['status'];
+            }
+            sleep(2);
+        }
+        fail("Run {$runId} is still going. Check it later with: factory result {$runId}");
+    };
+
+    if ($prompt === '' || ctype_digit($prompt)) {
+        if ($prompt !== '') {
+            // One work item by number.
+            [, $found] = api('GET', "work-items/{$prompt}");
+            $item = $found['data'] ?? $found;
+            if (($item['status'] ?? '') === 'running') {
+                fail("Work item {$prompt} is already running.");
+            }
+            exit($runItem((int) $prompt) === 'completed' ? 0 : 1);
+        }
+
+        // Every pending work item in this factory, oldest first, one after another. It stops at the first failure.
+        $pending = [];
+        for ($page = 1; $page <= 20; $page++) {
+            [, $list] = api('GET', "factories/{$factory['id']}/work-items?page={$page}");
+            foreach ($list['data'] ?? [] as $item) {
+                $item['status'] === 'pending' && $pending[] = $item;
+            }
+            if (empty($list['links']['next'])) {
+                break;
+            }
+        }
+        usort($pending, fn ($a, $b) => $a['id'] <=> $b['id']);
+
+        if (! $pending) {
+            echo "Nothing pending in {$factory['name']}.\n";
+            exit(0);
+        }
+        echo count($pending)." pending in {$factory['name']}:\n";
+        foreach ($pending as $item) {
+            echo "  {$item['id']}  {$item['title']}\n";
+        }
+        if (in_array('--list', $argv, true)) {
+            exit(0);
+        }
+
+        foreach ($pending as $item) {
+            echo "\n=== Work item {$item['id']}: {$item['title']}\n";
+            if ($runItem((int) $item['id']) !== 'completed') {
+                fail("Stopped: work item {$item['id']} failed. Fix it, then run `factory run` again to resume with the items still pending.");
+            }
+        }
+        echo "\nAll ".count($pending)." completed.\n";
+        exit(0);
+    }
 
     [, $item] = api('POST', "factories/{$factory['id']}/work-items", ['title' => mb_substr(strtok($prompt, "\n"), 0, 120), 'description' => $prompt]);
     [, $started] = api('POST', "work-items/{$item['data']['id']}/execute");
@@ -336,12 +405,12 @@ if ($command === 'login') {
             }
             sleep(2);
         }
-        fail("Run {$runId} is still going. Check it later with: lsf result {$runId}");
+        fail("Run {$runId} is still going. Check it later with: factory result {$runId}");
     }
 
     [, $r] = api('GET', "workflow-runs/{$runId}/result");
     printResult($r);
-    echo "\nCheck on it later with: lsf result {$runId}\n";
+    echo "\nCheck on it later with: factory result {$runId}\n";
 } elseif ($command === 'workspace') {
     // Make the read-only copy of this project's committed code that the factory's agent reads. It lives on the server.
     $project = currentProject($projectFile);
@@ -357,13 +426,13 @@ if ($command === 'login') {
 
     echo $source ? "Cloning {$source} on the server (committed code only)...\n" : "Cloning the project's registered repository on the server...\n";
     [, $r] = api('POST', "projects/{$project['id']}/workspace", $source ? ['source' => $source] : [], 300);
-    echo "Workspace for \"{$r['project']}\" is ready at commit {$r['commit']}. Ask the factory about it: lsf ask \"...\"\n";
+    echo "Workspace for \"{$r['project']}\" is ready at commit {$r['commit']}. Ask the factory about it: factory ask \"...\"\n";
 } elseif ($command === 'ask') {
     // Talk to the factory's agent. It can use its tools, so this is how to ask it about the project.
     $project = currentProject($projectFile);
     $factory = currentFactory($project, $argv, $configDir);
     $words = array_values(array_filter(array_slice($argv, 2), fn ($a) => ! str_starts_with($a, '--')));
-    $message = trim(implode(' ', $words)) ?: fail('Usage: lsf ask "your question" [--factory=slug] [--new] [--no-wait]');
+    $message = trim(implode(' ', $words)) ?: fail('Usage: factory ask "your question" [--factory=slug] [--new] [--no-wait]');
     $local = $configDir.'/local.yaml';
     $conversation = in_array('--new', $argv, true) ? null : localConversation($local);
 
@@ -372,11 +441,11 @@ if ($command === 'login') {
     saveLocal($local, $factory['slug'], $conversation);
 
     if (in_array('--no-wait', $argv, true)) {
-        echo "Sent. Read the answer later with: lsf ask --read\n";
+        echo "Sent. Read the answer later with: factory ask --read\n";
         exit(0);
     }
 
-    $waitSeconds = (int) (getenv('LSF_ASK_WAIT') ?: 300);
+    $waitSeconds = (int) (getenv('FACTORY_ASK_WAIT') ?: 300);
     for ($i = 0; $i < $waitSeconds / 2; $i++) {
         [, $r] = api('GET', "conversations/{$conversation}");
         if ($r['data']['turn_status'] !== 'thinking') {
@@ -385,13 +454,13 @@ if ($command === 'login') {
         }
         sleep(2);
     }
-    fail("The agent is still working. Run again with the same question later, or open it in the browser: lsf open");
+    fail("The agent is still working. Run again with the same question later, or open it in the browser: factory open");
 } elseif ($command === 'runs') {
     $project = currentProject($projectFile);
     $factory = currentFactory($project, $argv, $configDir);
     [, $list] = api('GET', "factories/{$factory['id']}/runs");
     if (! $list['data']) {
-        echo "No runs yet. Start one with: lsf run \"...\"\n";
+        echo "No runs yet. Start one with: factory run \"...\"\n";
     } else {
         echo sprintf("%-6s %-10s %s\n", 'RUN', 'STATUS', 'WORK ITEM');
         foreach ($list['data'] as $r) {
@@ -412,11 +481,11 @@ if ($command === 'login') {
                 $prompt ??= $a;
             }
         }
-        $prompt ?? fail('Usage: lsf subagents run "task" [--tools=a,b] [--factory=slug]');
+        $prompt ?? fail('Usage: factory subagents run "task" [--tools=a,b] [--factory=slug]');
         [, $r] = api('POST', "factories/{$factory['id']}/subagents", ['prompt' => $prompt, 'tools' => $tools]);
-        echo "Started subagent run {$r['data']['id']} ({$r['data']['status']}). Read it with: lsf subagents show {$r['data']['id']}\n";
+        echo "Started subagent run {$r['data']['id']} ({$r['data']['status']}). Read it with: factory subagents show {$r['data']['id']}\n";
     } elseif ($sub === 'show') {
-        $id = $argv[3] ?? fail('Usage: lsf subagents show <run id>');
+        $id = $argv[3] ?? fail('Usage: factory subagents show <run id>');
         [, $r] = api('GET', 'subagents/'.(int) $id);
         $run = $r['data'];
         echo "Run {$run['id']}: {$run['status']}".($run['limit'] ? " ({$run['limit']} limit)" : '').($run['partial'] ? ', partial' : '')."\n";
@@ -426,7 +495,7 @@ if ($command === 'login') {
         }
         echo ($run['output'] ?: $run['error'] ?: '(no result yet)')."\n";
     } elseif ($sub === 'cancel') {
-        $id = $argv[3] ?? fail('Usage: lsf subagents cancel <run id>');
+        $id = $argv[3] ?? fail('Usage: factory subagents cancel <run id>');
         [, $r] = api('POST', 'subagents/'.(int) $id.'/cancel');
         echo "Run {$r['data']['id']} is {$r['data']['status']}.\n";
     } else {
@@ -434,7 +503,7 @@ if ($command === 'login') {
         $factory = currentFactory($project, $argv, $configDir);
         [, $list] = api('GET', "factories/{$factory['id']}/subagents");
         if (! $list['data']) {
-            echo "No subagent runs yet. Start one with: lsf subagents run \"...\"\n";
+            echo "No subagent runs yet. Start one with: factory subagents run \"...\"\n";
         } else {
             echo sprintf("%-6s %-14s %-8s %s\n", 'RUN', 'STATUS', 'CALLS', 'TASK');
             foreach ($list['data'] as $r) {
@@ -443,17 +512,17 @@ if ($command === 'login') {
         }
     }
 } elseif ($command === 'result') {
-    $id = $argv[2] ?? fail('Usage: lsf result <run id>');
+    $id = $argv[2] ?? fail('Usage: factory result <run id>');
     [, $r] = api('GET', 'workflow-runs/'.(int) $id.'/result');
     printResult($r);
     exit($r['run']['status'] === 'failed' ? 1 : 0);
 } elseif ($command === 'open') {
     $id = projectId($projectFile);
     if (! $id) {
-        fail('No .lsf/project.yaml with a project id. Run lsf init.');
+        fail('No .factory/project.yaml with a project id. Run factory init.');
     }
     [, $json] = api('GET', 'projects?uuid='.$id);
-    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run lsf init.');
+    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run factory init.');
 
     $slug = null;
     foreach (array_slice($argv, 2) as $a) {
@@ -465,7 +534,7 @@ if ($command === 'login') {
     if (! $slug) {
         [, $list] = api('GET', "projects/{$project['id']}/factories");
         if (count($list['data']) !== 1) {
-            fail('Choose a factory first: lsf factory use <slug>  (see: lsf factory list)');
+            fail('Choose a factory first: factory use <slug>  (see: factory list)');
         }
         $slug = $list['data'][0]['slug'];
     }
@@ -479,5 +548,5 @@ if ($command === 'login') {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: lsf login | init | status | factory list|presets|create|use|delete | workspace [--here|--source=...] | ask \"...\" | run \"...\" | runs | subagents [list|run|show|cancel] | result <id> | open\n";
+    echo "Usage: factory login | init | status | list|presets|create|use|delete | workspace [--here|--source=...] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | open\n";
 }

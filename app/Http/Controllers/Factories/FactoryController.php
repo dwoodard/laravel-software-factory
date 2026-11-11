@@ -106,7 +106,7 @@ class FactoryController extends Controller
     {
         $chars = ConversationMessage::query()->where('conversation_id', $conversation->id)->whereIn('role', ['user', 'assistant'])->get()
             ->sum(fn (ConversationMessage $m) => mb_strlen((string) $m->content)) + mb_strlen((string) $agent->instructions);
-        $settings = ($agent->context ?? []) + ['window' => config('lsf.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
+        $settings = ($agent->context ?? []) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
         $tokens = (int) ceil($chars / 4);
 
         return ['tokens' => $tokens, 'window' => (int) $settings['window'], 'pct' => min(100, round($tokens / max(1, (int) $settings['window']) * 100, 1)),
@@ -151,8 +151,8 @@ class FactoryController extends Controller
             return ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];
         }
 
-        $provider = $agent->provider ?: config('lsf.default_provider');
-        $model = $agent->model ?: config('lsf.default_model');
+        $provider = $agent->provider ?: config('factory.default_provider');
+        $model = $agent->model ?: config('factory.default_model');
 
         return ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $provider, 'model' => $model, 'vision' => app(ModelCatalog::class)->visionOf((string) $provider, $model)];
     }

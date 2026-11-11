@@ -7,9 +7,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lsf:token {email : The user the token belongs to} {--name=lsf-cli : Token name}')]
-#[Description('Issue a Sanctum API token for the lsf CLI')]
-class LsfToken extends Command
+#[Signature('factory:token {email : The user the token belongs to} {--name=factory-cli : Token name}')]
+#[Description('Issue a Sanctum API token for the factory CLI')]
+class FactoryToken extends Command
 {
     public function handle(): int
     {

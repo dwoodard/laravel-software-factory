@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 final class Page extends Model implements ProjectScoped
 {
-    protected $table = 'lsf_pages';
+    protected $table = 'factory_pages';
 
     protected $guarded = ['id'];
 

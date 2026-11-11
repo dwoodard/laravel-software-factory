@@ -14,7 +14,7 @@ final class WorkflowRun extends Model implements ProjectScoped
     /** @use HasFactory<WorkflowRunFactory> */
     use HasFactory;
 
-    protected $table = 'lsf_workflow_runs';
+    protected $table = 'factory_workflow_runs';
 
     protected $guarded = ['id'];
 

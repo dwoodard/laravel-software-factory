@@ -54,11 +54,11 @@ const visibleTraces = computed(() => {
 
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
-    { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T']] },
+    { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T']] },
     { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
 ];
 
-const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents', 'approvals', 'activity', 'traces', 'usage'];
+const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'tools', 'cron', 'subagents', 'approvals', 'activity', 'traces', 'usage'];
 // Without a factory only the personal tabs make sense.
 const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
 watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
@@ -245,20 +245,15 @@ const err = (key: string) => props.errors[key];
                 </nav>
 
                 <div class="max-h-[calc(85vh-5rem)] overflow-y-auto p-6 text-sm">
-                    <p v-if="!canManage && ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
+                    <p v-if="!canManage && ['agent', 'model', 'context', 'tools', 'cron', 'subagents'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
                         Only a project owner can change these settings.
                     </p>
                     <p v-if="Object.keys(errors).length" class="mb-4 text-destructive">{{ Object.values(errors)[0] }}</p>
 
-                    <!-- Agent: name and prompt -->
-                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name })">
+                    <!-- Agent: name and prompts -->
+                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name, instructions: form.instructions })">
                         <label class="block">Name<input v-model="form.name" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
-                        <Button type="submit" :disabled="!canManage">Save</Button>
-                    </form>
-
-                    <!-- Prompt -->
-                    <form v-else-if="tab === 'prompt'" class="space-y-3" @submit.prevent="saveAgent({ instructions: form.instructions })">
-                        <label class="block">Prompt (the agent's mission, instructions and boundaries)
+                        <label class="block">System prompt (the agent's mission, instructions and boundaries)
                             <textarea v-model="form.instructions" rows="14" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
                         </label>
                         <Button type="submit" :disabled="!canManage">Save</Button>
@@ -292,11 +287,11 @@ const err = (key: string) => props.errors[key];
 
                             <div class="block">
                                 <div class="flex items-center justify-between">
-                                    <label for="lsf-model">Model</label>
+                                    <label for="factory-model">Model</label>
                                     <button type="button" class="text-xs underline" :disabled="loadingModels" @click="loadModels(true)">{{ loadingModels ? 'Loading…' : 'Reload list' }}</button>
                                 </div>
                                 <input v-if="modelOptions.length > 12" v-model="modelFilter" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Filter models" aria-label="Filter models" />
-                                <select id="lsf-model" v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                                <select id="factory-model" v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
                                     <option value="">Default{{ settings?.agent?.defaults.model && !form.provider ? ` (${settings.agent.defaults.model})` : '' }}</option>
                                     <option v-for="m in visibleModels" :key="m.id" :value="m.id">{{ m.id }}{{ m.vision ? ' · vision' : '' }}{{ m.tools === false ? ' · no tools' : '' }}{{ m.loaded ? ' · loaded' : '' }}</option>
                                 </select>
@@ -326,7 +321,7 @@ const err = (key: string) => props.errors[key];
                                     <li>Run <code class="rounded bg-muted px-1 py-0.5">{{ runtimeStatus.command }}</code> and finish the sign-in in the browser.</li>
                                     <li>Come back here and <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">{{ checkingRuntime ? 'checking…' : 'check again' }}</button>. No restart is needed.</li>
                                 </ol>
-                                <p class="text-muted-foreground">If the command is not found, install the CLI first, or set its full path in LSF_CODEX_BINARY or LSF_CLAUDE_BINARY.</p>
+                                <p class="text-muted-foreground">If the command is not found, install the CLI first, or set its full path in FACTORY_CODEX_BINARY or FACTORY_CLAUDE_BINARY.</p>
                             </div>
                             <label v-if="runtimeStatus?.models.length" class="block">Model
                                 <select v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">

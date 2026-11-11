@@ -34,7 +34,7 @@ class RunSubagent implements ShouldQueue
     {
         $this->onQueue(self::QUEUE);
         $this->afterCommit();
-        $this->timeout = (int) (SubagentRun::query()->whereKey($runId)->value('timeout_seconds') ?? config('lsf.subagents.timeout_seconds')) + 30;
+        $this->timeout = (int) (SubagentRun::query()->whereKey($runId)->value('timeout_seconds') ?? config('factory.subagents.timeout_seconds')) + 30;
     }
 
     /** @return list<string> */

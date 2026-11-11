@@ -28,7 +28,7 @@ class ConversationController extends Controller
             throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
         }
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id]);
     }
 
     public function message(Request $request, FactoryInstance $factory, Conversation $conversation, ?ImageUploads $uploads = null): RedirectResponse
@@ -73,7 +73,7 @@ class ConversationController extends Controller
             'conversation_id' => $conversation->id,
         ]);
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id, 'item' => $item->id]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id, 'item' => $item->id]);
     }
 
     public function run(Request $request, FactoryInstance $factory, WorkItem $workItem, StartWorkItemRun $action): RedirectResponse
@@ -84,7 +84,7 @@ class ConversationController extends Controller
             throw ValidationException::withMessages(['run' => 'This factory has no agent yet.']);
         }
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'item' => $workItem->id]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid, 'item' => $workItem->id]);
     }
 
     public function dismiss(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse
@@ -97,7 +97,7 @@ class ConversationController extends Controller
             throw ValidationException::withMessages(['dismiss' => $e->getMessage()]);
         }
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid]);
     }
 
     /** Dismisses the work items a person is looking at. The page sends the ids in its current view. */
@@ -112,6 +112,6 @@ class ConversationController extends Controller
             throw ValidationException::withMessages(['clear' => $e->getMessage()]);
         }
 
-        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid]);
+        return redirect()->route('factory.show', ['factory' => $factory->uuid]);
     }
 }

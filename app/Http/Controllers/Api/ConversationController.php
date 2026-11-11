@@ -14,7 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
-/** Talk to a factory's agent from a client that holds no state, such as the lsf CLI or Claude Code. */
+/** Talk to a factory's agent from a client that holds no state, such as the factory CLI or Claude Code. */
 class ConversationController extends Controller
 {
     /** Send a message, starting a conversation when none is given. The answer arrives later: poll the conversation. */

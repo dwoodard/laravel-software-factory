@@ -37,7 +37,7 @@ final class SubagentRun extends Model implements ProjectScoped
 {
     public const ACTIVE = ['pending', 'running'];
 
-    protected $table = 'lsf_subagent_runs';
+    protected $table = 'factory_subagent_runs';
 
     protected $guarded = ['id'];
 

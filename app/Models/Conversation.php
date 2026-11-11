@@ -15,7 +15,7 @@ final class Conversation extends Model implements ProjectScoped
 {
     public $incrementing = false;
 
-    protected $table = 'lsf_conversations';
+    protected $table = 'factory_conversations';
 
     protected $keyType = 'string';
 

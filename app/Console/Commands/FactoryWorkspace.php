@@ -9,9 +9,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lsf:workspace {project : Project id or slug} {--source= : Repository URL or path to clone from. Defaults to the project repository URL}')]
+#[Signature('factory:workspace {project : Project id or slug} {--source= : Repository URL or path to clone from. Defaults to the project repository URL}')]
 #[Description("Create or refresh a project's read-only workspace checkout, which factory tools read from")]
-class LsfWorkspace extends Command
+class FactoryWorkspace extends Command
 {
     public function handle(): int
     {

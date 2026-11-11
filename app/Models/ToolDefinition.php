@@ -11,7 +11,7 @@ final class ToolDefinition extends Model
     /** @use HasFactory<ToolDefinitionFactory> */
     use HasFactory;
 
-    protected $table = 'lsf_tools';
+    protected $table = 'factory_tools';
 
     protected $guarded = ['id'];
 

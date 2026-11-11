@@ -7,7 +7,7 @@ import type { SettingsTab } from '@/composables/useFactoryLayout';
 const open = ref(false);
 const tab = ref<SettingsTab>('agent');
 const currentFactory = ref<string | null>(null);
-const lastFactory = useStorage<string | null>('lsf.lastFactory', null);
+const lastFactory = useStorage<string | null>('factory.lastFactory', null);
 
 export function useSettingsDialog() {
     const openSettings = (to?: SettingsTab) => {

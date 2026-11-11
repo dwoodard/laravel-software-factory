@@ -14,7 +14,7 @@ final class Agent extends Model implements ProjectScoped
     /** @use HasFactory<AgentFactory> */
     use HasFactory;
 
-    protected $table = 'lsf_agents';
+    protected $table = 'factory_agents';
 
     protected $guarded = ['id'];
 
@@ -27,7 +27,7 @@ final class Agent extends Model implements ProjectScoped
     /** @return BelongsToMany<ToolDefinition, $this> */
     public function tools(): BelongsToMany
     {
-        return $this->belongsToMany(ToolDefinition::class, 'lsf_agent_tool', 'agent_id', 'tool_id')->withPivot('enabled');
+        return $this->belongsToMany(ToolDefinition::class, 'factory_agent_tool', 'agent_id', 'tool_id')->withPivot('enabled');
     }
 
     /** @return array<string, string> */

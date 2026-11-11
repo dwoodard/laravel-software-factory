@@ -14,7 +14,7 @@ final class WorkItem extends Model implements ProjectScoped
     /** @use HasFactory<WorkItemFactory> */
     use HasFactory;
 
-    protected $table = 'lsf_work_items';
+    protected $table = 'factory_work_items';
 
     protected $guarded = ['id'];
 

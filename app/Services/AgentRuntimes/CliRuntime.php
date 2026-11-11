@@ -43,7 +43,7 @@ abstract class CliRuntime implements AgentRuntime
      */
     abstract public function models(): array;
 
-    /** The config key under `lsf.` that holds this CLI's `binary` and `timeout_seconds`. */
+    /** The config key under `factory.` that holds this CLI's `binary` and `timeout_seconds`. */
     abstract protected function configKey(): string;
 
     /**
@@ -70,7 +70,7 @@ abstract class CliRuntime implements AgentRuntime
     /** The CLI's name as configured, which is what a person types in a terminal. */
     final protected function cliName(): string
     {
-        return (string) config("lsf.{$this->configKey()}.binary");
+        return (string) config("factory.{$this->configKey()}.binary");
     }
 
     final protected function binary(): string
@@ -129,7 +129,7 @@ abstract class CliRuntime implements AgentRuntime
         $directory = $workspace->exists() ? $workspace->root : $this->emptyDirectory();
 
         try {
-            $process = Process::path($directory)->env($this->environment())->timeout((int) config("lsf.{$this->configKey()}.timeout_seconds"))
+            $process = Process::path($directory)->env($this->environment())->timeout((int) config("factory.{$this->configKey()}.timeout_seconds"))
                 ->input($this->prompt($agent, $message, $session, $images))->run($this->command($agent, $session, $images, $persist));
         } catch (ProcessTimedOutException) {
             throw new RuntimeException($this->name().' took too long and was stopped.');
@@ -149,7 +149,7 @@ abstract class CliRuntime implements AgentRuntime
 
     private function emptyDirectory(): string
     {
-        $path = storage_path('app/lsf/cli-empty');
+        $path = storage_path('app/factory/cli-empty');
         File::ensureDirectoryExists($path);
 
         return $path;

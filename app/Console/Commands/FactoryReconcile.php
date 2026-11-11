@@ -7,9 +7,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lsf:reconcile')]
+#[Signature('factory:reconcile')]
 #[Description('Settle runs and conversation turns that a stopped worker left behind')]
-class LsfReconcile extends Command
+class FactoryReconcile extends Command
 {
     public function handle(Recovery $recovery): int
     {

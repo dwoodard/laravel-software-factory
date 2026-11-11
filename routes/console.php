@@ -8,5 +8,5 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('lsf:reconcile')->everyMinute()->withoutOverlapping();
-Schedule::command('lsf:cron')->everyMinute()->withoutOverlapping();
+Schedule::command('factory:reconcile')->everyMinute()->withoutOverlapping();
+Schedule::command('factory:cron')->everyMinute()->withoutOverlapping();

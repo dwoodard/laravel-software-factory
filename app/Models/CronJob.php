@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class CronJob extends Model implements ProjectScoped
 {
-    protected $table = 'lsf_cron_jobs';
+    protected $table = 'factory_cron_jobs';
 
     protected $guarded = ['id'];
 

@@ -20,7 +20,7 @@ return new class extends Migration
 
         // Only adds missing rows. An agent that already has the tool, on or off, keeps its setting.
         Agent::query()->each(function (Agent $agent) use ($ids) {
-            $missing = $ids->diff($agent->tools()->pluck('lsf_tools.id'));
+            $missing = $ids->diff($agent->tools()->pluck('factory_tools.id'));
             $agent->tools()->attach($missing->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
         });
     }

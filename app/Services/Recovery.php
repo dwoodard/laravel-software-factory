@@ -31,7 +31,7 @@ class Recovery
         $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0, 'subagents_failed' => 0];
 
         $staleRuns = WorkflowRun::query()->where('status', 'running')
-            ->where('started_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))->pluck('id');
+            ->where('started_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))->pluck('id');
 
         foreach ($staleRuns as $id) {
             match ($this->settleRun($id)) {
@@ -42,12 +42,12 @@ class Recovery
         }
 
         $lost = WorkflowRun::query()->where('status', 'pending')
-            ->where('created_at', '<', now()->subSeconds(config('lsf.requeue_pending_after_seconds')))->pluck('id');
+            ->where('created_at', '<', now()->subSeconds(config('factory.requeue_pending_after_seconds')))->pluck('id');
         $lost->each(fn (int $id) => ExecuteWorkflowRun::dispatch($id));
         $result['requeued'] = $lost->count();
 
         $staleTurns = Conversation::query()->where('turn_status', 'thinking')
-            ->where('updated_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))->pluck('id');
+            ->where('updated_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))->pluck('id');
 
         foreach ($staleTurns as $id) {
             match ($this->settleTurn($id)) {
@@ -71,7 +71,7 @@ class Recovery
         $grace = 60;
         $stuck = SubagentRun::query()->where(fn ($q) => $q
             ->where(fn ($q) => $q->where('status', 'running')->where('deadline_at', '<', now()->subSeconds($grace)))
-            ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))))
+            ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))))
             ->get();
 
         $failed = 0;
@@ -137,7 +137,7 @@ class Recovery
             ? ['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]
             : ['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => self::MESSAGE];
 
-        $claimed = DB::table('lsf_conversations')->where('id', $id)->where('turn_status', 'thinking')
+        $claimed = DB::table('factory_conversations')->where('id', $id)->where('turn_status', 'thinking')
             ->where('updated_at', $conversation->updated_at)->update($update + ['updated_at' => now()]);
 
         return $claimed === 1 ? ($answered ? 'recovered' : 'failed') : null;

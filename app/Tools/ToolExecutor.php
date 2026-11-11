@@ -90,10 +90,10 @@ class ToolExecutor
             return false;
         }
 
-        return DB::table('lsf_agent_tool')
-            ->join('lsf_tools', 'lsf_tools.id', '=', 'lsf_agent_tool.tool_id')
-            ->where('lsf_agent_tool.agent_id', $context->agent->id)->where('lsf_agent_tool.enabled', true)
-            ->where('lsf_tools.name', $tool::name())->where('lsf_tools.version', $tool->version())->where('lsf_tools.approved', true)
+        return DB::table('factory_agent_tool')
+            ->join('factory_tools', 'factory_tools.id', '=', 'factory_agent_tool.tool_id')
+            ->where('factory_agent_tool.agent_id', $context->agent->id)->where('factory_agent_tool.enabled', true)
+            ->where('factory_tools.name', $tool::name())->where('factory_tools.version', $tool->version())->where('factory_tools.approved', true)
             ->exists();
     }
 

@@ -21,6 +21,6 @@ class OpenLinkController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
-        return redirect()->route('lsf.factories.show', $factory->uuid);
+        return redirect()->route('factory.show', $factory->uuid);
     }
 }

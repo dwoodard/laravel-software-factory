@@ -17,7 +17,7 @@ class AgentToolController extends Controller
         Gate::authorize('update', $agent);
         $data = $request->validate([
             'tools' => ['present', 'array'],
-            'tools.*.id' => ['required', 'integer', 'exists:lsf_tools,id'],
+            'tools.*.id' => ['required', 'integer', 'exists:factory_tools,id'],
             'tools.*.enabled' => ['sometimes', 'boolean'],
         ]);
 

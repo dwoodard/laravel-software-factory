@@ -41,7 +41,7 @@ class VerificationNotificationTest extends TestCase
 
         $this->actingAs($user)
             ->post(route('verification.send'))
-            ->assertRedirect(route('lsf.factories.index', absolute: false));
+            ->assertRedirect(route('factory.index', absolute: false));
 
         Notification::assertNothingSent();
     }

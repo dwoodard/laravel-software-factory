@@ -138,7 +138,7 @@ final class MessagePresenter
             $name = basename($path);
 
             if (($attachment['type'] ?? '') === 'local-image' && dirname($path) === $this->imageDirectory && preg_match(ImageUploads::NAME, $name) === 1) {
-                $images[] = ['url' => route('lsf.factories.images.show', ['factory' => $this->factoryUuid, 'image' => $name]), 'name' => $name];
+                $images[] = ['url' => route('factory.images.show', ['factory' => $this->factoryUuid, 'image' => $name]), 'name' => $name];
             }
         }
 

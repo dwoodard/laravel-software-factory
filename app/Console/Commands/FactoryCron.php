@@ -7,9 +7,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lsf:cron')]
+#[Signature('factory:cron')]
 #[Description('Fire the factories\' scheduled prompts that are due this minute')]
-class LsfCron extends Command
+class FactoryCron extends Command
 {
     public function handle(CronRunner $runner): int
     {

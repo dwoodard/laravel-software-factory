@@ -7,15 +7,15 @@ export const SIZE_LIMITS = {
 
 export const SPLIT = { min: 240, fallback: 560 } as const;
 
-export type SettingsTab = 'agent' | 'model' | 'context' | 'prompt' | 'tools' | 'cron' | 'subagents' | 'approvals' | 'activity' | 'traces' | 'usage' | 'theme' | 'hotkeys';
+export type SettingsTab = 'agent' | 'model' | 'context' | 'tools' | 'cron' | 'subagents' | 'approvals' | 'activity' | 'traces' | 'usage' | 'theme' | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
 export function useFactoryLayout() {
-    const panels = useStorage('lsf.panels', { list: true, focus: true, agent: true });
-    const sizes = useStorage<{ list: number; agent: number }>('lsf.sizes', { list: SIZE_LIMITS.list.fallback, agent: SIZE_LIMITS.agent.fallback });
+    const panels = useStorage('factory.panels', { list: true, focus: true, agent: true });
+    const sizes = useStorage<{ list: number; agent: number }>('factory.sizes', { list: SIZE_LIMITS.list.fallback, agent: SIZE_LIMITS.agent.fallback });
 
     // Width of the resources pane when it and the agent pane share the screen without the focus pane.
-    const split = useStorage('lsf.split', SPLIT.fallback);
+    const split = useStorage('factory.split', SPLIT.fallback);
     const resizeSplit = (delta: number) => (split.value = Math.max(SPLIT.min, Math.round(split.value + delta)));
     const resetSplit = () => (split.value = SPLIT.fallback);
 
@@ -32,7 +32,6 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     s: 'agent',
     m: 'model',
     c: 'context',
-    p: 'prompt',
     t: 'tools',
     r: 'cron',
     g: 'subagents',
@@ -53,7 +52,7 @@ export const HOTKEYS: [string, string][] = [
     ["'", 'Close the open page or work item'],
     ['/', 'Go to the message box'],
     ['Cmd+, or ,', 'Open settings (Ctrl+, off macOS). Cmd+, also works while typing'],
-    ['S M C P T R A O E U H', 'Settings, from any page: agent, model, context, prompt, tools, cron, approvals, activity, traces, usage, theme (G for subagents)'],
+    ['S M C T R A O E U H', 'Settings, from any page: agent and prompts, model, context, tools, cron, approvals, activity, traces, usage, theme (G for subagents)'],
     ['?', 'Show this list'],
     ['Esc', 'Leave the message box or close settings'],
 ];

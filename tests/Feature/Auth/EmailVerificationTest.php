@@ -56,7 +56,7 @@ class EmailVerificationTest extends TestCase
         Event::assertDispatched(Verified::class);
 
         $this->assertTrue($user->fresh()->hasVerifiedEmail());
-        $response->assertRedirect(route('lsf.factories.index', absolute: false).'?verified=1');
+        $response->assertRedirect(route('factory.index', absolute: false).'?verified=1');
     }
 
     public function test_email_is_not_verified_with_invalid_hash()
@@ -104,7 +104,7 @@ class EmailVerificationTest extends TestCase
         $response = $this->actingAs($user)->get(route('verification.notice'));
 
         Event::assertNotDispatched(Verified::class);
-        $response->assertRedirect(route('lsf.factories.index', absolute: false));
+        $response->assertRedirect(route('factory.index', absolute: false));
     }
 
     public function test_already_verified_user_visiting_verification_link_is_redirected_without_firing_event_again(): void
@@ -120,7 +120,7 @@ class EmailVerificationTest extends TestCase
         );
 
         $this->actingAs($user)->get($verificationUrl)
-            ->assertRedirect(route('lsf.factories.index', absolute: false).'?verified=1');
+            ->assertRedirect(route('factory.index', absolute: false).'?verified=1');
 
         Event::assertNotDispatched(Verified::class);
         $this->assertTrue($user->fresh()->hasVerifiedEmail());

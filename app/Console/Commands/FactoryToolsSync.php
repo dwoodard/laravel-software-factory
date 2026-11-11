@@ -7,9 +7,9 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('lsf:tools:sync')]
+#[Signature('factory:tools:sync')]
 #[Description('Record the tools this platform ships in the tool registry table')]
-class LsfToolsSync extends Command
+class FactoryToolsSync extends Command
 {
     public function handle(): int
     {

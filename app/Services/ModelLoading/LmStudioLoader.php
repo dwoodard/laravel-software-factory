@@ -70,7 +70,7 @@ final class LmStudioLoader implements ModelLoader
 
     private function cli(): string
     {
-        $configured = (string) config('lsf.model_loading.lms');
+        $configured = (string) config('factory.model_loading.lms');
         $found = str_contains($configured, '/') ? (is_executable($configured) ? $configured : null) : (new ExecutableFinder)->find($configured);
         $found ??= ($home = getenv('HOME')) && is_executable("{$home}/.lmstudio/bin/lms") ? "{$home}/.lmstudio/bin/lms" : null;
 

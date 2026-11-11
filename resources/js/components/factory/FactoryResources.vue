@@ -20,7 +20,7 @@ const props = defineProps<{
 }>();
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
-const filter = useStorage('lsf.workFilter', 'active');
+const filter = useStorage('factory.workFilter', 'active');
 const STATUSES = ['pending', 'running', 'completed', 'failed', 'dismissed'];
 const count = (status: string) => props.workItems.filter((w) => w.status === status).length;
 // Newest first, with a heading where the time range changes: Today, Yesterday, This week, Older.
@@ -30,7 +30,7 @@ const rangeOf = (iso: string | null) => {
 
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'This week' : 'Older';
 };
-const sort = useStorage<'newest' | 'oldest'>('lsf.workSort', 'newest');
+const sort = useStorage<'newest' | 'oldest'>('factory.workSort', 'newest');
 const toggleSort = () => (sort.value = sort.value === 'newest' ? 'oldest' : 'newest');
 const shown = computed(() =>
     [...props.workItems]

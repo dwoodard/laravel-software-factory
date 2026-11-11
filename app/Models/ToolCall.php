@@ -9,7 +9,7 @@ final class ToolCall extends Model
 {
     public const UPDATED_AT = null;
 
-    protected $table = 'lsf_tool_calls';
+    protected $table = 'factory_tool_calls';
 
     protected $guarded = ['id'];
 

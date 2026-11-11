@@ -14,7 +14,7 @@ final class StepRun extends Model implements ProjectScoped
     /** @use HasFactory<StepRunFactory> */
     use HasFactory;
 
-    protected $table = 'lsf_step_runs';
+    protected $table = 'factory_step_runs';
 
     protected $guarded = ['id'];
 

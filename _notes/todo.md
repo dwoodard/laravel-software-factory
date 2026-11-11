@@ -4,23 +4,23 @@ Reference client (unfinished example, not the build order): `/Users/dustin/proje
 What we have learned, and what broke and why: [findings.md](findings.md)
 
 ## Goal
-Open any project, run `lsf`, connect to a persistent factory, give it work, close the editor, and come back later to find the work and its history intact.
+Open any project, run `factory`, connect to a persistent factory, give it work, close the editor, and come back later to find the work and its history intact.
 
 ## Minimum viable factory (acceptance checklist)
 - [x] Register a project through the CLI
 - [x] Create more than one factory within a project
-- [x] Submit a work item to a selected factory from the CLI (`lsf run`)
+- [x] Submit a work item to a selected factory from the CLI (`factory run`)
 - [x] Execute work through the Laravel AI runtime
 - [x] Persist the result and execution history (steps, results and a per-factory activity log)
-- [x] Recover or safely reconcile interrupted execution (`lsf:reconcile`, scheduled every minute)
-- [x] Reconnect and retrieve results after closing the client (`lsf open`, `lsf runs`, `lsf result`)
+- [x] Recover or safely reconcile interrupted execution (`factory:reconcile`, scheduled every minute)
+- [x] Reconnect and retrieve results after closing the client (`factory open`, `factory runs`, `factory result`)
 - [x] Enforce project and factory authorization
-- [x] Ask a factory about a project from any folder (`lsf ask`, `/lsf` in Claude Code) and get an answer grounded in that project's code
+- [x] Ask a factory about a project from any folder (`factory ask`, `/factory` in Claude Code) and get an answer grounded in that project's code
 
 ## Build order (do not skip ahead)
 1. [x] Project-scoped authorization and ownership
 2. [x] Durable execution recovery
-3. [x] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
+3. [x] CLI work lifecycle: `factory run`, `factory runs`, `factory result`
 4. [x] Authorized tools, starting with a small read-only project inspection tool (done: 18 tools, workspace file tools, batch mode)
 5. [x] Minimum client: three-pane Vue/Inertia page with conversations, work items and results (polling plus Reverb)
 
@@ -42,8 +42,8 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
 - [x] Pest, Pint, build and `vue-tsc` working; 176 tests pass
 - [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
-- [x] Renamed `tsf` to `lsf` in the project
-- [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`LSF_AI_PROVIDER`, `LSF_AI_MODEL`, `LSF_CONTEXT_WINDOW`), Ollama also available, no paid tokens
+- [x] Renamed `tsf` to `factory` in the project
+- [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`FACTORY_AI_PROVIDER`, `FACTORY_AI_MODEL`, `FACTORY_CONTEXT_WINDOW`), Ollama also available, no paid tokens
 - [x] Dashboard page removed; sign-in and registration go to `/factories`
 - [x] Filament has a "Back to site" link, and the site has an Admin link for admins
 - [ ] PHPStan fully clean (2 errors remain in starter-kit config files)
@@ -54,7 +54,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Factories with lifecycle (persistent or temporary), status, and a theme in `settings`
 - [x] Agents with provider, model, reasoning, context, instructions and tools
 - [x] Work items, workflow runs, step runs, approval requests and tools tables
-- [x] Workspaces: a read-only, server-owned clone of a project's committed code (`storage/app/lsf/workspaces/{project id}`)
+- [x] Workspaces: a read-only, server-owned clone of a project's committed code (`storage/app/factory/workspaces/{project id}`)
 - [x] Conversations (own table, SDK messages) with factory UUIDs and default agents; empty ones are reused
 - [ ] Link conversation messages to the runs they cause
 - [x] Event history table (activity log)
@@ -65,16 +65,16 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 ## API and CLI
 - [x] `/api/v1` CRUD for all models, Sanctum-protected; integer ids only (a UUID or `8abc` is a 404)
 - [x] Idempotent project registration
-- [x] `lsf:token` command to issue tokens
-- [x] `lsf init`, `lsf status`, `lsf factory list|presets|create|use|delete`
-- [x] `lsf run`, `lsf runs`, `lsf result`, `lsf open`
-- [x] `lsf ask` (conversation with tools; shows the tools used) and `POST /factories/{id}/ask`, `GET /conversations/{id}`
-- [x] `lsf workspace [--here|--source=]` and `POST /projects/{id}/workspace` (owners: the registered remote only; admins: any source)
-- [x] `lsf:workspace` Artisan command for operators
+- [x] `factory:token` command to issue tokens
+- [x] `factory init`, `factory status`, `factory factory list|presets|create|use|delete`
+- [x] `factory run`, `factory runs`, `factory result`, `factory open`
+- [x] `factory ask` (conversation with tools; shows the tools used) and `POST /factories/{id}/ask`, `GET /conversations/{id}`
+- [x] `factory workspace [--here|--source=]` and `POST /projects/{id}/workspace` (owners: the registered remote only; admins: any source)
+- [x] `factory:workspace` Artisan command for operators
 - [x] `POST /work-items/{id}/execute`, `PUT /agents/{id}/tools`
-- [x] Per-user authorization (project membership, 404 for non-members, `lsf:grant`)
-- [x] Claude Code `/lsf` skill (`~/.agents/skills/lsf`)
-- [ ] `lsf ask` cannot attach pictures
+- [x] Per-user authorization (project membership, 404 for non-members, `factory:grant`)
+- [x] Claude Code `/factory` skill (`~/.agents/skills/factory`)
+- [ ] `factory ask` cannot attach pictures
 - [ ] Single factory state endpoint (busy flag, last-activity cursor); the page props cover this for the browser
 
 ## Execution
@@ -96,7 +96,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [ ] Actual compaction (summaries) using those thresholds
 - [ ] Idempotency by tool call id
 - [ ] Git tools, edit and test-running tools (see Next 4)
-- [ ] Workspace refresh on commit (today: run `lsf workspace`)
+- [ ] Workspace refresh on commit (today: run `factory workspace`)
 - [ ] Multi-step workflows with dependencies, waits and retries
 - [x] Approvals list and approve/deny in the client
 - [ ] Approvals gate: workflow steps that wait for a decision
@@ -113,7 +113,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 Layout and core
 - [x] Three panes: pages and work items, focus, agent conversation; draggable resizers that remember their sizes; pane toggles
 - [x] Pages as HTML in a sandboxed iframe with a CSP that blocks network access
-- [x] Page-to-agent messages (`data-send`, `lsf.send()`), labeled with the page, rate-limited
+- [x] Page-to-agent messages (`data-send`, `factory.send()`), labeled with the page, rate-limited
 - [x] Hotkeys (panes, message box, pages, settings letters `S M C P T R A O H ?`, Cmd+, for settings), working on every page
 - [x] Cmd+K command palette
 - [x] Browser sign-in by one-time link (no token in the browser)
@@ -155,9 +155,9 @@ Built and checked by tests and type checks only. Click through each and report w
 
 ## Tooling and housekeeping
 - [x] Work committed locally on `main`; Dustin pushes
-- [ ] `setup.sh` bootstrap script updated to `lsf` names and the fixes
-- [x] This repo's own `.lsf/` registered with `lsf init` (the project id changed after a database rebuild; check it is committed)
-- [x] `justfile` with the common commands (`just`, `just dev`, `just check`, `just lsf ...`)
+- [ ] `setup.sh` bootstrap script updated to `factory` names and the fixes
+- [x] This repo's own `.factory/` registered with `factory init` (the project id changed after a database rebuild; check it is committed)
+- [x] `justfile` with the common commands (`just`, `just dev`, `just check`, `just factory ...`)
 - [ ] Clean up test leftovers in the dev factory: work items 26 and 27, their pages, and the untidy page tree
 - [ ] Update older agents' prompts from the presets (they keep the prompt they were made with)
 

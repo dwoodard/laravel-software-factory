@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Models\ConversationMessage;
 
 // The fixtures below are aged against a 10 minute limit.
-beforeEach(fn () => config(['lsf.stale_after_seconds' => 600]));
+beforeEach(fn () => config(['factory.stale_after_seconds' => 600]));
 
 function runInState(string $status, ?string $startedAgo = null): WorkflowRun
 {
@@ -33,7 +33,7 @@ test('a run that stopped making progress is failed together with its step and wo
     $stuck = runInState('running', '11 minutes');
     $fresh = runInState('running', '1 minute');
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     expect($stuck->refresh()->status)->toBe('failed')
         ->and($stuck->steps()->first()->status)->toBe('failed')
@@ -48,7 +48,7 @@ test('a pending run that was never picked up is queued again', function () {
     $lost->forceFill(['created_at' => now()->subMinutes(10)])->save();
     $recent = runInState('pending');
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     Queue::assertPushed(ExecuteWorkflowRun::class, 1);
     Queue::assertPushed(ExecuteWorkflowRun::class, fn ($job) => $job->workflowRunId === $lost->id);
@@ -103,14 +103,14 @@ test('a conversation turn that never finished is failed so the user can retry', 
     $stuck->forceFill(['updated_at' => now()->subMinutes(11)])->saveQuietly();
     $live = $factory->conversations()->create(['title' => 'b', 'turn_status' => 'thinking', 'pending_input' => 'hi']);
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     expect($stuck->refresh()->turn_status)->toBe('failed')->and($stuck->turn_error)->toContain('Interrupted')->and($stuck->pending_input)->toBeNull()
         ->and($live->refresh()->turn_status)->toBe('thinking');
 });
 
 test('the reconciler is scheduled every minute', function () {
-    $events = collect(app(Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'lsf:reconcile'));
+    $events = collect(app(Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'factory:reconcile'));
 
     expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('* * * * *');
 });
@@ -119,12 +119,12 @@ test('repeated recovery changes nothing the second time and does not repeat the 
     $stuck = runInState('running', '11 minutes');
     $stuck->steps()->update(['error' => 'earlier failure']);
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
     $first = $stuck->steps()->first()->error;
     $finishedAt = $stuck->refresh()->finished_at;
 
     $this->travel(5)->minutes();
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     expect($stuck->steps()->first()->error)->toBe($first)->and($first)->toBe("earlier failure\n".Recovery::MESSAGE)
         ->and($stuck->refresh()->finished_at->equalTo($finishedAt))->toBeTrue();
@@ -144,9 +144,9 @@ test('recovery loses the race cleanly when a worker finishes the run after it wa
     $raced = false;
 
     DB::beforeExecuting(function (string $query) use (&$raced, $stuck) {
-        if (! $raced && str_starts_with(strtolower($query), 'update') && str_contains($query, 'lsf_workflow_runs')) {
+        if (! $raced && str_starts_with(strtolower($query), 'update') && str_contains($query, 'factory_workflow_runs')) {
             $raced = true;
-            DB::table('lsf_workflow_runs')->where('id', $stuck->id)->update(['status' => 'completed', 'finished_at' => now()]);
+            DB::table('factory_workflow_runs')->where('id', $stuck->id)->update(['status' => 'completed', 'finished_at' => now()]);
         }
     });
 
@@ -159,7 +159,7 @@ test('work that already finished is not changed or failed', function () {
     $done->steps()->update(['status' => 'completed', 'output' => ['text' => 'result']]);
     $done->workItem->update(['status' => 'completed']);
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     expect($done->refresh()->status)->toBe('completed')->and($done->steps()->first()->output['text'])->toBe('result')
         ->and($done->workItem->refresh()->status)->toBe('completed');
@@ -169,7 +169,7 @@ test('a run whose steps all finished but was never marked done is completed, not
     $run = runInState('running', '11 minutes');
     $run->steps()->update(['status' => 'completed', 'output' => ['text' => 'kept']]);
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     expect($run->refresh()->status)->toBe('completed')->and($run->steps()->first()->output['text'])->toBe('kept')
         ->and($run->workItem->refresh()->status)->toBe('completed');
@@ -185,7 +185,7 @@ test('a turn whose reply was stored before the worker died is recovered, not fai
         'created_at' => now()->subMinutes(10), 'updated_at' => now()->subMinutes(10),
     ]);
 
-    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
 
     expect($c->refresh()->turn_status)->toBe('idle')->and($c->turn_error)->toBeNull()
         ->and(ConversationMessage::where('conversation_id', $c->id)->value('content'))->toBe('the stored reply');

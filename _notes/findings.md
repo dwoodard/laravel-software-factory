@@ -1,6 +1,6 @@
 # Findings
 
-## Is LSF better than just a chat? (2026-11-11)
+## Is Laravel Software Factory better than just a chat? (2026-11-11)
 
 Short answer: not for everything. It is better for work that repeats, has to be reviewed, or has to outlast one
 conversation. For a one-off question, a strong model in a plain chat is still faster and smarter.
@@ -17,7 +17,7 @@ conversation. For a one-off question, a strong model in a plain chat is still fa
   write the same log entry (the shared operations layer).
 - **G4, Grounded in the real project.** The agent reads a snapshot of committed code and names the commit. Citations are
   checked against the files. It works on any git repository.
-- **G5, Not tied to one window.** The browser, the `lsf` command and `/lsf` in Claude Code all talk to one server. Jobs can
+- **G5, Not tied to one window.** The browser, the `factory` command and `/factory` in Claude Code all talk to one server. Jobs can
   run on a schedule and recover if a worker dies.
 - **G6, Control over cost and privacy.** Local models by default, switchable per agent, with hosted providers optional.
 
@@ -60,7 +60,7 @@ Open question: which recurring job should it be pointed at first?
 - **L4, Approvals inside a transaction are rolled back with it.** A batch that needs approval would have lost the request.
   Ask for approvals before the transaction opens.
 - **L5, The workspace is a snapshot of committed code.** The agent said a staged file "did not exist". Tool results now name
-  the commit, and the Inspector says "not in that snapshot". Refresh with `lsf workspace` after committing.
+  the commit, and the Inspector says "not in that snapshot". Refresh with `factory workspace` after committing.
 - **L6, Small local models.** At an 8k context the agent forgot what it read and looped for 50+ calls; 32k fixed it. A number in
   a prompt ("about ten tool calls") became a target. A prescribed routine hijacked unrelated requests. A placeholder name
   ("e.g. Vehicle") became a real folder. Its summaries of its own actions can be wrong, so check the database, not the
@@ -87,18 +87,18 @@ Open question: which recurring job should it be pointed at first?
   panel or the API.
 - **O7,** [AGENTS.md](../AGENTS.md) still says to require approval for consequential operations. It no longer matches how the
   tools work: tool permission is the gate, and only deleting a folder with content still asks.
-- **O8,** `.lsf/project.yaml` has a new project id from re-registering, and may be uncommitted. Items 26 and 27 and their pages
+- **O8,** `.factory/project.yaml` has a new project id from re-registering, and may be uncommitted. Items 26 and 27 and their pages
   are leftovers from test runs.
 - **O9,** Not yet seen in a browser: the page tree (drag, right-click, multi-select), the picture attach and vision picker,
   the tool activity summary, the model load bar, the confirmation dialog on top of Settings.
-- **O10,** `lsf ask` cannot attach pictures. The API for it takes text only.
+- **O10,** `factory ask` cannot attach pictures. The API for it takes text only.
 ----
 
 
 ## Codebase health review, first run (2026-11-11)
 
 Run with five Claude subagents (inspect recent changes, scan source, verify references, recommend, draft work item). It
-did not run through the LSF factory or the local model, so it does not yet test whether LSF can do this itself. No tests
+did not run through the factory or the local model, so it does not yet test whether Laravel Software Factory can do this itself. No tests
 were run. No work item was created: a draft exists and is waiting on a decision.
 
 ### Recommended action
@@ -121,21 +121,21 @@ were run. No work item was created: a draft exists and is waiting on a decision.
   the repo says they should.
 - **F2, Revoked tools are re-approved on every sync.**
   [ToolRegistry.php:61](../app/Tools/ToolRegistry.php#L61) sets `approved = true` unconditionally. It runs on every new
-  factory ([FactoryInstance.php:70](../app/Models/FactoryInstance.php#L70)), `lsf:tools:sync` and the seeder, and
+  factory ([FactoryInstance.php:70](../app/Models/FactoryInstance.php#L70)), `factory:tools:sync` and the seeder, and
   [ToolFrameworkTest.php:52-55](../tests/Feature/Api/ToolFrameworkTest.php#L52-L55) asserts it. Impact is limited to
   built-in tools, and only an admin can revoke.
 - **F3, Cron-started runs have no human gate.** [CronRunner.php:44-45](../app/Services/CronRunner.php#L44-L45) creates a
   WorkItem from the job prompt and starts it with no user. Agents can create cron jobs
   ([FactoryOperations.php:394-410](../app/Operations/FactoryOperations.php#L394-L410)), limited only by a rate limit.
-- **F4, The approval system is mostly unenforced and inconsistent.** `lsf.require_approval_for`
-  ([config/lsf.php:32](../config/lsf.php#L32)) is read nowhere, and the only `requireApproval` call is deleting a non-empty
+- **F4, The approval system is mostly unenforced and inconsistent.** `factory.require_approval_for`
+  ([config/factory.php:32](../config/factory.php#L32)) is read nowhere, and the only `requireApproval` call is deleting a non-empty
   folder ([FactoryOperations.php:243](../app/Operations/FactoryOperations.php#L243)). The API accepts `rejected`
   ([ApprovalRequestController.php:60](../app/Http/Controllers/Api/ApprovalRequestController.php#L60)), the operations
   layer writes `denied` and `consumed`. A member can create an approval record with `status: approved` through the API
   `store` ([ApprovalRequestController.php:23-27](../app/Http/Controllers/Api/ApprovalRequestController.php#L23-L27)),
   but `requireApproval` cannot consume it today. Extends O7.
 - **F5, `ApprovalRequest` serves two domains.** `factory_id` and `step_run_id` are both nullable
-  ([migration:198-205](../database/migrations/2026_11_10_000001_create_lsf_foundation_tables.php#L198-L205)), and
+  ([migration:198-205](../database/migrations/2026_11_10_000001_create_factory_tables.php#L198-L205)), and
   [ApprovalController.php:22-23](../app/Http/Controllers/Factories/ApprovalController.php#L22-L23) queries both. This blurs
   Factory and StepRun.
 

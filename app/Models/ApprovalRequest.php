@@ -13,7 +13,7 @@ final class ApprovalRequest extends Model implements ProjectScoped
     /** @use HasFactory<ApprovalRequestFactory> */
     use HasFactory;
 
-    protected $table = 'lsf_approval_requests';
+    protected $table = 'factory_approval_requests';
 
     protected $guarded = ['id'];
 

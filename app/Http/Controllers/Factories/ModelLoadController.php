@@ -21,8 +21,8 @@ class ModelLoadController extends Controller
         Gate::authorize('view', $factory);
         $data = $request->validate(['provider' => ['sometimes', 'string', 'max:64'], 'model' => ['sometimes', 'string', 'max:200']]);
         $agent = $factory->agents()->orderBy('id')->first();
-        $provider = $data['provider'] ?? ($agent?->provider ?: (string) config('lsf.default_provider'));
-        $model = $data['model'] ?? ($agent?->model ?: config('lsf.default_model'));
+        $provider = $data['provider'] ?? ($agent?->provider ?: (string) config('factory.default_provider'));
+        $model = $data['model'] ?? ($agent?->model ?: config('factory.default_model'));
 
         // `now` is the server's clock, so a timer in the browser does not drift from `started_at`.
         return response()->json(['load' => $model ? $state->get($provider, (string) $model) : null, 'now' => time()]);

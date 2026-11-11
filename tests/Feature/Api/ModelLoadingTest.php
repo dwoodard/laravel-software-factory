@@ -68,7 +68,7 @@ function loadersFor(ModelLoader $loader, bool $listed = true): ModelLoaders
 
 beforeEach(function () {
     Cache::flush();
-    config(['lsf.model_loading.enabled' => true, 'lsf.default_context_window' => 32768]);
+    config(['factory.model_loading.enabled' => true, 'factory.default_context_window' => 32768]);
 });
 
 test('a model that is not loaded is loaded first, with progress visible while it happens', function () {
@@ -98,7 +98,7 @@ test('nothing is loaded when the model is already loaded, when that cannot be to
         ->and(loadersFor($loader)->ensureLoaded('fake', null))->toBeTrue()
         ->and($loader->loads)->toBe([]);
 
-    config(['lsf.model_loading.enabled' => false]);
+    config(['factory.model_loading.enabled' => false]);
     expect(loadersFor($loader)->ensureLoaded('fake', 'm'))->toBeTrue()->and($loader->loads)->toBe([]);
 });
 
@@ -183,7 +183,7 @@ test('LM Studio and Ollama can say whether a model is loaded', function () {
 });
 
 test('Ollama loads a model with one call and no prompt, keeps it for a while, and has no percent to report', function () {
-    config(['ai.providers.ollama.url' => 'http://ol.test:11434', 'lsf.model_loading.keep_alive' => '30m']);
+    config(['ai.providers.ollama.url' => 'http://ol.test:11434', 'factory.model_loading.keep_alive' => '30m']);
     Http::fake(['ol.test:11434/api/generate' => Http::response(['model' => 'gemma3:4b', 'response' => '', 'done' => true, 'done_reason' => 'load'])]);
     $seen = [];
 

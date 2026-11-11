@@ -36,7 +36,7 @@ final class Workspace
 
     public static function for(Project $project): self
     {
-        return new self(rtrim((string) (config('lsf.workspaces_path') ?: storage_path('app/lsf/workspaces')), '/').'/'.$project->id);
+        return new self(rtrim((string) (config('factory.workspaces_path') ?: storage_path('app/factory/workspaces')), '/').'/'.$project->id);
     }
 
     public function exists(): bool
@@ -218,7 +218,7 @@ final class Workspace
     private function require(): void
     {
         if (! $this->exists()) {
-            throw new OperationException('not_found', 'This project has no workspace yet. A project owner can prepare it with `lsf workspace`, or an operator with: php artisan lsf:workspace <project> --source=<repository>');
+            throw new OperationException('not_found', 'This project has no workspace yet. A project owner can prepare it with `factory workspace`, or an operator with: php artisan factory:workspace <project> --source=<repository>');
         }
     }
 

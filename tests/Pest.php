@@ -20,7 +20,7 @@ function grant(Project $project, ?User $user = null, string $role = 'owner'): Pr
 /** A throwaway git repository with ordinary files, secrets, a binary file and a symlink that points outside. */
 function sourceRepo(string $name, array $files = []): string
 {
-    $dir = sys_get_temp_dir().'/lsf-test-'.uniqid().'-'.$name;
+    $dir = sys_get_temp_dir().'/factory-test-'.uniqid().'-'.$name;
     File::ensureDirectoryExists($dir);
     $files += [
         'README.md' => "# {$name}\n", 'app/Greeter.php' => "<?php\n\nclass Greeter\n{\n    public function hello(): string\n    {\n        return 'hello';\n    }\n}\n",

@@ -15,12 +15,12 @@ final class LoadState
 {
     private function key(string $provider, string $model): string
     {
-        return 'lsf.load.state.'.$provider.'.'.md5($model);
+        return 'factory.load.state.'.$provider.'.'.md5($model);
     }
 
     private function secondsKey(string $provider, string $model): string
     {
-        return 'lsf.load.seconds.'.$provider.'.'.md5($model);
+        return 'factory.load.seconds.'.$provider.'.'.md5($model);
     }
 
     /** @return array{status: string, percent: int|null, started_at: int, estimate: int|null, message: string|null, provider: string, model: string}|null */
