@@ -266,3 +266,24 @@ test('the runtime status says whether the cli is signed in and how to sign in', 
     $this->actingAs($owner)->getJson("{$url}?runtime=laravel-ai")->assertStatus(422);
     $this->actingAs(User::factory()->create())->getJson("{$url}?runtime=codex-cli")->assertNotFound();
 });
+
+test('a bare cli name is found in ~/.local/bin even when the web server PATH does not include it', function () {
+    $home = sys_get_temp_dir().'/lsf-home-'.uniqid();
+    mkdir("{$home}/.local/bin", 0777, true);
+    file_put_contents("{$home}/.local/bin/codex", "#!/bin/sh\n");
+    chmod("{$home}/.local/bin/codex", 0755);
+    $oldHome = getenv('HOME');
+    $oldPath = getenv('PATH');
+    putenv("HOME={$home}");
+    putenv('PATH=/usr/bin:/bin');
+    Process::fake(['*' => Process::result('Logged in')]);
+
+    try {
+        expect(app(CodexCliRuntime::class)->available())->toBeTrue();
+        Process::assertRan(fn (PendingProcess $process) => $process->command[0] === "{$home}/.local/bin/codex" && str_contains($process->environment['PATH'], "{$home}/.local/bin"));
+    } finally {
+        putenv("HOME={$oldHome}");
+        putenv("PATH={$oldPath}");
+        @unlink("{$home}/.local/bin/codex");
+    }
+});

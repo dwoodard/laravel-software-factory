@@ -18,7 +18,7 @@ final class CodexCliRuntime extends CliRuntime
     public function available(): bool
     {
         try {
-            return Process::timeout(15)->run([$this->binary(), 'login', 'status'])->successful();
+            return Process::env($this->environment())->timeout(15)->run([$this->binary(), 'login', 'status'])->successful();
         } catch (\Throwable) {
             return false;
         }
@@ -26,7 +26,7 @@ final class CodexCliRuntime extends CliRuntime
 
     public function signInCommand(): string
     {
-        return $this->binary().' login';
+        return $this->cliName().' login';
     }
 
     protected function configKey(): string

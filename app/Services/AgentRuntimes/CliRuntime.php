@@ -47,9 +47,34 @@ abstract class CliRuntime implements AgentRuntime
         return $message;
     }
 
-    final protected function binary(): string
+    /**
+     * The CLI to run. A bare name is looked for on PATH and in the places these CLIs install to, because the web server's PATH is
+     * often shorter than a terminal's (php-fpm does not see ~/.local/bin). A configured full path is used as it is.
+     */
+    /** The CLI's name as configured, which is what a person types in a terminal. */
+    final protected function cliName(): string
     {
         return (string) config("lsf.{$this->configKey()}.binary");
+    }
+
+    final protected function binary(): string
+    {
+        $name = $this->cliName();
+
+        if ($name === '' || str_contains($name, '/')) {
+            return $name;
+        }
+
+        $home = (string) (getenv('HOME') ?: '');
+        $directories = [...explode(':', (string) getenv('PATH')), ...array_filter([$home ? "{$home}/.local/bin" : null, '/opt/homebrew/bin', '/usr/local/bin'])];
+
+        foreach ($directories as $directory) {
+            if ($directory !== '' && is_file("{$directory}/{$name}") && is_executable("{$directory}/{$name}")) {
+                return "{$directory}/{$name}";
+            }
+        }
+
+        return $name;
     }
 
     final public function run(Agent $agent, string $input): string
@@ -88,13 +113,22 @@ abstract class CliRuntime implements AgentRuntime
         $directory = $workspace->exists() ? $workspace->root : $this->emptyDirectory();
 
         try {
-            $process = Process::path($directory)->timeout((int) config("lsf.{$this->configKey()}.timeout_seconds"))
+            $process = Process::path($directory)->env($this->environment())->timeout((int) config("lsf.{$this->configKey()}.timeout_seconds"))
                 ->input($this->prompt($agent, $message, $session, $images))->run($this->command($agent, $session, $images, $persist));
         } catch (ProcessTimedOutException) {
             throw new RuntimeException($this->name().' took too long and was stopped.');
         }
 
         return $this->parse($process->output(), $process->successful(), $process->errorOutput());
+    }
+
+    /** The CLIs may start other programs (node, git), so they get the same extra directories on PATH. */
+    final protected function environment(): array
+    {
+        $home = (string) (getenv('HOME') ?: '');
+        $extra = array_filter([$home ? "{$home}/.local/bin" : null, '/opt/homebrew/bin', '/usr/local/bin']);
+
+        return ['PATH' => implode(':', array_unique([...explode(':', (string) getenv('PATH')), ...$extra]))];
     }
 
     private function emptyDirectory(): string

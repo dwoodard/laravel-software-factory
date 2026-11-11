@@ -25,7 +25,7 @@ final class ClaudeCliRuntime extends CliRuntime
     public function available(): bool
     {
         try {
-            return Process::timeout(15)->run([$this->binary(), 'auth', 'status'])->successful();
+            return Process::env($this->environment())->timeout(15)->run([$this->binary(), 'auth', 'status'])->successful();
         } catch (\Throwable) {
             return false;
         }
@@ -33,7 +33,7 @@ final class ClaudeCliRuntime extends CliRuntime
 
     public function signInCommand(): string
     {
-        return $this->binary().' auth login';
+        return $this->cliName().' auth login';
     }
 
     protected function configKey(): string

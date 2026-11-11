@@ -292,14 +292,14 @@ const err = (key: string) => props.errors[key];
                             </p>
                             <div v-if="checkingRuntime && !runtimeStatus" class="text-xs text-muted-foreground">Checking sign-in…</div>
                             <div v-else-if="runtimeStatus?.signed_in" class="rounded-md border p-3 text-xs">
-                                Signed in on the server. <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">Check again</button>
+                                Signed in on the server. <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">{{ checkingRuntime ? 'Checking…' : 'Check again' }}</button>
                             </div>
-                            <div v-else-if="runtimeStatus" class="space-y-2 rounded-md border border-red-500/50 p-3 text-xs text-red-700 dark:text-red-400">
+                            <div v-else-if="runtimeStatus" :aria-busy="checkingRuntime" :class="checkingRuntime && 'opacity-60'" class="space-y-2 rounded-md border border-red-500/50 p-3 text-xs text-red-700 dark:text-red-400">
                                 <p class="font-medium">Not signed in, or the CLI was not found on the server.</p>
                                 <ol class="list-decimal space-y-1 pl-4">
                                     <li>Open a terminal on the machine that runs the queue worker, as the same user that runs it.</li>
                                     <li>Run <code class="rounded bg-muted px-1 py-0.5">{{ runtimeStatus.command }}</code> and finish the sign-in in the browser.</li>
-                                    <li>Come back here and <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">check again</button>. No restart is needed.</li>
+                                    <li>Come back here and <button type="button" class="underline" :disabled="checkingRuntime" @click="checkRuntime(true)">{{ checkingRuntime ? 'checking…' : 'check again' }}</button>. No restart is needed.</li>
                                 </ol>
                                 <p class="text-muted-foreground">If the command is not found, install the CLI first, or set its full path in LSF_CODEX_BINARY or LSF_CLAUDE_BINARY.</p>
                             </div>
