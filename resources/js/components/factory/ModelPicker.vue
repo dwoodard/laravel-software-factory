@@ -32,15 +32,28 @@ const providers = computed(() => {
 // The options keep their order, with a heading wherever the provider changes.
 const rows = computed(() => matches.value.map((o, index) => ({ o, index, heading: o.group && (index === 0 || matches.value[index - 1].group !== o.group) ? o.group : null })));
 
-const show = async () => {
+// The search box takes focus as soon as the list is drawn, so typing starts right away. It is tried again on the next frame
+// in case the click that opened the list was still moving focus.
+const focusSearch = () => {
+    search.value?.focus({ preventScroll: true });
+    requestAnimationFrame(() => search.value?.focus({ preventScroll: true }));
+};
+watch(open, (isOpen) => isOpen && focusSearch(), { flush: 'post' });
+
+const show = async (typed = '') => {
     if (props.disabled) return;
     open.value = true;
-    query.value = '';
+    query.value = typed;
     provider.value = '';
     active.value = Math.max(0, props.options.findIndex((o) => o.value === props.current));
     await nextTick();
-    search.value?.focus();
     list.value?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+};
+// A letter typed while the button has focus opens the list with that letter already in the search.
+const onButtonKey = (event: KeyboardEvent) => {
+    if (open.value || event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1 || event.key === ' ') return;
+    event.preventDefault();
+    void show(event.key);
 };
 const close = () => (open.value = false);
 const choose = (o: ModelOption) => {
@@ -82,6 +95,7 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
             :title="label"
             :disabled="disabled"
             @click="open ? close() : show()"
+            @keydown="onButtonKey"
         >
             <span class="truncate">{{ label }}</span>
             <span class="shrink-0">▴</span>
