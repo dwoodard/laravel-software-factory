@@ -92,3 +92,70 @@ Open question: which recurring job should it be pointed at first?
 - **O9,** Not yet seen in a browser: the page tree (drag, right-click, multi-select), the picture attach and vision picker,
   the tool activity summary, the model load bar, the confirmation dialog on top of Settings.
 - **O10,** `lsf ask` cannot attach pictures. The API for it takes text only.
+----
+
+
+## Codebase health review, first run (2026-11-11)
+
+Run with five Claude subagents (inspect recent changes, scan source, verify references, recommend, draft work item). It
+did not run through the LSF factory or the local model, so it does not yet test whether LSF can do this itself. No tests
+were run. No work item was created: a draft exists and is waiting on a decision.
+
+### Recommended action
+
+- **R1, Require `update` (owner) to decide approvals.** Change `Gate::authorize('view', $factory)` to `'update'` at
+  [ApprovalController.php:28](../app/Http/Controllers/Factories/ApprovalController.php#L28). Add a test that a member gets
+  403 and the approval stays `pending`, a non-member gets 404, and the owner still succeeds. Follow-up: gate the
+  Approve and Deny buttons at
+  [SettingsDialog.vue:336-340](../resources/js/components/factory/SettingsDialog.vue#L336-L340) on `canManage`.
+
+### Verified findings
+
+- **F1, Any project member can decide an approval.** The gate is `view` at
+  [ApprovalController.php:28](../app/Http/Controllers/Factories/ApprovalController.php#L28).
+  [ProjectScopedPolicy.php:15-17](../app/Policies/ProjectScopedPolicy.php#L15-L17) gives `view` to every member, and
+  `update` (lines 20-23) is owner-only. `FactoryOperations::decideApproval` checks only that the actor is human
+  ([FactoryOperations.php:84-100](../app/Services/FactoryOperations.php#L84-L100)), so the controller gate is the only check.
+  The only test is owner-only ([FactorySettingsTest.php:107-121](../tests/Feature/Factories/FactorySettingsTest.php#L107-L121)).
+  Open question: the policy comment says members "run", so whether members may approve is a product decision. Nothing in
+  the repo says they should.
+- **F2, Revoked tools are re-approved on every sync.**
+  [ToolRegistry.php:61](../app/Tools/ToolRegistry.php#L61) sets `approved = true` unconditionally. It runs on every new
+  factory ([FactoryInstance.php:70](../app/Models/FactoryInstance.php#L70)), `lsf:tools:sync` and the seeder, and
+  [ToolFrameworkTest.php:52-55](../tests/Feature/Api/ToolFrameworkTest.php#L52-L55) asserts it. Impact is limited to
+  built-in tools, and only an admin can revoke.
+- **F3, Cron-started runs have no human gate.** [CronRunner.php:44-45](../app/Services/CronRunner.php#L44-L45) creates a
+  WorkItem from the job prompt and starts it with no user. Agents can create cron jobs
+  ([FactoryOperations.php:394-410](../app/Services/FactoryOperations.php#L394-L410)), limited only by a rate limit.
+- **F4, The approval system is mostly unenforced and inconsistent.** `lsf.require_approval_for`
+  ([config/lsf.php:32](../config/lsf.php#L32)) is read nowhere, and the only `requireApproval` call is deleting a non-empty
+  folder ([FactoryOperations.php:243](../app/Services/FactoryOperations.php#L243)). The API accepts `rejected`
+  ([ApprovalRequestController.php:60](../app/Http/Controllers/Api/ApprovalRequestController.php#L60)), the operations
+  layer writes `denied` and `consumed`. A member can create an approval record with `status: approved` through the API
+  `store` ([ApprovalRequestController.php:23-27](../app/Http/Controllers/Api/ApprovalRequestController.php#L23-L27)),
+  but `requireApproval` cannot consume it today. Extends O7.
+- **F5, `ApprovalRequest` serves two domains.** `factory_id` and `step_run_id` are both nullable
+  ([migration:198-205](../database/migrations/2026_11_10_000001_create_lsf_foundation_tables.php#L198-L205)), and
+  [ApprovalController.php:22-23](../app/Http/Controllers/Factories/ApprovalController.php#L22-L23) queries both. This blurs
+  Factory and StepRun.
+
+### Checked and not a problem
+
+- **C1, `Workspace::read` byte limit.** The only override is a constant divided by a file count
+  ([ReadFile.php:84-88](../app/Tools/Platform/Workspace/ReadFile.php#L84-L88)), not user or agent controlled.
+- **C2, Workspace path confinement.** `relative()` and `confine()` reject `..`, `.git`, absolute paths and symlink
+  escapes ([Workspace.php:226-265](../app/Workspaces/Workspace.php#L226-L265)).
+- **C3, `lms load` from a web request.** Low severity: argv array, no shell
+  ([LmStudioLoader.php:47](../app/Services/ModelLoading/LmStudioLoader.php#L47)), gated on factory `update`. Not confirmed
+  whether the tests fake the loader.
+- **C4, Image upload and serving.** No issue found.
+
+### Not verified
+
+- Whether the test suite passes. "176 tests pass" in [todo.md](todo.md) is unconfirmed.
+- Whether the first approval finding is a bug or intended: needs a decision on who may approve.
+
+### Next
+
+- Decide who may approve (R1 or record F1 as a false positive), then create the work item.
+- Rerun this review through the factory with the local model, so the result tests the premise in O1.
