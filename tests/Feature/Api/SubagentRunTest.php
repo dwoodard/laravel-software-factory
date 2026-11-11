@@ -40,9 +40,9 @@ test('limits are clamped to the configured ceilings and cannot be raised', funct
     config(['lsf.subagents.max_tool_calls' => 8, 'lsf.subagents.timeout_seconds' => 300, 'lsf.subagents.max_concurrent' => 10]);
     $ops = FactoryOperations::for($factory);
 
-    $big = $ops->subagentSpawn(Actor::system(), ['prompt' => 'a', 'max_tool_calls' => 500, 'timeout_seconds' => 9999]);
-    $small = $ops->subagentSpawn(Actor::system(), ['prompt' => 'b', 'max_tool_calls' => 3, 'timeout_seconds' => 60]);
-    $default = $ops->subagentSpawn(Actor::system(), ['prompt' => 'c']);
+    $big = $ops->subagentSpawn(Actor::system(), ['prompt' => 'a', 'tools' => ['read_page'], 'max_tool_calls' => 500, 'timeout_seconds' => 9999]);
+    $small = $ops->subagentSpawn(Actor::system(), ['prompt' => 'b', 'tools' => ['read_page'], 'max_tool_calls' => 3, 'timeout_seconds' => 60]);
+    $default = $ops->subagentSpawn(Actor::system(), ['prompt' => 'c', 'tools' => ['read_page']]);
 
     expect([$big->max_tool_calls, $big->timeout_seconds])->toBe([8, 300])
         ->and([$small->max_tool_calls, $small->timeout_seconds])->toBe([3, 60])
@@ -81,13 +81,13 @@ test('no more than the configured number of subagents can be active at once, and
     config(['lsf.subagents.max_concurrent' => 2]);
     $ops = FactoryOperations::for($factory);
 
-    $first = $ops->subagentSpawn(Actor::system(), ['prompt' => '1']);
-    $ops->subagentSpawn(Actor::system(), ['prompt' => '2']);
-    expect(fn () => $ops->subagentSpawn(Actor::system(), ['prompt' => '3']))->toThrow(OperationException::class, 'At most 2');
+    $first = $ops->subagentSpawn(Actor::system(), ['prompt' => '1', 'tools' => ['read_page']]);
+    $ops->subagentSpawn(Actor::system(), ['prompt' => '2', 'tools' => ['read_page']]);
+    expect(fn () => $ops->subagentSpawn(Actor::system(), ['prompt' => '3', 'tools' => ['read_page']]))->toThrow(OperationException::class, 'At most 2');
     expect($factory->subagentRuns()->count())->toBe(2);
 
     $first->update(['status' => 'completed']);
-    $ops->subagentSpawn(Actor::system(), ['prompt' => '3']);
+    $ops->subagentSpawn(Actor::system(), ['prompt' => '3', 'tools' => ['read_page']]);
     expect($factory->subagentRuns()->count())->toBe(3);
 });
 
@@ -96,8 +96,8 @@ test('the cap is per factory and the list only shows this factory, newest first'
     [$two] = subagentFactory();
     config(['lsf.subagents.max_concurrent' => 1]);
 
-    $a = FactoryOperations::for($one)->subagentSpawn(Actor::system(), ['prompt' => 'one']);
-    $b = FactoryOperations::for($two)->subagentSpawn(Actor::system(), ['prompt' => 'two']);
+    $a = FactoryOperations::for($one)->subagentSpawn(Actor::system(), ['prompt' => 'one', 'tools' => ['read_page']]);
+    $b = FactoryOperations::for($two)->subagentSpawn(Actor::system(), ['prompt' => 'two', 'tools' => ['read_page']]);
 
     expect(FactoryOperations::for($one)->subagentList()->pluck('id')->all())->toBe([$a->id])
         ->and(FactoryOperations::for($two)->subagentList()->pluck('id')->all())->toBe([$b->id])
