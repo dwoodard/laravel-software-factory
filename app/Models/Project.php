@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\ProjectFactory;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,9 +11,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 final class Project extends Model
 {
     /** @use HasFactory<ProjectFactory> */
-    use HasFactory;
+    use HasFactory, HasUuids;
 
-    protected $table = 'tsf_projects';
+    protected $table = 'lsf_projects';
 
     protected $guarded = ['id'];
 
@@ -20,5 +21,11 @@ final class Project extends Model
     public function factories(): HasMany
     {
         return $this->hasMany(FactoryInstance::class, 'project_id');
+    }
+
+    /** @return list<string> */
+    public function uniqueIds(): array
+    {
+        return ['uuid'];
     }
 }

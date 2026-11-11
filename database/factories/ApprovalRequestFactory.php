@@ -21,7 +21,7 @@ class ApprovalRequestFactory extends Factory
         return [
             'step_run_id' => StepRun::factory(),
             'status' => 'pending',
-            'requested_action' => ['action' => fake()->randomElement(config('tsf.require_approval_for'))],
+            'requested_action' => ['action' => fake()->randomElement(config('lsf.require_approval_for'))],
         ];
     }
 }

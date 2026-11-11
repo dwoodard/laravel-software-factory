@@ -1,0 +1,111 @@
+#!/usr/bin/env php
+<?php
+
+// Central lsf CLI. Install/symlink once; it works from any project root.
+// Server settings come from LSF_URL / LSF_TOKEN, or ~/.lsf/config.json {"url": "...", "token": "..."}.
+
+function fail(string $message, int $code = 1): never
+{
+    fwrite(STDERR, $message."\n");
+    exit($code);
+}
+
+function config(): array
+{
+    $file = (getenv('HOME') ?: '').'/.lsf/config.json';
+    $stored = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
+
+    $url = getenv('LSF_URL') ?: ($stored['url'] ?? null);
+    $token = getenv('LSF_TOKEN') ?: ($stored['token'] ?? null);
+
+    if (! $url || ! $token) {
+        fail("Missing server settings. Set LSF_URL and LSF_TOKEN, or create ~/.lsf/config.json with \"url\" and \"token\".");
+    }
+
+    return [rtrim($url, '/'), $token];
+}
+
+function api(string $method, string $path, array $body = []): array
+{
+    [$url, $token] = config();
+    $ch = curl_init($url.'/api/v1/'.ltrim($path, '/'));
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', 'Authorization: Bearer '.$token],
+        CURLOPT_POSTFIELDS => $method === 'GET' ? null : json_encode($body),
+    ]);
+    $response = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+
+    if ($response === false) {
+        fail('Could not reach the server: '.curl_error($ch));
+    }
+
+    $json = json_decode($response, true) ?? [];
+
+    if ($status >= 400) {
+        fail("Server returned {$status}: ".($json['message'] ?? $response));
+    }
+
+    return [$status, $json];
+}
+
+function projectId(string $file): ?string
+{
+    if (! is_file($file)) {
+        return null;
+    }
+
+    return preg_match('/^\s*id:\s*([0-9a-f-]{36})\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
+}
+
+$command = $argv[1] ?? 'help';
+$root = getcwd();
+$configDir = $root.'/.lsf';
+$projectFile = $configDir.'/project.yaml';
+
+if ($command === 'init') {
+    if (! is_dir($root.'/.git')) {
+        fail("Not a Git project root: {$root}");
+    }
+
+    $name = basename($root);
+    $remote = trim((string) shell_exec('git -C '.escapeshellarg($root).' remote get-url origin 2>/dev/null'));
+    $existing = projectId($projectFile);
+
+    [$status, $json] = api('POST', 'projects/register', array_filter([
+        'name' => $name,
+        'uuid' => $existing,
+        'repository_url' => $remote ?: null,
+    ]));
+    $project = $json['data'];
+
+    if (! is_dir($configDir)) {
+        mkdir($configDir.'/factories', 0755, true);
+        mkdir($configDir.'/context', 0755, true);
+    }
+
+    if ($existing !== $project['uuid']) {
+        file_put_contents($projectFile, "version: 1\nproject:\n  id: {$project['uuid']}\n  name: {$project['name']}\n");
+    }
+
+    echo ($status === 201 ? 'Registered new project' : 'Connected to existing project')." \"{$project['name']}\" ({$project['uuid']}).\n";
+} elseif ($command === 'status') {
+    $id = projectId($projectFile);
+    if (! $id) {
+        fail('No .lsf/project.yaml with a project id. Run lsf init.');
+    }
+
+    [, $json] = api('GET', 'projects?uuid='.$id);
+    $project = $json['data'][0] ?? null;
+    if (! $project) {
+        fail("Project {$id} is not registered on the server. Run lsf init.");
+    }
+
+    [, $factories] = api('GET', "projects/{$project['id']}/factories");
+    echo "Project: {$project['name']} ({$project['uuid']})\nFactories: ".count($factories['data'])."\n";
+} else {
+    echo "Usage: lsf init | lsf status\n";
+}

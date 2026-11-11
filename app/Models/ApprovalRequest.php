@@ -12,7 +12,7 @@ final class ApprovalRequest extends Model
     /** @use HasFactory<ApprovalRequestFactory> */
     use HasFactory;
 
-    protected $table = 'tsf_approval_requests';
+    protected $table = 'lsf_approval_requests';
 
     protected $guarded = ['id'];
 

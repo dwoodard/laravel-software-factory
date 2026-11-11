@@ -13,7 +13,7 @@ final class WorkflowRun extends Model
     /** @use HasFactory<WorkflowRunFactory> */
     use HasFactory;
 
-    protected $table = 'tsf_workflow_runs';
+    protected $table = 'lsf_workflow_runs';
 
     protected $guarded = ['id'];
 

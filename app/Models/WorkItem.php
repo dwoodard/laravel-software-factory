@@ -13,7 +13,7 @@ final class WorkItem extends Model
     /** @use HasFactory<WorkItemFactory> */
     use HasFactory;
 
-    protected $table = 'tsf_work_items';
+    protected $table = 'lsf_work_items';
 
     protected $guarded = ['id'];
 

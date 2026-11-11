@@ -13,7 +13,7 @@ final class StepRun extends Model
     /** @use HasFactory<StepRunFactory> */
     use HasFactory;
 
-    protected $table = 'tsf_step_runs';
+    protected $table = 'lsf_step_runs';
 
     protected $guarded = ['id'];
 

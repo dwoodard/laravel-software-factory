@@ -12,9 +12,11 @@ use Illuminate\Validation\Rule;
 
 class ProjectController extends Controller
 {
-    public function index(): JsonResource
+    public function index(Request $request): JsonResource
     {
-        return ProjectResource::collection(Project::query()->paginate());
+        return ProjectResource::collection(
+            Project::query()->when($request->query('uuid'), fn ($q, $uuid) => $q->where('uuid', $uuid))->paginate()
+        );
     }
 
     public function store(Request $request): JsonResponse
@@ -49,7 +51,7 @@ class ProjectController extends Controller
     {
         $rules = [
             'name' => 'required|string|max:255',
-            'slug' => ['required', 'string', 'max:255', Rule::unique('tsf_projects', 'slug')->ignore($current)],
+            'slug' => ['required', 'string', 'max:255', Rule::unique('lsf_projects', 'slug')->ignore($current)],
             'repository_url' => 'nullable|url',
         ];
 

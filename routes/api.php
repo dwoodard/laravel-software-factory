@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AgentController;
 use App\Http\Controllers\Api\ApprovalRequestController;
 use App\Http\Controllers\Api\FactoryInstanceController;
 use App\Http\Controllers\Api\ProjectController;
+use App\Http\Controllers\Api\ProjectRegistrationController;
 use App\Http\Controllers\Api\StepRunController;
 use App\Http\Controllers\Api\ToolDefinitionController;
 use App\Http\Controllers\Api\WorkflowRunController;
@@ -16,6 +17,7 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
+    Route::post('projects/register', ProjectRegistrationController::class);
     Route::apiResource('projects', ProjectController::class);
     Route::apiResource('projects.factories', FactoryInstanceController::class)->shallow();
     Route::apiResource('factories.agents', AgentController::class)->shallow();

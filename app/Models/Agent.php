@@ -12,7 +12,7 @@ final class Agent extends Model
     /** @use HasFactory<AgentFactory> */
     use HasFactory;
 
-    protected $table = 'tsf_agents';
+    protected $table = 'lsf_agents';
 
     protected $guarded = ['id'];
 

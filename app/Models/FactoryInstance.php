@@ -13,7 +13,7 @@ final class FactoryInstance extends Model
     /** @use HasFactory<FactoryInstanceFactory> */
     use HasFactory;
 
-    protected $table = 'tsf_factories';
+    protected $table = 'lsf_factories';
 
     protected $guarded = ['id'];
 

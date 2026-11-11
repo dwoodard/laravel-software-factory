@@ -8,7 +8,7 @@
 - Step types: CODE, AI, HUMAN, TOOL, CONTROL, WAIT. These are vocabulary only in v1.
 - `AgentRuntime` is a pluggable contract; both provided implementations return `available=false`.
 - No workflow scheduler, durable agent recovery, tools executor, approval API, or permissions have been implemented.
-- Server-based isolated Git workspaces and /tsf Claude integrations are future phases.
+- Server-based isolated Git workspaces and /lsf Claude integrations are future phases.
 - Do not run untrusted tool code or authorize merges/deployments implicitly.
 
 ## Mac bootstrap

@@ -8,7 +8,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('tsf_projects', function (Blueprint $table) {
+        Schema::create('lsf_projects', function (Blueprint $table) {
             $table->id();
             $table->string('name');
             $table->string('repository_url')->nullable();
@@ -16,9 +16,9 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('tsf_factories', function (Blueprint $table) {
+        Schema::create('lsf_factories', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('project_id')->constrained('tsf_projects')->cascadeOnDelete();
+            $table->foreignId('project_id')->constrained('lsf_projects')->cascadeOnDelete();
             $table->string('name');
             $table->string('slug');
             $table->text('mission')->nullable();
@@ -27,9 +27,9 @@ return new class extends Migration
             $table->unique(['project_id', 'slug']);
         });
 
-        Schema::create('tsf_agents', function (Blueprint $table) {
+        Schema::create('lsf_agents', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('factory_id')->constrained('tsf_factories')->cascadeOnDelete();
+            $table->foreignId('factory_id')->constrained('lsf_factories')->cascadeOnDelete();
             $table->string('name');
             $table->string('runtime')->default('laravel-ai');
             $table->string('model')->nullable();
@@ -38,18 +38,18 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('tsf_work_items', function (Blueprint $table) {
+        Schema::create('lsf_work_items', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('factory_id')->constrained('tsf_factories')->cascadeOnDelete();
+            $table->foreignId('factory_id')->constrained('lsf_factories')->cascadeOnDelete();
             $table->string('title');
             $table->text('description')->nullable();
             $table->string('status')->default('pending');
             $table->timestamps();
         });
 
-        Schema::create('tsf_workflow_runs', function (Blueprint $table) {
+        Schema::create('lsf_workflow_runs', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('work_item_id')->constrained('tsf_work_items')->cascadeOnDelete();
+            $table->foreignId('work_item_id')->constrained('lsf_work_items')->cascadeOnDelete();
             $table->string('status')->default('pending');
             $table->json('definition')->nullable();
             $table->timestamp('started_at')->nullable();
@@ -57,9 +57,9 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('tsf_step_runs', function (Blueprint $table) {
+        Schema::create('lsf_step_runs', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('workflow_run_id')->constrained('tsf_workflow_runs')->cascadeOnDelete();
+            $table->foreignId('workflow_run_id')->constrained('lsf_workflow_runs')->cascadeOnDelete();
             $table->string('step_key');
             $table->string('type');
             $table->string('status')->default('pending');
@@ -71,7 +71,7 @@ return new class extends Migration
             $table->unique(['workflow_run_id', 'step_key']);
         });
 
-        Schema::create('tsf_tools', function (Blueprint $table) {
+        Schema::create('lsf_tools', function (Blueprint $table) {
             $table->id();
             $table->string('name');
             $table->string('version');
@@ -81,9 +81,9 @@ return new class extends Migration
             $table->unique(['name', 'version']);
         });
 
-        Schema::create('tsf_approval_requests', function (Blueprint $table) {
+        Schema::create('lsf_approval_requests', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('step_run_id')->constrained('tsf_step_runs')->cascadeOnDelete();
+            $table->foreignId('step_run_id')->constrained('lsf_step_runs')->cascadeOnDelete();
             $table->foreignId('requested_by_user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('decided_by_user_id')->nullable()->constrained('users')->nullOnDelete();
             $table->string('status')->default('pending');
@@ -95,7 +95,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        foreach (['tsf_approval_requests', 'tsf_tools', 'tsf_step_runs', 'tsf_workflow_runs', 'tsf_work_items', 'tsf_agents', 'tsf_factories', 'tsf_projects'] as $table) {
+        foreach (['lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
             Schema::dropIfExists($table);
         }
     }

@@ -35,3 +35,30 @@ test('tools can be registered and validation errors are returned', function () {
     $this->postJson('/api/v1/tools', [])->assertUnprocessable()->assertJsonValidationErrors(['name', 'version']);
     $this->postJson('/api/v1/projects', ['name' => 'x', 'slug' => Project::factory()->create()->slug])->assertUnprocessable();
 });
+
+test('project registration is idempotent by uuid and by repository url', function () {
+    $first = $this->postJson('/api/v1/projects/register', ['name' => 'Goal', 'repository_url' => 'git@github.com:a/goal.git'])
+        ->assertCreated()->json('data');
+
+    $this->postJson('/api/v1/projects/register', ['name' => 'Renamed', 'uuid' => $first['uuid']])
+        ->assertOk()->assertJsonPath('data.id', $first['id']);
+
+    $this->postJson('/api/v1/projects/register', ['name' => 'Fresh clone', 'repository_url' => 'git@github.com:a/goal.git'])
+        ->assertOk()->assertJsonPath('data.uuid', $first['uuid']);
+
+    $other = $this->postJson('/api/v1/projects/register', ['name' => 'Goal'])->assertCreated()->json('data');
+
+    expect($other['slug'])->toBe('goal-2')
+        ->and(Project::count())->toBe(2);
+
+    $this->getJson('/api/v1/projects?uuid='.$first['uuid'])->assertOk()->assertJsonCount(1, 'data');
+});
+
+test('lsf:token issues a usable token', function () {
+    $user = User::factory()->create();
+
+    $this->artisan('lsf:token', ['email' => $user->email])->assertSuccessful();
+    $this->artisan('lsf:token', ['email' => 'nobody@example.com'])->assertFailed();
+
+    expect($user->tokens()->count())->toBe(1);
+});
