@@ -10,15 +10,24 @@ const emit = defineEmits<{ select: [value: string] }>();
 const open = ref(false);
 const query = ref('');
 const active = ref(0);
+// The provider chosen with the chips ('' means all of them).
+const provider = ref('');
 const root = ref<HTMLElement>();
 const search = ref<HTMLInputElement>();
 const list = ref<HTMLElement>();
 
 // Every typed word must appear in the provider or the model name, so "ollama gemma" finds gemma under ollama.
-const matches = computed(() => {
+const byQuery = computed(() => {
     const words = query.value.toLowerCase().split(/\s+/).filter(Boolean);
 
     return words.length ? props.options.filter((o) => words.every((w) => `${o.group ?? ''} ${o.label}`.toLowerCase().includes(w))) : props.options;
+});
+const matches = computed(() => (provider.value ? byQuery.value.filter((o) => o.group === provider.value) : byQuery.value));
+// One chip per provider, in the order the options came, each with how many of its models match the typed words.
+const providers = computed(() => {
+    const names = [...new Set(props.options.map((o) => o.group).filter((g): g is string => !!g))];
+
+    return names.map((name) => ({ name, count: byQuery.value.filter((o) => o.group === name).length }));
 });
 // The options keep their order, with a heading wherever the provider changes.
 const rows = computed(() => matches.value.map((o, index) => ({ o, index, heading: o.group && (index === 0 || matches.value[index - 1].group !== o.group) ? o.group : null })));
@@ -27,6 +36,7 @@ const show = async () => {
     if (props.disabled) return;
     open.value = true;
     query.value = '';
+    provider.value = '';
     active.value = Math.max(0, props.options.findIndex((o) => o.value === props.current));
     await nextTick();
     search.value?.focus();
@@ -54,7 +64,7 @@ const onKey = (event: KeyboardEvent) => {
     nextTick(() => list.value?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' }));
 };
 
-watch(query, () => (active.value = 0));
+watch([query, provider], () => (active.value = 0));
 useEventListener(document, 'pointerdown', (event: PointerEvent) => {
     if (open.value && root.value && !root.value.contains(event.target as Node)) close();
 });
@@ -79,7 +89,7 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
 
         <div v-if="open" class="absolute bottom-full right-0 z-50 mb-1 w-80 max-w-[90vw] rounded-md border bg-popover text-popover-foreground shadow-md" @keydown="onKey">
             <ul ref="list" role="listbox" aria-label="Models" class="max-h-72 overflow-y-auto py-1">
-                <li v-if="!matches.length" class="px-3 py-2 text-sm text-muted-foreground">No model matches "{{ query }}".</li>
+                <li v-if="!matches.length" class="px-3 py-2 text-sm text-muted-foreground">No model matches{{ query ? ` "${query}"` : '' }}{{ provider ? ` in ${provider}` : '' }}.</li>
                 <template v-for="row in rows" :key="row.o.value">
                     <li v-if="row.heading" class="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ row.heading }}</li>
                     <li
@@ -96,6 +106,28 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
                     </li>
                 </template>
             </ul>
+            <div v-if="providers.length > 1" class="flex flex-wrap gap-1 border-t px-2 py-1.5" role="group" aria-label="Filter by provider">
+                <button
+                    type="button"
+                    class="rounded-full border px-2 py-0.5 text-xs"
+                    :class="provider === '' ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted'"
+                    :aria-pressed="provider === ''"
+                    @click="provider = ''"
+                >
+                    All <span class="text-muted-foreground">{{ byQuery.length }}</span>
+                </button>
+                <button
+                    v-for="p in providers"
+                    :key="p.name"
+                    type="button"
+                    class="rounded-full border px-2 py-0.5 text-xs"
+                    :class="[provider === p.name ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted', p.count === 0 && provider !== p.name ? 'opacity-50' : '']"
+                    :aria-pressed="provider === p.name"
+                    @click="provider = provider === p.name ? '' : p.name"
+                >
+                    {{ p.name }} <span class="text-muted-foreground">{{ p.count }}</span>
+                </button>
+            </div>
             <input
                 ref="search"
                 v-model="query"
@@ -104,7 +136,7 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
                 aria-label="Search models"
                 class="w-full rounded-b-md border-t bg-transparent px-3 py-2 text-sm outline-none"
             />
-            <p v-if="query && matches.length" class="border-t px-3 py-1 text-xs text-muted-foreground">{{ matches.length }} of {{ options.length }}</p>
+            <p v-if="(query || provider) && matches.length" class="border-t px-3 py-1 text-xs text-muted-foreground">{{ matches.length }} of {{ options.length }}</p>
         </div>
     </div>
 </template>
