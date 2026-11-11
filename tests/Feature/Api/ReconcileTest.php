@@ -6,8 +6,12 @@ use App\Models\StepRun;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\Recovery;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Laravel\Ai\Models\ConversationMessage;
 
 function runInState(string $status, ?string $startedAgo = null): WorkflowRun
 {
@@ -70,4 +74,96 @@ test('the reconciler is scheduled every minute', function () {
     $events = collect(app(Schedule::class)->events())->filter(fn ($e) => str_contains($e->command, 'lsf:reconcile'));
 
     expect($events)->toHaveCount(1)->and($events->first()->expression)->toBe('* * * * *');
+});
+
+test('repeated recovery changes nothing the second time and does not repeat the message', function () {
+    $stuck = runInState('running', '11 minutes');
+    $stuck->steps()->update(['error' => 'earlier failure']);
+
+    $this->artisan('lsf:reconcile')->assertSuccessful();
+    $first = $stuck->steps()->first()->error;
+    $finishedAt = $stuck->refresh()->finished_at;
+
+    $this->travel(5)->minutes();
+    $this->artisan('lsf:reconcile')->assertSuccessful();
+
+    expect($stuck->steps()->first()->error)->toBe($first)->and($first)->toBe("earlier failure\n".Recovery::MESSAGE)
+        ->and($stuck->refresh()->finished_at->equalTo($finishedAt))->toBeTrue();
+});
+
+test('concurrent recovery of one run settles it exactly once', function () {
+    $stuck = runInState('running', '11 minutes');
+    $recovery = app(Recovery::class);
+
+    expect($recovery->settleRun($stuck->id))->toBe('failed')
+        ->and($recovery->settleRun($stuck->id))->toBeNull();
+});
+
+test('recovery loses the race cleanly when a worker finishes the run after it was read', function () {
+    $stuck = runInState('running', '11 minutes');
+    $stuck->steps()->update(['status' => 'completed']);
+    $raced = false;
+
+    DB::beforeExecuting(function (string $query) use (&$raced, $stuck) {
+        if (! $raced && str_starts_with(strtolower($query), 'update') && str_contains($query, 'lsf_workflow_runs')) {
+            $raced = true;
+            DB::table('lsf_workflow_runs')->where('id', $stuck->id)->update(['status' => 'completed', 'finished_at' => now()]);
+        }
+    });
+
+    expect(app(Recovery::class)->settleRun($stuck->id))->toBeNull()
+        ->and($stuck->refresh()->status)->toBe('completed');
+});
+
+test('work that already finished is not changed or failed', function () {
+    $done = runInState('completed', '30 minutes');
+    $done->steps()->update(['status' => 'completed', 'output' => ['text' => 'result']]);
+    $done->workItem->update(['status' => 'completed']);
+
+    $this->artisan('lsf:reconcile')->assertSuccessful();
+
+    expect($done->refresh()->status)->toBe('completed')->and($done->steps()->first()->output['text'])->toBe('result')
+        ->and($done->workItem->refresh()->status)->toBe('completed');
+});
+
+test('a run whose steps all finished but was never marked done is completed, not failed', function () {
+    $run = runInState('running', '11 minutes');
+    $run->steps()->update(['status' => 'completed', 'output' => ['text' => 'kept']]);
+
+    $this->artisan('lsf:reconcile')->assertSuccessful();
+
+    expect($run->refresh()->status)->toBe('completed')->and($run->steps()->first()->output['text'])->toBe('kept')
+        ->and($run->workItem->refresh()->status)->toBe('completed');
+});
+
+test('a turn whose reply was stored before the worker died is recovered, not failed', function () {
+    $factory = FactoryInstance::factory()->create();
+    $c = $factory->conversations()->create(['title' => 'a', 'turn_status' => 'thinking', 'pending_input' => 'hi']);
+    $c->forceFill(['updated_at' => now()->subMinutes(11)])->saveQuietly();
+    DB::table('agent_conversation_messages')->insert([
+        'id' => (string) Str::uuid(), 'conversation_id' => $c->id, 'agent' => 'x', 'role' => 'assistant',
+        'content' => 'the stored reply', 'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed',
+        'created_at' => now()->subMinutes(10), 'updated_at' => now()->subMinutes(10),
+    ]);
+
+    $this->artisan('lsf:reconcile')->assertSuccessful();
+
+    expect($c->refresh()->turn_status)->toBe('idle')->and($c->turn_error)->toBeNull()
+        ->and(ConversationMessage::where('conversation_id', $c->id)->value('content'))->toBe('the stored reply');
+});
+
+test('a failed turn keeps its stored messages', function () {
+    $factory = FactoryInstance::factory()->create();
+    $c = $factory->conversations()->create(['title' => 'a', 'turn_status' => 'thinking', 'pending_input' => 'hi']);
+    $c->forceFill(['updated_at' => now()->subMinutes(11)])->saveQuietly();
+    DB::table('agent_conversation_messages')->insert([
+        'id' => (string) Str::uuid(), 'conversation_id' => $c->id, 'agent' => 'x', 'role' => 'user',
+        'content' => 'my question', 'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed',
+        'created_at' => now()->subMinutes(10), 'updated_at' => now()->subMinutes(10),
+    ]);
+
+    app(Recovery::class)->settleTurn($c->id);
+    app(Recovery::class)->settleTurn($c->id);
+
+    expect($c->refresh()->turn_status)->toBe('failed')->and(ConversationMessage::where('conversation_id', $c->id)->count())->toBe(1);
 });

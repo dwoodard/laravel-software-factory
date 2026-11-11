@@ -1,0 +1,115 @@
+<?php
+
+namespace App\Services;
+
+use App\Jobs\ExecuteWorkflowRun;
+use App\Models\Conversation;
+use App\Models\StepRun;
+use App\Models\WorkflowRun;
+use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Models\ConversationMessage;
+
+/**
+ * Reconciles work that a crashed or stopped worker left behind.
+ *
+ * Rules:
+ * - Every change is a conditional update on the state we saw, so concurrent or repeated recovery
+ *   changes a row at most once.
+ * - Pending work never started, so it is safe to queue again (the job claims it atomically).
+ * - Running work may have partly happened, so it is never re-run. It is finished if the record shows
+ *   it was done, otherwise failed with a message appended to any earlier diagnostic.
+ */
+class Recovery
+{
+    public const MESSAGE = 'Interrupted: the worker stopped before this finished.';
+
+    /** @return array{completed: int, failed: int, requeued: int, turns_recovered: int, turns_failed: int} */
+    public function run(): array
+    {
+        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0];
+
+        $staleRuns = WorkflowRun::query()->where('status', 'running')
+            ->where('started_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))->pluck('id');
+
+        foreach ($staleRuns as $id) {
+            match ($this->settleRun($id)) {
+                'completed' => $result['completed']++,
+                'failed' => $result['failed']++,
+                default => null,
+            };
+        }
+
+        $lost = WorkflowRun::query()->where('status', 'pending')
+            ->where('created_at', '<', now()->subSeconds(config('lsf.requeue_pending_after_seconds')))->pluck('id');
+        $lost->each(fn (int $id) => ExecuteWorkflowRun::dispatch($id));
+        $result['requeued'] = $lost->count();
+
+        $staleTurns = Conversation::query()->where('turn_status', 'thinking')
+            ->where('updated_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))->pluck('id');
+
+        foreach ($staleTurns as $id) {
+            match ($this->settleTurn($id)) {
+                'recovered' => $result['turns_recovered']++,
+                'failed' => $result['turns_failed']++,
+                default => null,
+            };
+        }
+
+        return $result;
+    }
+
+    /** @return 'completed'|'failed'|null null when another process already settled it. */
+    public function settleRun(int $id): ?string
+    {
+        $run = WorkflowRun::query()->with(['steps', 'workItem'])->find($id);
+
+        if (! $run || $run->status !== 'running') {
+            return null;
+        }
+
+        $finished = $run->steps->isNotEmpty() && $run->steps->every(fn (StepRun $s) => $s->status === 'completed');
+        $outcome = $finished ? 'completed' : 'failed';
+
+        $claimed = WorkflowRun::query()->whereKey($id)->where('status', 'running')
+            ->update(['status' => $outcome, 'finished_at' => now()]);
+
+        if ($claimed !== 1) {
+            return null;
+        }
+
+        if (! $finished) {
+            foreach ($run->steps->whereIn('status', ['running', 'pending']) as $step) {
+                $error = $step->error ? $step->error."\n".self::MESSAGE : self::MESSAGE;
+                StepRun::query()->whereKey($step->id)->whereIn('status', ['running', 'pending'])->update(['status' => 'failed', 'error' => $error]);
+            }
+        }
+
+        $run->workItem()->where('status', 'running')->update(['status' => $outcome]);
+
+        return $outcome;
+    }
+
+    /** @return 'recovered'|'failed'|null null when another process already settled it. */
+    public function settleTurn(string $id): ?string
+    {
+        $conversation = Conversation::query()->find($id);
+
+        if (! $conversation || $conversation->turn_status !== 'thinking') {
+            return null;
+        }
+
+        // The worker may have died after the reply was stored but before the status was updated.
+        $answered = ConversationMessage::query()
+            ->where('conversation_id', $id)->where('role', 'assistant')
+            ->where('created_at', '>=', $conversation->updated_at)->exists();
+
+        $update = $answered
+            ? ['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]
+            : ['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => self::MESSAGE];
+
+        $claimed = DB::table('lsf_conversations')->where('id', $id)->where('turn_status', 'thinking')
+            ->where('updated_at', $conversation->updated_at)->update($update + ['updated_at' => now()]);
+
+        return $claimed === 1 ? ($answered ? 'recovered' : 'failed') : null;
+    }
+}
