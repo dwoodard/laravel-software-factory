@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Sleep;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Models\ConversationMessage;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -31,7 +32,14 @@ final class RetriesTransientErrors
             $known = $conversationId ? ConversationMessage::query()->where('conversation_id', $conversationId)->pluck('id')->all() : [];
 
             try {
-                return $attempt();
+                $result = $attempt();
+
+                // A local model can write its tool call as plain text (gpt-oss: "to=functions.name ..."). The call never ran, so the turn is treated as a failed one.
+                if (preg_match('/\A\s*to=functions\.\w+/', (string) $result)) {
+                    throw new RuntimeException('Failed to parse tool call: the model wrote the call as text.');
+                }
+
+                return $result;
             } catch (Throwable $e) {
                 $wait = $this->waitFor($e);
                 if ($try >= self::ATTEMPTS || $wait === null || $this->changedSomething($agent, $lastCall, $subagentRunId)) {

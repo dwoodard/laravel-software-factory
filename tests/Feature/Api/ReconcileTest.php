@@ -1,11 +1,15 @@
 <?php
 
+use App\Contracts\AgentRuntime;
 use App\Jobs\ExecuteWorkflowRun;
+use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\StepRun;
+use App\Models\User;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\AgentRuntimes\CodexCliRuntime;
 use App\Services\Recovery;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +63,38 @@ test('running the same run twice does the work once', function () {
     (new ExecuteWorkflowRun($run->id))->handle(app(AgentRuntimeRegistry::class));
 
     expect($run->refresh()->status)->toBe('running')->and($run->steps()->first()->status)->toBe('pending');
+});
+
+test('a step records the runtime and model it ran with', function () {
+    $run = runInState('pending');
+    $run->update(['agent_id' => Agent::factory()->create(['runtime' => 'codex-cli', 'model' => 'gpt-5.6-sol'])->id]);
+    app()->instance(CodexCliRuntime::class, new class implements AgentRuntime
+    {
+        public function name(): string
+        {
+            return 'codex-cli';
+        }
+
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function run(Agent $agent, string $input): string
+        {
+            return 'ok';
+        }
+
+        public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
+        {
+            return 'ok';
+        }
+    });
+
+    (new ExecuteWorkflowRun($run->id))->handle(app(AgentRuntimeRegistry::class));
+
+    $step = $run->steps()->first();
+    expect($step->status)->toBe('completed')->and(data_get($step->input, 'runtime'))->toBe('codex-cli')->and(data_get($step->input, 'model'))->toBe('gpt-5.6-sol')->and(data_get($step->input, 'started_at'))->not->toBeNull();
 });
 
 test('a conversation turn that never finished is failed so the user can retry', function () {

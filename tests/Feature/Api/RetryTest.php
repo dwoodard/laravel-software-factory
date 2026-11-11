@@ -125,3 +125,34 @@ test('an overloaded provider is retried after a short wait, but rate limits and 
     [$error, $tries] = failingTurn($agent, 'Application rate limited by AI provider [groq].');
     expect($tries)->toBe(1);
 });
+
+test('a reply that is only a tool call written as text is tried again, and the error shows if it keeps happening', function () {
+    [$agent, $conversation, $message] = retryFixture();
+    $leak = 'to=functions.create_work_item?commentary <|constrain|>json<|message|>{"title":"tooltest item"}';
+    $calls = 0;
+
+    $result = (new RetriesTransientErrors)->run(function () use (&$calls, $message, $leak) {
+        $message('hey');
+
+        return ++$calls === 1 ? $leak : 'done';
+    }, $agent, $conversation->id);
+
+    expect($result)->toBe('done')->and($calls)->toBe(2)
+        ->and(DB::table('agent_conversation_messages')->where('conversation_id', $conversation->id)->count())->toBe(1);
+
+    // The server can cut the text off before the message marker.
+    $calls = 0;
+    expect((new RetriesTransientErrors)->run(function () use (&$calls) {
+        return ++$calls === 1 ? 'to=functions.write_page?commentary?' : 'done';
+    }, $agent))->toBe('done');
+
+    $calls = 0;
+    expect(function () use ($agent, &$calls, $leak) {
+        (new RetriesTransientErrors)->run(function () use (&$calls, $leak) {
+            $calls++;
+
+            return $leak;
+        }, $agent);
+    })->toThrow(RuntimeException::class, 'wrote the call as text');
+    expect($calls)->toBe(RetriesTransientErrors::ATTEMPTS);
+});

@@ -75,7 +75,7 @@ status:
 
 # Run the tests. Pass a filter or path: `just test --filter=Authorization`
 test *args:
-    {{php}} artisan test {{args}}
+    {{php}} artisan test {{args}} --parallel
 
 # Fix code style (Pint)
 lint:

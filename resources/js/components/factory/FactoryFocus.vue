@@ -68,6 +68,7 @@ const remove = async () => {
     if (ok) router.delete(`${props.base}/pages/${props.page.id}`);
 };
 
+const duration = (seconds: number) => (seconds < 60 ? `${seconds} sec` : `${Math.floor(seconds / 60)} min ${seconds % 60} sec`);
 const time = (value: string | null) => (value ? new Date(value).toLocaleString() : '');
 </script>
 
@@ -123,7 +124,7 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                     {{ time(r.started_at) }}<span v-if="r.finished_at"> to {{ time(r.finished_at) }}</span>
                 </p>
                 <div v-for="s in r.steps" :key="s.key" class="mt-3 border-t pt-3 text-sm">
-                    <div class="text-xs text-muted-foreground">{{ s.type }} step · {{ s.status }} · attempts {{ s.attempts }}</div>
+                    <div class="text-xs text-muted-foreground">{{ s.type }} step · {{ s.status }} <template v-if="typeof s.seconds === 'number'"> · run time {{ duration(s.seconds) }}</template><template v-if="s.runtime"> · {{ s.runtime }} · {{ s.model ?? 'default model' }}</template></div>
                     <MarkdownContent v-if="s.output" :source="s.output" class="mt-2" />
                     <p v-if="s.error" class="mt-2 text-destructive">{{ s.error }}</p>
                 </div>

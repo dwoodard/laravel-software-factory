@@ -14,6 +14,7 @@ use App\Operations\FactoryOperations;
 use App\Services\ModelCatalog;
 use App\Support\MessagePresenter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -190,7 +191,7 @@ class FactoryController extends Controller
             'created_at' => $item->created_at?->toIso8601String(),
             'runs' => $item->runs->map(fn ($r) => [
                 'id' => $r->id, 'status' => $r->status, 'agent' => $r->agent?->name, 'started_at' => $r->getAttribute('started_at')?->toIso8601String(), 'finished_at' => $r->getAttribute('finished_at')?->toIso8601String(),
-                'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'attempts' => $s->attempts, 'output' => ($text = MessagePresenter::stripLeak((string) data_get($s->output, 'text'))) !== '' ? $text : null, 'error' => $s->error])->values(),
+                'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'seconds' => ($began = data_get($s->input, 'started_at') ? Carbon::parse(data_get($s->input, 'started_at')) : $r->getAttribute('started_at')) && $s->status !== 'running' && $s->status !== 'pending' ? max(0, (int) abs($s->updated_at->diffInSeconds($began))) : null, 'runtime' => data_get($s->input, 'runtime'), 'model' => data_get($s->input, 'model'), 'output' => ($text = MessagePresenter::stripLeak((string) data_get($s->output, 'text'))) !== '' ? $text : null, 'error' => $s->error])->values(),
             ])->values(),
         ];
     }

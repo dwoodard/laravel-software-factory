@@ -60,7 +60,9 @@ export type StepView = {
     key: string;
     type: string;
     status: string;
-    attempts: number;
+    seconds: number | null;
+    runtime: string | null;
+    model: string | null;
     output: string | null;
     error: string | null;
 };
