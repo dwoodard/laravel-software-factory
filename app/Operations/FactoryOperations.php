@@ -2,6 +2,7 @@
 
 namespace App\Operations;
 
+use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\CronJob;
 use App\Models\FactoryInstance;
@@ -159,6 +160,58 @@ final class FactoryOperations
         return $item;
     }
 
+    // --- agent settings ------------------------------------------------------------------------------------
+
+    /** @return array<string, mixed> */
+    public function agentSettings(Agent $agent): array
+    {
+        $this->ownAgent($agent);
+        $context = (array) $agent->context + ['window' => config('lsf.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
+
+        return [
+            'name' => $agent->name, 'instructions' => $agent->instructions,
+            'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model'),
+            'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
+            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'],
+            'theme' => $this->theme(), 'themes' => self::THEMES,
+        ];
+    }
+
+    /**
+     * Keys: name, instructions, provider, model, reasoning, context_window, compact_at_pct, force_at_pct, context_bar.
+     * Whether an agent may do this is decided by whether it has the update_settings tool enabled, not per change.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function agentSettingsUpdate(Actor $actor, Agent $agent, array $data): Agent
+    {
+        $this->ownAgent($agent);
+        $current = $this->agentSettings($agent);
+
+        if (($data['force_at_pct'] ?? $current['force_at_pct']) <= ($data['compact_at_pct'] ?? $current['compact_at_pct'])) {
+            throw new OperationException('invalid', 'The force threshold must be higher than the compact threshold.');
+        }
+
+        $context = (array) $agent->context;
+        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar'] as $from => $to) {
+            if (array_key_exists($from, $data)) {
+                $context[$to] = $data[$from];
+            }
+        }
+
+        $agent->update(array_intersect_key($data, array_flip(['name', 'instructions', 'provider', 'model', 'reasoning'])) + ['context' => $context]);
+        $this->record($actor, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)));
+
+        return $agent;
+    }
+
+    private function ownAgent(Agent $agent): void
+    {
+        if ($agent->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such agent in this factory.');
+        }
+    }
+
     // --- theme ---------------------------------------------------------------------------------------------
 
     public const THEMES = ['default', 'midnight', 'deep-ocean'];
@@ -210,12 +263,9 @@ final class FactoryOperations
         return $job;
     }
 
-    /** An agent needs approval to delete a scheduled job, since a person set it up. */
     public function cronDelete(Actor $actor, CronJob $job): void
     {
         $this->ownCron($job);
-        $this->requireApproval($actor, "cron.delete {$job->id}", "Delete scheduled job \"{$job->name}\"");
-
         $job->delete();
         $this->record($actor, 'cron.deleted', "Scheduled job \"{$job->name}\" deleted", "cron:{$job->id}");
     }

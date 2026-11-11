@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Tools\Platform;
+namespace App\Tools\Platform\Pages;
 
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;

@@ -13,13 +13,16 @@ use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
-use App\Tools\Platform\CreateCronJob;
-use App\Tools\Platform\CreateWorkItem;
-use App\Tools\Platform\DeleteCronJob;
-use App\Tools\Platform\DeletePage;
-use App\Tools\Platform\ListWorkItems;
-use App\Tools\Platform\ReadPage;
-use App\Tools\Platform\WritePage;
+use App\Tools\Platform\Cron\CreateCronJob;
+use App\Tools\Platform\Cron\DeleteCronJob;
+use App\Tools\Platform\Pages\DeletePage;
+use App\Tools\Platform\Pages\ReadPage;
+use App\Tools\Platform\Pages\WritePage;
+use App\Tools\Platform\Settings\GetSettings;
+use App\Tools\Platform\Settings\SetTheme;
+use App\Tools\Platform\Settings\UpdateSettings;
+use App\Tools\Platform\WorkItems\CreateWorkItem;
+use App\Tools\Platform\WorkItems\ListWorkItems;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -45,12 +48,12 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(9)->and(ToolDefinition::where('approved', true)->count())->toBe(9)
+    expect(ToolDefinition::count())->toBe(12)->and(ToolDefinition::where('approved', true)->count())->toBe(12)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
 
-test('a new factory agent starts with the read-only tools only', function () {
+test('a new factory agent starts with the read-only tools, set_theme and its own settings', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
     Sanctum::actingAs($me);
@@ -58,7 +61,7 @@ test('a new factory agent starts with the read-only tools only', function () {
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'F', 'slug' => 'f'])->assertCreated()->json('data.id');
     $enabled = FactoryInstance::find($id)->agents()->first()->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
 
-    expect($enabled)->toBe(['list_pages', 'list_work_items', 'read_page']);
+    expect($enabled)->toBe(['get_settings', 'list_cron_jobs', 'list_pages', 'list_work_items', 'read_page', 'set_theme', 'update_settings']);
 });
 
 test('a tool that is not enabled for the agent is refused and the refusal is recorded', function () {
@@ -271,17 +274,51 @@ test('an agent can schedule jobs, but only a few per hour, and with a valid sche
     expect($context->factory->cronJobs()->count())->toBe(FactoryOperations::AGENT_CRON_CREATES_PER_HOUR + 1);
 });
 
-test('an agent needs approval to delete a scheduled job and cannot reach another factory\'s job', function () {
+test('an agent deletes a scheduled job with the tool, but cannot reach another factory\'s job', function () {
     $context = toolContext(['delete_cron_job']);
     $executor = app(ToolExecutor::class);
     $delete = app(DeleteCronJob::class);
     $job = $context->factory->cronJobs()->create(['name' => 'nightly', 'schedule' => '0 2 * * *', 'prompt' => 'p']);
     $foreign = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create()->cronJobs()->create(['name' => 'theirs', 'schedule' => '0 2 * * *', 'prompt' => 'p']);
 
-    expect($executor->execute($delete, $context, ['id' => $job->id])['approval_required'])->toBeTrue()->and($job->fresh())->not->toBeNull();
-
-    FactoryOperations::for($context->factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true);
-    expect($executor->execute($delete, $context, ['id' => $job->id])['deleted'])->toBeTrue()->and($job->fresh())->toBeNull();
-
+    expect($executor->execute($delete, $context, ['id' => $job->id])['deleted'])->toBeTrue()->and($job->fresh())->toBeNull()->and(ApprovalRequest::count())->toBe(0);
     expect($executor->execute($delete, $context, ['id' => $foreign->id])['error'] ?? null)->not->toBeNull()->and($foreign->fresh())->not->toBeNull();
+});
+
+test('an agent can set the factory theme, but only to a known one', function () {
+    $context = toolContext(['set_theme']);
+    $executor = app(ToolExecutor::class);
+    $tool = app(SetTheme::class);
+
+    expect($executor->execute($tool, $context, ['theme' => 'neon'])['error'] ?? null)->not->toBeNull()
+        ->and(FactoryOperations::for($context->factory)->theme())->toBe('default');
+
+    expect($executor->execute($tool, $context, ['theme' => 'midnight'])['theme'])->toBe('midnight')
+        ->and(FactoryOperations::for($context->factory)->theme())->toBe('midnight')
+        ->and($context->factory->events()->where('kind', 'settings.updated')->where('actor', 'agent:Ada')->count())->toBe(1);
+});
+
+test('an agent reads and changes its own settings with the tool, with no approval step', function () {
+    $context = toolContext(['get_settings', 'update_settings']);
+    $executor = app(ToolExecutor::class);
+    $agent = $context->agent;
+    $agent->update(['instructions' => 'Be brief']);
+
+    $read = $executor->execute(app(GetSettings::class), $context, []);
+    expect($read['name'])->toBe('Ada')->and($read['instructions'])->toBe('Be brief')->and($read['themes'])->toBe(FactoryOperations::THEMES);
+
+    $update = app(UpdateSettings::class);
+    $result = $executor->execute($update, $context, ['reasoning' => 'high', 'compact_at_pct' => 50, 'context_bar' => 'full', 'instructions' => 'Be thorough', 'model' => 'qwen/qwen3.8-27b', 'context_window' => 16384]);
+    $agent->refresh();
+
+    expect($result['updated'])->toHaveCount(6)->and($agent->instructions)->toBe('Be thorough')->and($agent->model)->toBe('qwen/qwen3.8-27b')
+        ->and($agent->reasoning)->toBe('high')->and($agent->context['compact_at_pct'])->toBe(50)->and($agent->context['bar'])->toBe('full')->and($agent->context['window'])->toBe(16384)
+        ->and(ApprovalRequest::count())->toBe(0);
+
+    // Thresholds must stay in order.
+    expect($executor->execute($update, $context, ['force_at_pct' => 40])['error'] ?? null)->not->toBeNull();
+
+    // Without the tool enabled for the agent, the call is refused.
+    $agent->tools()->sync([]);
+    expect($executor->execute($update, $context, ['reasoning' => 'low'])['error'] ?? null)->not->toBeNull()->and($agent->refresh()->reasoning)->toBe('high');
 });

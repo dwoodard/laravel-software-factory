@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Tools\Platform;
+namespace App\Tools\Platform\Pages;
 
 use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;

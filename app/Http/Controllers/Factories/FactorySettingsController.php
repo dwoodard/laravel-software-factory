@@ -7,6 +7,7 @@ use App\Models\FactoryInstance;
 use App\Models\ToolDefinition;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use App\Services\Activity;
 use App\Services\ModelCapabilities;
 use App\Services\ModelCatalog;
@@ -39,12 +40,23 @@ class FactorySettingsController extends Controller
             'context.bar' => ['sometimes', 'in:inline,full,hidden'],
         ]);
 
-        if (isset($data['context'])) {
-            $data['context'] = (array) $data['context'] + (array) $agent->context;
+        $ops = [];
+        foreach (['name', 'instructions', 'provider', 'model', 'reasoning'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $ops[$key] = $data[$key];
+            }
+        }
+        foreach (['window' => 'context_window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'bar' => 'context_bar'] as $from => $to) {
+            if (isset($data['context']) && array_key_exists($from, $data['context'])) {
+                $ops[$to] = $data['context'][$from];
+            }
         }
 
-        $agent->update($data);
-        Activity::record($factory, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)), $request->user());
+        try {
+            FactoryOperations::for($factory)->agentSettingsUpdate(Actor::human($request->user()), $agent, $ops);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['context' => $e->getMessage()]);
+        }
 
         return back();
     }

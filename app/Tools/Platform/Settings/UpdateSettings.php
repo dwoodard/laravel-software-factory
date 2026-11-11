@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Tools\Platform\Settings;
+
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
+use App\Tools\FactoryTool;
+use App\Tools\ToolContext;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Validation\Rule;
+
+/** Changes the agent's own settings. Having this tool enabled is the permission to do so. */
+final class UpdateSettings implements FactoryTool
+{
+    public static function name(): string
+    {
+        return 'update_settings';
+    }
+
+    public function version(): string
+    {
+        return '1.0.0';
+    }
+
+    public function group(): string
+    {
+        return 'Settings';
+    }
+
+    public function description(): string
+    {
+        return 'Change your own settings: name, instructions (your prompt), provider, model, reasoning, context window, the compact and force thresholds and the context bar. Send only what should change. Changes apply from your next request.';
+    }
+
+    public function readOnly(): bool
+    {
+        return false;
+    }
+
+    /** @return array<string, mixed> */
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'reasoning' => $schema->string()->enum(['low', 'medium', 'high'])->description('How much to think.'),
+            'compact_at_pct' => $schema->integer()->description('Compact the context at this percent full (10 to 95).'),
+            'force_at_pct' => $schema->integer()->description('Force compaction at this percent full (20 to 99). Must be above compact_at_pct.'),
+            'context_bar' => $schema->string()->enum(['inline', 'full', 'hidden'])->description('Where the context bar sits.'),
+            'name' => $schema->string()->description('Your name.'),
+            'instructions' => $schema->string()->description('Your prompt.'),
+            'provider' => $schema->string()->description('The model provider.'),
+            'model' => $schema->string()->description('The model.'),
+            'context_window' => $schema->integer()->description('The context window in tokens.'),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function rules(): array
+    {
+        return [
+            'reasoning' => ['sometimes', 'nullable', Rule::in(['low', 'medium', 'high'])],
+            'compact_at_pct' => ['sometimes', 'integer', 'min:10', 'max:95'],
+            'force_at_pct' => ['sometimes', 'integer', 'min:20', 'max:99'],
+            'context_bar' => ['sometimes', Rule::in(['inline', 'full', 'hidden'])],
+            'name' => ['sometimes', 'string', 'max:255'],
+            'instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
+            'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'model' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'context_window' => ['sometimes', 'integer', 'min:1024', 'max:2000000'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    public function handle(ToolContext $context, array $input): array
+    {
+        $ops = FactoryOperations::for($context->factory);
+        $ops->agentSettingsUpdate(Actor::agent($context->agent), $context->agent, $input);
+
+        return ['updated' => array_keys($input), 'settings' => $ops->agentSettings($context->agent->refresh())];
+    }
+}

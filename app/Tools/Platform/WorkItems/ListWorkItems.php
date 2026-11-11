@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Tools\Platform;
+namespace App\Tools\Platform\WorkItems;
 
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;

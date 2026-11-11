@@ -1,19 +1,16 @@
 <?php
 
-namespace App\Tools\Platform;
+namespace App\Tools\Platform\Pages;
 
-use App\Operations\Actor;
-use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-/** Deletes a scheduled job. A person must approve it. */
-final class DeleteCronJob implements FactoryTool
+final class ListPages implements FactoryTool
 {
     public static function name(): string
     {
-        return 'delete_cron_job';
+        return 'list_pages';
     }
 
     public function version(): string
@@ -23,29 +20,29 @@ final class DeleteCronJob implements FactoryTool
 
     public function group(): string
     {
-        return 'Scheduled jobs';
+        return 'Pages';
     }
 
     public function description(): string
     {
-        return 'Delete a scheduled job. A person must approve each deletion.';
+        return "List the pages and folders in this factory's workspace.";
     }
 
     public function readOnly(): bool
     {
-        return false;
+        return true;
     }
 
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return ['id' => $schema->integer()->description('The scheduled job to delete.')->required()];
+        return [];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['id' => ['required', 'integer']];
+        return [];
     }
 
     /**
@@ -54,9 +51,6 @@ final class DeleteCronJob implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $ops = FactoryOperations::for($context->factory);
-        $ops->cronDelete(Actor::agent($context->agent), $ops->cronFind((int) $input['id']));
-
-        return ['deleted' => true];
+        return ['pages' => $context->factory->pages()->orderBy('title')->get(['id', 'parent_id', 'kind', 'title'])->map(fn ($p) => $p->only(['id', 'parent_id', 'kind', 'title']))->all()];
     }
 }

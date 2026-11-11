@@ -8,24 +8,19 @@ import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
-import SettingsDialog from '@/components/factory/SettingsDialog.vue';
 import { registerCommands, useCommandPalette } from '@/composables/useCommandPalette';
-import { SETTINGS_KEYS, useFactoryLayout } from '@/composables/useFactoryLayout';
-import type { SettingsTab } from '@/composables/useFactoryLayout';
+import { useFactoryLayout } from '@/composables/useFactoryLayout';
+import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type {
-    ActivityView,
     AgentSummary,
-    ApprovalView,
     ContextInfo,
     Conversation,
     ConversationSummary,
-    CronView,
     FactorySummary,
     PageNode,
     PageView,
     SelectedItem,
-    SettingsPayload,
     WorkItemSummary,
 } from '@/types/factory';
 
@@ -47,15 +42,16 @@ const props = defineProps<{
     page: PageView | null;
     pendingApprovals: number;
     context: ContextInfo | null;
-    settings?: SettingsPayload;
     theme: string;
-    approvals?: ApprovalView[];
-    activity?: ActivityView[];
-    cron?: CronView[];
     active: boolean;
 }>();
 
-const { panels, sizes, settingsOpen, settingsTab, resize, reset, openSettings } = useFactoryLayout();
+const { panels, sizes, resize, reset } = useFactoryLayout();
+const { currentFactory, lastFactory, openSettings } = useSettingsDialog();
+
+// Tell the app-wide settings popup which factory this page is.
+watch(() => props.factory.uuid, (uuid) => { currentFactory.value = uuid; lastFactory.value = uuid; }, { immediate: true });
+onBeforeUnmount(() => (currentFactory.value = null));
 
 const base = computed(() => `/factories/${props.factory.uuid}`);
 const errors = computed(() => usePage().props.errors as Record<string, string>);
@@ -68,10 +64,9 @@ const columns = computed(() => {
     return panels.value.focus ? parts.join(' ') : parts.filter((p) => p !== 'minmax(0,1fr)').join(' ') + ' minmax(0,1fr)';
 });
 
-// What the page needs again after something changed. Settings data is loaded only while the dialog is open.
+// What the page needs again after something changed.
 const liveProps = () => [
-    'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'active',
-    ...(settingsOpen.value ? ['settings', 'approvals', 'activity', 'cron'] : []),
+    'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active',
 ];
 const refresh = () => router.reload({ only: liveProps() });
 
@@ -81,7 +76,6 @@ const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
 watch(() => props.theme, (t) => (document.documentElement.dataset.theme = t), { immediate: true });
 onBeforeUnmount(() => delete document.documentElement.dataset.theme);
-watch(settingsOpen, (open) => open && refresh());
 
 const palette = useCommandPalette();
 
@@ -89,10 +83,6 @@ const cid = () => (props.conversation ? { conversation: props.conversation.id } 
 
 const commands = computed<Command[]>(() => {
     const list: Command[] = [];
-    const settings: [SettingsTab, string, string][] = [
-        ['agent', 'Agent and prompt', 'S'], ['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T'],
-        ['cron', 'Cron jobs', 'R'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['hotkeys', 'Hotkeys', '?'],
-    ];
 
     list.push({ id: 'conv:new', group: 'Conversation', label: 'New conversation', run: () => router.post(`${base.value}/conversations`) });
     for (const c of props.conversations) {
@@ -112,8 +102,6 @@ const commands = computed<Command[]>(() => {
     if (props.page || props.selectedItem) {
         list.push({ id: 'close', group: 'View', label: 'Close the open page or work item', hint: "'", run: () => router.get(base.value, cid()) });
     }
-    for (const [tab, label, hint] of settings) list.push({ id: `settings:${tab}`, group: 'Settings', label, hint, run: () => openSettings(tab) });
-    list.push({ id: 'theme', group: 'Settings', label: 'Theme and appearance', run: () => router.get('/settings/appearance') });
     list.push({ id: 'pane:list', group: 'View', label: 'Toggle the resources pane', hint: '[', run: () => (panels.value.list = !panels.value.list) });
     list.push({ id: 'pane:focus', group: 'View', label: 'Toggle the focus pane', hint: '\\', run: () => (panels.value.focus = !panels.value.focus) });
     list.push({ id: 'pane:agent', group: 'View', label: 'Toggle the agent pane', hint: ']', run: () => (panels.value.agent = !panels.value.agent) });
@@ -130,29 +118,15 @@ function pageSend(message: string, pageId: number) {
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-    // Cmd+, (Ctrl+, elsewhere) opens settings from anywhere, including while typing.
-    if ((e.metaKey || e.ctrlKey) && e.key === ',') {
-        e.preventDefault();
-        return openSettings();
-    }
-
     const el = e.target as HTMLElement;
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 
     if (e.key === 'Escape' && typing) return el.blur();
     if (typing || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable) return;
 
-    const tab = SETTINGS_KEYS[e.key.toLowerCase()];
-    if (tab && (!e.shiftKey || e.key === '?')) {
-        e.preventDefault();
-        return openSettings(tab);
-    }
-    if (settingsOpen.value) return;
-
     if (e.key === '[') panels.value.list = !panels.value.list;
     else if (e.key === '\\') panels.value.focus = !panels.value.focus;
     else if (e.key === ']') panels.value.agent = !panels.value.agent;
-    else if (e.key === ',') openSettings();
     else if (e.key === "'") router.get(base.value, props.conversation ? { conversation: props.conversation.id } : {});
     else if (e.key === '/') document.getElementById('message-box')?.focus();
     else if (/^[1-9]$/.test(e.key)) {
@@ -199,18 +173,4 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             </template>
         </div>
     </div>
-
-    <SettingsDialog
-        v-model:open="settingsOpen"
-        v-model:tab="settingsTab"
-        :base="base"
-        :can-manage="can.manage"
-        :settings="settings"
-        :theme="theme"
-        :approvals="approvals"
-        :activity="activity"
-        :cron="cron"
-        :errors="errors"
-        @refresh="refresh"
-    />
 </template>

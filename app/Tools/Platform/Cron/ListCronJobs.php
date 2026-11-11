@@ -1,16 +1,17 @@
 <?php
 
-namespace App\Tools\Platform;
+namespace App\Tools\Platform\Cron;
 
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-final class ListPages implements FactoryTool
+/** Lists this factory's scheduled jobs. */
+final class ListCronJobs implements FactoryTool
 {
     public static function name(): string
     {
-        return 'list_pages';
+        return 'list_cron_jobs';
     }
 
     public function version(): string
@@ -20,12 +21,12 @@ final class ListPages implements FactoryTool
 
     public function group(): string
     {
-        return 'Pages';
+        return 'Scheduled jobs';
     }
 
     public function description(): string
     {
-        return "List the pages and folders in this factory's workspace.";
+        return "List this factory's scheduled jobs with their schedule and whether they are enabled.";
     }
 
     public function readOnly(): bool
@@ -51,6 +52,8 @@ final class ListPages implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return ['pages' => $context->factory->pages()->orderBy('title')->get(['id', 'parent_id', 'kind', 'title'])->map(fn ($p) => $p->only(['id', 'parent_id', 'kind', 'title']))->all()];
+        $jobs = $context->factory->cronJobs()->orderBy('id')->limit(50)->get(['id', 'name', 'schedule', 'enabled']);
+
+        return ['cron_jobs' => $jobs->map(fn ($j) => ['id' => $j->id, 'name' => $j->name, 'schedule' => $j->schedule, 'enabled' => $j->enabled])->all()];
     }
 }

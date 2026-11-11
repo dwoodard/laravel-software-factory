@@ -1,17 +1,18 @@
 <?php
 
-namespace App\Tools\Platform;
+namespace App\Tools\Platform\Settings;
 
+use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-/** Lists this factory's scheduled jobs. */
-final class ListCronJobs implements FactoryTool
+/** Reports the agent's own settings, the current theme and the themes available. */
+final class GetSettings implements FactoryTool
 {
     public static function name(): string
     {
-        return 'list_cron_jobs';
+        return 'get_settings';
     }
 
     public function version(): string
@@ -21,12 +22,12 @@ final class ListCronJobs implements FactoryTool
 
     public function group(): string
     {
-        return 'Scheduled jobs';
+        return 'Settings';
     }
 
     public function description(): string
     {
-        return "List this factory's scheduled jobs with their schedule and whether they are enabled.";
+        return 'Read your own settings: name, prompt, provider, model, reasoning, context thresholds, and the factory theme with the themes available.';
     }
 
     public function readOnly(): bool
@@ -52,8 +53,6 @@ final class ListCronJobs implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $jobs = $context->factory->cronJobs()->orderBy('id')->limit(50)->get(['id', 'name', 'schedule', 'enabled']);
-
-        return ['cron_jobs' => $jobs->map(fn ($j) => ['id' => $j->id, 'name' => $j->name, 'schedule' => $j->schedule, 'enabled' => $j->enabled])->all()];
+        return FactoryOperations::for($context->factory)->agentSettings($context->agent);
     }
 }

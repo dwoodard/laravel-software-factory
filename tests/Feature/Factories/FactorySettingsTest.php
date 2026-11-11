@@ -61,8 +61,8 @@ test('tools can be switched on and off for the factory agent', function () {
 
     $this->actingAs($owner)->put("/factories/{$factory->uuid}/agent/tools", ['tools' => [['id' => $a->id, 'enabled' => true], ['id' => $b->id, 'enabled' => false]]])->assertRedirect();
 
-    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->reloadOnly(['settings'], fn (Assert $reload) => $reload
-        ->has('settings.tools', 2)->where('settings.tools.0.enabled', true)->where('settings.tools.1.enabled', false)));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()
+        ->assertJsonCount(2, 'settings.tools')->assertJsonPath('settings.tools.0.enabled', true)->assertJsonPath('settings.tools.1.enabled', false);
 });
 
 test('the model list comes from the configured providers, with tool support for local models', function () {
@@ -100,8 +100,8 @@ test('approvals are listed for the factory and each can be decided once', functi
     $approval = ApprovalRequest::factory()->for($step, 'stepRun')->create();
     $other = ApprovalRequest::factory()->create();
 
-    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingApprovals', 1)
-        ->reloadOnly(['approvals'], fn (Assert $r) => $r->has('approvals', 1)));
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingApprovals', 1));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonCount(1, 'approvals');
 
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$approval->id}/decide", ['decision' => 'approve'])->assertRedirect();
     expect($approval->refresh()->status)->toBe('approved')->and($approval->decided_by_user_id)->toBe($owner->id);
@@ -171,8 +171,8 @@ test('actions are recorded in the activity log', function () {
     $factory->pages()->create(['title' => 'x', 'html' => '']);
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/pages", ['title' => 'Y'])->assertRedirect();
 
-    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
-        ->reloadOnly(['activity'], fn (Assert $r) => $r->where('activity.0.kind', 'page.created')->where('activity.0.actor', $owner->name)));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")
+        ->assertJsonPath('activity.0.kind', 'page.created')->assertJsonPath('activity.0.actor', $owner->name);
 });
 
 test('only project members can listen to a factory channel', function () {
@@ -195,4 +195,14 @@ test('an owner sets a named theme that the factory page carries, and unknown the
     $this->actingAs($member)->patch("/factories/{$factory->uuid}/theme", ['theme' => 'deep-ocean'])->assertForbidden();
 
     $this->actingAs($member)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('theme', 'midnight'));
+});
+
+test('the settings bundle is for people who can see the factory and says whether they can change it', function () {
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->assertJsonPath('can_manage', true);
+    $this->actingAs($member)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->assertJsonPath('can_manage', false);
+    $this->actingAs(User::factory()->create())->getJson("/factories/{$factory->uuid}/settings")->assertNotFound();
 });

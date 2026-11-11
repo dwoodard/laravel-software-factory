@@ -121,6 +121,14 @@ return [
             'key' => env('MISTRAL_API_KEY'),
         ],
 
+        // LM Studio serves an OpenAI-compatible API, so it uses the openai driver. It ignores the key.
+        'lmstudio' => [
+            'driver' => 'openai',
+            'key' => env('LMSTUDIO_API_KEY', 'lm-studio'),
+            'url' => rtrim((string) env('LMSTUDIO_URL', 'http://127.0.0.1:1234'), '/').'/v1',
+            'store' => false,
+        ],
+
         'ollama' => [
             'driver' => 'ollama',
             'key' => env('OLLAMA_API_KEY', ''),

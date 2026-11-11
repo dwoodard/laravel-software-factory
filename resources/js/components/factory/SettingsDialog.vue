@@ -13,7 +13,8 @@ const open = defineModel<boolean>('open', { required: true });
 const tab = defineModel<SettingsTab>('tab', { required: true });
 
 const props = defineProps<{
-    base: string;
+    base: string | null;
+    factoryName: string | null;
     canManage: boolean;
     settings?: SettingsPayload;
     theme: string;
@@ -27,9 +28,14 @@ const emit = defineEmits<{ refresh: [] }>();
 
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
-    { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T']] },
+    { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T']] },
     { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
 ];
+
+const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'approvals', 'activity'];
+// Without a factory only the personal tabs make sense.
+const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
+watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
 
 const form = ref({ name: '', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
@@ -53,6 +59,7 @@ watch(
 );
 
 async function loadModels(refresh = false) {
+    if (!props.base) return;
     loadingModels.value = true;
     try {
         const res = await fetch(`${props.base}/models${refresh ? '?refresh=1' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
@@ -115,12 +122,12 @@ const err = (key: string) => props.errors[key];
     <Dialog v-model:open="open">
         <DialogContent class="max-h-[85vh] w-[min(56rem,95vw)] max-w-none overflow-hidden p-0 sm:max-w-none">
             <DialogHeader class="border-b px-6 py-4">
-                <DialogTitle>Factory settings</DialogTitle>
+                <DialogTitle>{{ factoryName ? `Settings · ${factoryName}` : 'Settings' }}</DialogTitle>
             </DialogHeader>
 
             <div class="grid min-h-[28rem] grid-cols-[11rem_minmax(0,1fr)]">
                 <nav class="border-r py-2" aria-label="Settings sections">
-                    <template v-for="g in sections" :key="g.group">
+                    <template v-for="g in visibleSections" :key="g.group">
                         <p class="px-5 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ g.group }}</p>
                         <button
                             v-for="[id, label, key] in g.items"
@@ -136,16 +143,21 @@ const err = (key: string) => props.errors[key];
                 </nav>
 
                 <div class="max-h-[calc(85vh-5rem)] overflow-y-auto p-6 text-sm">
-                    <p v-if="!canManage && ['agent', 'model', 'context', 'tools', 'cron'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
+                    <p v-if="!canManage && ['agent', 'model', 'context', 'prompt', 'tools', 'cron'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
                         Only a project owner can change these settings.
                     </p>
                     <p v-if="Object.keys(errors).length" class="mb-4 text-destructive">{{ Object.values(errors)[0] }}</p>
 
                     <!-- Agent: name and prompt -->
-                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name, instructions: form.instructions })">
+                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name })">
                         <label class="block">Name<input v-model="form.name" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
+                        <Button type="submit" :disabled="!canManage">Save</Button>
+                    </form>
+
+                    <!-- Prompt -->
+                    <form v-else-if="tab === 'prompt'" class="space-y-3" @submit.prevent="saveAgent({ instructions: form.instructions })">
                         <label class="block">Prompt (the agent's mission, instructions and boundaries)
-                            <textarea v-model="form.instructions" rows="10" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
+                            <textarea v-model="form.instructions" rows="14" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
                         </label>
                         <Button type="submit" :disabled="!canManage">Save</Button>
                     </form>
@@ -222,8 +234,8 @@ const err = (key: string) => props.errors[key];
                             <div class="grid gap-2" :class="toolView === 'title' ? 'grid-cols-[repeat(auto-fill,minmax(190px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(290px,1fr))]'">
                                 <div v-for="t in g.tools" :key="t.id" class="flex flex-col gap-1 rounded-md border p-2" :class="{ 'opacity-60': !t.enabled }">
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="truncate font-mono text-xs text-rose-400">{{ t.name }}</span>
-                                        <button type="button" role="switch" :aria-checked="t.enabled" :aria-label="`${t.name} enabled`" :disabled="!canManage" class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed" :class="t.enabled ? 'bg-rose-400' : 'bg-muted'" @click="toggleTool(t.id, !t.enabled)">
+                                        <span class="truncate font-mono text-xs text-primary">{{ t.name }}</span>
+                                        <button type="button" role="switch" :aria-checked="t.enabled" :aria-label="`${t.name} enabled`" :disabled="!canManage" class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed" :class="t.enabled ? 'bg-primary' : 'bg-muted'" @click="toggleTool(t.id, !t.enabled)">
                                             <span class="absolute left-0.5 top-0.5 size-4 rounded-full bg-background transition-transform" :class="t.enabled ? 'translate-x-3.5' : ''" />
                                         </button>
                                     </div>
@@ -292,7 +304,7 @@ const err = (key: string) => props.errors[key];
                             <p class="text-muted-foreground">Light, dark or follow your system. This applies to you in this browser.</p>
                             <AppearanceTabs />
                         </div>
-                        <div class="space-y-2">
+                        <div v-if="base" class="space-y-2">
                             <h3 class="font-medium">Factory theme</h3>
                             <p class="text-muted-foreground">The palette of this factory's workspace. It applies for everyone who opens it.</p>
                             <div class="flex gap-2">

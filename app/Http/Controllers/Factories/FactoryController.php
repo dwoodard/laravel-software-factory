@@ -33,7 +33,7 @@ class FactoryController extends Controller
         ]);
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return array<int, array<string, mixed>> */
     public static function approvalsPayload(FactoryInstance $factory): array
     {
         return ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
@@ -41,7 +41,7 @@ class FactoryController extends Controller
         ])->values()->all();
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return array<int, array<string, mixed>> */
     public static function activityPayload(FactoryInstance $factory): array
     {
         return $factory->events()->orderByDesc('id')->limit(100)->get()->map(fn (FactoryEvent $e) => [
@@ -49,7 +49,7 @@ class FactoryController extends Controller
         ])->values()->all();
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return array<int, array<string, mixed>> */
     public static function cronPayload(FactoryInstance $factory): array
     {
         return $factory->cronJobs()->orderBy('id')->get()->map(fn ($j) => [
