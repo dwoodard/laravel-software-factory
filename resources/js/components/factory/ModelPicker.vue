@@ -49,6 +49,12 @@ const show = async (typed = '') => {
     await nextTick();
     list.value?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
 };
+// Picking a provider hands focus back to the search, so typing can continue without a click.
+const pickProvider = (name: string) => {
+    provider.value = provider.value === name ? '' : name;
+    search.value?.focus({ preventScroll: true });
+};
+
 // A letter typed while the button has focus opens the list with that letter already in the search.
 const onButtonKey = (event: KeyboardEvent) => {
     if (open.value || event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1 || event.key === ' ') return;
@@ -108,7 +114,8 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
                     class="rounded-full border px-2 py-0.5 text-xs"
                     :class="provider === '' ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted'"
                     :aria-pressed="provider === ''"
-                    @click="provider = ''"
+                    @mousedown.prevent
+                    @click="pickProvider('')"
                 >
                     All <span class="text-muted-foreground">{{ byQuery.length }}</span>
                 </button>
@@ -119,7 +126,8 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
                     class="rounded-full border px-2 py-0.5 text-xs"
                     :class="[provider === p.name ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground hover:bg-muted', p.count === 0 && provider !== p.name ? 'opacity-50' : '']"
                     :aria-pressed="provider === p.name"
-                    @click="provider = provider === p.name ? '' : p.name"
+                    @mousedown.prevent
+                    @click="pickProvider(p.name)"
                 >
                     {{ p.name }} <span class="text-muted-foreground">{{ p.count }}</span>
                 </button>
