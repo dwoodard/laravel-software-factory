@@ -63,6 +63,6 @@ final class ListFiles implements FactoryTool
 
         $entries = $workspace->list((string) ($input['path'] ?? ''), (int) ($input['depth'] ?? 1));
 
-        return ['path' => (string) ($input['path'] ?? ''), 'entries' => $entries, 'truncated' => count($entries) >= Workspace::MAX_LIST];
+        return ['snapshot' => $workspace->snapshot(), 'path' => (string) ($input['path'] ?? ''), 'entries' => $entries, 'truncated' => count($entries) >= Workspace::MAX_LIST];
     }
 }

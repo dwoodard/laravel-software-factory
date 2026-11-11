@@ -19,6 +19,7 @@ use App\Tools\Platform\Pages\DeletePage;
 use App\Tools\Platform\Pages\ReadPage;
 use App\Tools\Platform\Pages\WritePage;
 use App\Tools\Platform\Settings\GetSettings;
+use App\Tools\Platform\Settings\ListModels;
 use App\Tools\Platform\Settings\SetTheme;
 use App\Tools\Platform\Settings\UpdateSettings;
 use App\Tools\Platform\WorkItems\CreateWorkItem;
@@ -48,7 +49,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(15)->and(ToolDefinition::where('approved', true)->count())->toBe(15)
+    expect(ToolDefinition::count())->toBe(16)->and(ToolDefinition::where('approved', true)->count())->toBe(16)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -326,4 +327,40 @@ test('an agent reads and changes its own settings with the tool, with no approva
     // Without the tool enabled for the agent, the call is refused.
     $agent->tools()->sync([]);
     expect($executor->execute($update, $context, ['reasoning' => 'low'])['error'] ?? null)->not->toBeNull()->and($agent->refresh()->reasoning)->toBe('high');
+});
+
+test('an agent lists the models it can switch to, with what each can do, and can switch with update_settings', function () {
+    config(['ai.providers.lmstudio' => ['driver' => 'openai', 'key' => 'lm-studio', 'url' => 'http://lm.test:1234/v1', 'catalog' => 'lmstudio'], 'ai.providers.groq.key' => 'k',
+        'ai.providers.openai.key' => null, 'ai.providers.gemini.key' => null, 'ai.providers.anthropic.key' => null, 'ai.providers.openrouter.key' => null, 'ai.providers.mistral.key' => null,
+        'ai.providers.ollama.url' => '']);
+    Cache::flush();
+    Http::fake([
+        'lm.test:1234/api/v0/models' => Http::response(['data' => [
+            ['id' => 'openai/gpt-oss-20b', 'type' => 'llm', 'capabilities' => ['tool_use'], 'max_context_length' => 131072, 'state' => 'loaded'],
+            ['id' => 'qwen/qwen3.8-27b', 'type' => 'vlm', 'capabilities' => ['tool_use'], 'max_context_length' => 262144, 'state' => 'not-loaded'],
+            ['id' => 'text-embedding-nomic', 'type' => 'embeddings', 'capabilities' => [], 'max_context_length' => 2048, 'state' => 'not-loaded'],
+        ]]),
+        'api.groq.com/*' => Http::response(['data' => [['id' => 'llama-3.3-70b-versatile']]]),
+    ]);
+    $context = toolContext(['list_models', 'update_settings']);
+    $executor = app(ToolExecutor::class);
+    $tool = app(ListModels::class);
+
+    $all = $executor->execute($tool, $context, []);
+    $lm = collect($all['providers'])->firstWhere('name', 'lmstudio');
+    $groq = collect($all['providers'])->firstWhere('name', 'groq');
+    expect($lm['models'])->toBe([
+        ['id' => 'openai/gpt-oss-20b', 'tools' => true, 'vision' => false, 'context' => 131072, 'loaded' => true],
+        ['id' => 'qwen/qwen3.8-27b', 'tools' => true, 'vision' => true, 'context' => 262144, 'loaded' => false],
+    ])->and($lm['local'])->toBeTrue()
+        // A hosted provider shows only a count until it is asked for by name.
+        ->and($groq['model_count'])->toBe(1)->and($groq)->not->toHaveKey('models');
+
+    $vision = $executor->execute($tool, $context, ['provider' => 'lmstudio', 'vision' => true]);
+    expect(array_column($vision['providers'][0]['models'], 'id'))->toBe(['qwen/qwen3.8-27b']);
+    expect($executor->execute($tool, $context, ['provider' => 'groq'])['providers'][0]['models'])->toHaveCount(1);
+
+    // It then switches with update_settings.
+    $executor->execute(app(UpdateSettings::class), $context, ['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b']);
+    expect($executor->execute($tool, $context, [])['current'])->toBe(['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b']);
 });

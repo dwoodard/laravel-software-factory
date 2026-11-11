@@ -27,7 +27,7 @@ class ModelCatalog
 
     public function __construct(private ModelCapabilities $capabilities) {}
 
-    /** @return list<array{name: string, local: bool, configured: bool, models: list<array{id: string, tools: bool|null}>}> */
+    /** @return list<array{name: string, local: bool, configured: bool, models: list<array<string, mixed>>}> */
     public function all(bool $refresh = false): array
     {
         $providers = [];
@@ -45,19 +45,52 @@ class ModelCatalog
 
             $providers[] = [
                 'name' => $name,
-                'local' => $driver === 'ollama',
+                'local' => $driver === 'ollama' || $this->isLmStudio($name),
                 'configured' => $configured,
-                'models' => $configured ? Cache::remember($key, now()->addMinutes(10), fn () => $this->fetch($name, $driver)) : [],
+                'models' => $configured ? Cache::remember($key, now()->addMinutes($driver === 'ollama' || $this->isLmStudio($name) ? 1 : 10), fn () => $this->fetch($name, $driver)) : [],
             ];
         }
 
         return $providers;
     }
 
-    /** @return list<array{id: string, tools: bool|null}> */
+    private function isLmStudio(string $name): bool
+    {
+        return config("ai.providers.{$name}.catalog") === 'lmstudio';
+    }
+
+    /**
+     * LM Studio's own list says which models see images, call tools, how much they can read and which are loaded now.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function lmStudio(string $name): array
+    {
+        $base = (string) preg_replace('#/v1/?$#', '', rtrim((string) config("ai.providers.{$name}.url"), '/'));
+        $models = [];
+
+        foreach (Http::timeout(3)->get("{$base}/api/v0/models")->json('data') ?? [] as $row) {
+            if (($row['type'] ?? '') === 'embeddings') {
+                continue;
+            }
+            $models[] = [
+                'id' => (string) $row['id'], 'tools' => in_array('tool_use', (array) ($row['capabilities'] ?? []), true), 'vision' => ($row['type'] ?? '') === 'vlm',
+                'context' => isset($row['max_context_length']) ? (int) $row['max_context_length'] : null, 'loaded' => ($row['state'] ?? null) === 'loaded',
+            ];
+        }
+        usort($models, fn ($a, $b) => strcmp($a['id'], $b['id']));
+
+        return $models;
+    }
+
+    /** @return list<array<string, mixed>> */
     private function fetch(string $name, string $driver): array
     {
         try {
+            if ($this->isLmStudio($name)) {
+                return $this->lmStudio($name);
+            }
+
             $ids = match (true) {
                 $driver === 'ollama' => $this->ollama($name),
                 $driver === 'gemini' => $this->gemini($name),
@@ -71,7 +104,10 @@ class ModelCatalog
         $ids = array_values(array_unique(array_filter($ids, fn (string $id) => ! $this->skipped($id))));
         sort($ids);
 
-        return array_map(fn (string $id) => ['id' => $id, 'tools' => $driver === 'ollama' ? $this->capabilities->supportsTools($name, $id) : null], $ids);
+        return array_map(fn (string $id) => [
+            'id' => $id, 'tools' => $driver === 'ollama' ? $this->capabilities->supportsTools($name, $id) : null,
+            'vision' => $this->capabilities->supportsVision($name, $id), 'context' => null, 'loaded' => null,
+        ], $ids);
     }
 
     private function skipped(string $id): bool

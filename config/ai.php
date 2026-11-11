@@ -127,6 +127,8 @@ return [
             'key' => env('LMSTUDIO_API_KEY', 'lm-studio'),
             'url' => rtrim((string) env('LMSTUDIO_URL', 'http://127.0.0.1:1234'), '/').'/v1',
             'store' => false,
+            // Tells the model catalog to ask LM Studio's own model list, which also reports vision, tools and context size.
+            'catalog' => 'lmstudio',
         ],
 
         'ollama' => [

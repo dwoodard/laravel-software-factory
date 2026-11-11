@@ -67,6 +67,18 @@ final class Workspace
         return trim($this->git(['rev-parse', '--short', 'HEAD']));
     }
 
+    /** Which commit this copy is: what the agent is reading is that commit, not the live project. */
+    public function snapshot(): string
+    {
+        if (! $this->exists()) {
+            return 'none';
+        }
+
+        [$commit, $date] = array_pad(explode(' ', trim($this->git(['log', '-1', '--format=%h %cs'])), 2), 2, '');
+
+        return "commit {$commit}, committed {$date}";
+    }
+
     /** True when this is a readable, non-secret file in the workspace. Never throws, so it is safe for checking claims. */
     public function has(string $path): bool
     {

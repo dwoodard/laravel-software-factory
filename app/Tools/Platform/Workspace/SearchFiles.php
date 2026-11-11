@@ -63,6 +63,6 @@ final class SearchFiles implements FactoryTool
     {
         $workspace = Workspace::for($context->factory->project);
 
-        return $workspace->search((string) $input['pattern'], (string) ($input['path'] ?? ''), ! ($input['regex'] ?? false));
+        return ['snapshot' => $workspace->snapshot()] + $workspace->search((string) $input['pattern'], (string) ($input['path'] ?? ''), ! ($input['regex'] ?? false));
     }
 }

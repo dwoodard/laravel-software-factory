@@ -89,12 +89,15 @@ test('the tools list, read and search the project source for any repository', fu
         $context = workspaceContext($project);
         $executor = app(ToolExecutor::class);
 
-        $top = $executor->execute(app(ListFiles::class), $context, [])['entries'];
+        $listing = $executor->execute(app(ListFiles::class), $context, []);
+        expect($listing['snapshot'])->toMatch('/^commit [0-9a-f]{4,}, committed \d{4}-\d{2}-\d{2}$/');
+        $top = $listing['entries'];
         expect($top)->toContain('README.md', 'docs/')->not->toContain('docs/guide/intro.md')->not->toContain('.env')->not->toContain('keys/server.pem');
         expect($executor->execute(app(ListFiles::class), $context, ['path' => 'docs', 'depth' => 2])['entries'])->toBe(['docs/guide/intro.md']);
 
         $file = $name === 'beta' ? 'src/Other.py' : 'app/Greeter.php';
         $read = $executor->execute(app(ReadFile::class), $context, ['path' => $file, 'start_line' => 1, 'limit' => 1]);
+        expect($read['snapshot'])->toStartWith('commit ')->and($executor->execute(app(SearchFiles::class), $context, ['pattern' => 'zzz'])['snapshot'])->toStartWith('commit ');
         expect($read['content'])->toStartWith('1: ')->and($read['start_line'])->toBe(1)->and($read['end_line'])->toBe(1)->and($read['total_lines'])->toBe($name === 'beta' ? 2 : 9)->and($read['truncated'])->toBeTrue();
         expect($executor->execute(app(ReadFile::class), $context, ['path' => $file])['truncated'])->toBeFalse();
 

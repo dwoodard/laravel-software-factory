@@ -63,6 +63,6 @@ final class ReadFile implements FactoryTool
     {
         $workspace = Workspace::for($context->factory->project);
 
-        return $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));
+        return ['snapshot' => $workspace->snapshot()] + $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));
     }
 }

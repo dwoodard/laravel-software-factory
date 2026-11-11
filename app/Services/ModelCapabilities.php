@@ -25,13 +25,32 @@ class ModelCapabilities
             return false;
         }
 
-        return Cache::remember("lsf.tools.{$provider}.{$model}", now()->addMinutes(10), function () use ($provider, $model): bool {
+        return in_array('tools', $this->ollamaCapabilities($provider, $model), true);
+    }
+
+    /** True or false for a local Ollama model, null when the provider does not say. */
+    public function supportsVision(?string $provider, ?string $model): ?bool
+    {
+        $provider = $provider ?: config('lsf.default_provider');
+        $model = $model ?: config('lsf.default_model');
+
+        if (config("ai.providers.{$provider}.driver") !== 'ollama' || ! $model) {
+            return null;
+        }
+
+        return in_array('vision', $this->ollamaCapabilities($provider, $model), true);
+    }
+
+    /** @return list<string> */
+    private function ollamaCapabilities(string $provider, string $model): array
+    {
+        return Cache::remember("lsf.caps.{$provider}.{$model}", now()->addMinutes(10), function () use ($provider, $model): array {
             try {
                 $response = Http::timeout(3)->post(rtrim((string) config("ai.providers.{$provider}.url"), '/').'/api/show', ['model' => $model]);
 
-                return $response->successful() && in_array('tools', (array) $response->json('capabilities'), true);
+                return $response->successful() ? array_values((array) $response->json('capabilities')) : [];
             } catch (\Throwable) {
-                return false;
+                return [];
             }
         });
     }

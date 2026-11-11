@@ -11,6 +11,7 @@ use App\Tools\Platform\Pages\ListPages;
 use App\Tools\Platform\Pages\ReadPage;
 use App\Tools\Platform\Pages\WritePage;
 use App\Tools\Platform\Settings\GetSettings;
+use App\Tools\Platform\Settings\ListModels;
 use App\Tools\Platform\Settings\SetTheme;
 use App\Tools\Platform\Settings\UpdateSettings;
 use App\Tools\Platform\WorkItems\CreateWorkItem;
@@ -25,7 +26,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListFiles::class, ReadFile::class, SearchFiles::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, ListFiles::class, ReadFile::class, SearchFiles::class];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array
