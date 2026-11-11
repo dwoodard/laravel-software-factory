@@ -35,6 +35,16 @@ return [
         // Local models serve one request at a time, so this stays small.
         'max_concurrent' => (int) env('LSF_SUBAGENT_MAX_CONCURRENT', 2),
     ],
+    // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
+    'codex' => [
+        'binary' => env('LSF_CODEX_BINARY', 'codex'),
+        'timeout_seconds' => (int) env('LSF_CODEX_TIMEOUT', 600),
+    ],
+    // The Claude Code CLI runtime. Always read-only (Read, Grep, Glob). Sign in once with `claude auth login` as the worker's user.
+    'claude' => [
+        'binary' => env('LSF_CLAUDE_BINARY', 'claude'),
+        'timeout_seconds' => (int) env('LSF_CLAUDE_TIMEOUT', 600),
+    ],
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
     'workflow_engine_enabled' => false,

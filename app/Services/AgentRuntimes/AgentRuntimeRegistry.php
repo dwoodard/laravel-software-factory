@@ -10,6 +10,8 @@ final class AgentRuntimeRegistry
     /** @var array<string, class-string<AgentRuntime>> */
     private const RUNTIMES = [
         'laravel-ai' => LaravelAiRuntime::class,
+        'codex-cli' => CodexCliRuntime::class,
+        'claude-cli' => ClaudeCliRuntime::class,
         'pi-durable' => PiDurableRuntime::class,
     ];
 

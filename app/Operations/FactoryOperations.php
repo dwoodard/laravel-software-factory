@@ -355,8 +355,9 @@ final class FactoryOperations
     }
 
     /**
-     * Keys: name, instructions, provider, model, reasoning, context_window, compact_at_pct, force_at_pct, context_bar.
+     * Keys: name, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar.
      * Whether an agent may do this is decided by whether it has the update_settings tool enabled, not per change.
+     * The exception is the runtime: a CLI runtime runs outside the factory's tool checks, so an agent needs a person's approval for that exact switch.
      *
      * @param  array<string, mixed>  $data
      */
@@ -364,6 +365,11 @@ final class FactoryOperations
     {
         $this->ownAgent($agent);
         $current = $this->agentSettings($agent);
+
+        // Asked first, so a refused or pending switch changes nothing else in the same call.
+        if (isset($data['runtime']) && $data['runtime'] !== $agent->runtime) {
+            $this->requireApproval($actor, "agent.runtime {$agent->id} {$data['runtime']}", "Switch agent \"{$agent->name}\" from {$agent->runtime} to {$data['runtime']}".($data['runtime'] === 'laravel-ai' ? '' : '. It will run read-only without the factory tools, and only a person can switch it back'));
+        }
 
         if (($data['force_at_pct'] ?? $current['force_at_pct']) <= ($data['compact_at_pct'] ?? $current['compact_at_pct'])) {
             throw new OperationException('invalid', 'The force threshold must be higher than the compact threshold.');
@@ -376,7 +382,7 @@ final class FactoryOperations
             }
         }
 
-        $agent->update(array_intersect_key($data, array_flip(['name', 'instructions', 'provider', 'model', 'reasoning'])) + ['context' => $context]);
+        $agent->update(array_intersect_key($data, array_flip(['name', 'instructions', 'provider', 'model', 'reasoning', 'runtime'])) + ['context' => $context]);
         $this->record($actor, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)));
 
         return $agent;

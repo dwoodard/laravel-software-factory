@@ -43,7 +43,7 @@ const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'too
 const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
 watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
 
-const form = ref({ name: '', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
+const form = ref({ name: '', runtime: 'laravel-ai', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
 type ModelOption = { id: string; tools: boolean | null; vision?: boolean | null; loaded?: boolean | null; context?: number | null };
@@ -57,7 +57,7 @@ watch(
     (a) => {
         if (!a) return;
         form.value = {
-            name: a.name, instructions: a.instructions ?? '', provider: a.provider ?? '', model: a.model ?? '', reasoning: a.reasoning ?? '',
+            name: a.name, runtime: a.runtime, instructions: a.instructions ?? '', provider: a.provider ?? '', model: a.model ?? '', reasoning: a.reasoning ?? '',
             window: a.context.window, compact: a.context.compact_at_pct, force: a.context.force_at_pct, bar: a.context.bar,
         };
     },
@@ -215,43 +215,62 @@ const err = (key: string) => props.errors[key];
                     </form>
 
                     <!-- Model -->
-                    <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
-                        <p class="text-muted-foreground">
-                            Leave a choice on Default to use the factory default ({{ settings?.agent?.defaults.provider }} {{ settings?.agent?.defaults.model }}).
-                            Hosted Ollama models (names with "cloud") are not listed.
-                        </p>
-                        <p v-if="selectedModel?.tools === false || (!form.model && defaultNoTools)" class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
-                            This model cannot call tools. The agent will answer without its tools.
-                        </p>
-
-                        <label class="block">Provider
-                            <select v-model="form.provider" class="mt-1 w-full rounded-md border bg-background px-2 py-1" @change="form.model = ''">
-                                <option value="">Default ({{ settings?.agent?.defaults.provider }})</option>
-                                <option v-for="p in configuredProviders" :key="p.name" :value="p.name">{{ p.name }}{{ p.local ? ' (local)' : '' }}</option>
+                    <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ runtime: form.runtime, provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
+                        <label class="block">Runtime
+                            <select v-model="form.runtime" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                                <option value="laravel-ai">Factory agent (API keys and local models)</option>
+                                <option value="codex-cli">Codex CLI (signed-in ChatGPT account)</option>
+                                <option value="claude-cli">Claude CLI (signed-in Claude account)</option>
                             </select>
                         </label>
 
-                        <div class="block">
-                            <div class="flex items-center justify-between">
-                                <label for="lsf-model">Model</label>
-                                <button type="button" class="text-xs underline" :disabled="loadingModels" @click="loadModels(true)">{{ loadingModels ? 'Loading…' : 'Reload list' }}</button>
-                            </div>
-                            <input v-if="modelOptions.length > 12" v-model="modelFilter" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Filter models" aria-label="Filter models" />
-                            <select id="lsf-model" v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
-                                <option value="">Default{{ settings?.agent?.defaults.model && !form.provider ? ` (${settings.agent.defaults.model})` : '' }}</option>
-                                <option v-for="m in visibleModels" :key="m.id" :value="m.id">{{ m.id }}{{ m.vision ? ' · vision' : '' }}{{ m.tools === false ? ' · no tools' : '' }}{{ m.loaded ? ' · loaded' : '' }}</option>
-                            </select>
-                            <div v-if="polling && pickedLoad" class="mt-2"><ModelLoadBar :load="pickedLoad" :offset="pickedOffset" /></div>
-                            <div v-else-if="canLoad" class="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                                <Button type="button" size="sm" variant="outline" @click="startLoad">Load now</Button>
-                                <span class="text-muted-foreground">Loads it into memory now, so the first message does not wait.</span>
-                            </div>
-                            <p v-if="!loadingModels && !modelOptions.length" class="mt-1 text-xs text-muted-foreground">
-                                No models were listed for this provider. Check that it is running or that its key is set, then reload.
+                        <template v-if="form.runtime === 'laravel-ai'">
+                            <p class="text-muted-foreground">
+                                Leave a choice on Default to use the factory default ({{ settings?.agent?.defaults.provider }} {{ settings?.agent?.defaults.model }}).
+                                Hosted Ollama models (names with "cloud") are not listed.
                             </p>
-                        </div>
+                            <p v-if="selectedModel?.tools === false || (!form.model && defaultNoTools)" class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
+                                This model cannot call tools. The agent will answer without its tools.
+                            </p>
 
-                        <label class="block">Reasoning
+                            <label class="block">Provider
+                                <select v-model="form.provider" class="mt-1 w-full rounded-md border bg-background px-2 py-1" @change="form.model = ''">
+                                    <option value="">Default ({{ settings?.agent?.defaults.provider }})</option>
+                                    <option v-for="p in configuredProviders" :key="p.name" :value="p.name">{{ p.name }}{{ p.local ? ' (local)' : '' }}</option>
+                                </select>
+                            </label>
+
+                            <div class="block">
+                                <div class="flex items-center justify-between">
+                                    <label for="lsf-model">Model</label>
+                                    <button type="button" class="text-xs underline" :disabled="loadingModels" @click="loadModels(true)">{{ loadingModels ? 'Loading…' : 'Reload list' }}</button>
+                                </div>
+                                <input v-if="modelOptions.length > 12" v-model="modelFilter" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Filter models" aria-label="Filter models" />
+                                <select id="lsf-model" v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                                    <option value="">Default{{ settings?.agent?.defaults.model && !form.provider ? ` (${settings.agent.defaults.model})` : '' }}</option>
+                                    <option v-for="m in visibleModels" :key="m.id" :value="m.id">{{ m.id }}{{ m.vision ? ' · vision' : '' }}{{ m.tools === false ? ' · no tools' : '' }}{{ m.loaded ? ' · loaded' : '' }}</option>
+                                </select>
+                                <div v-if="polling && pickedLoad" class="mt-2"><ModelLoadBar :load="pickedLoad" :offset="pickedOffset" /></div>
+                                <div v-else-if="canLoad" class="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                                    <Button type="button" size="sm" variant="outline" @click="startLoad">Load now</Button>
+                                    <span class="text-muted-foreground">Loads it into memory now, so the first message does not wait.</span>
+                                </div>
+                                <p v-if="!loadingModels && !modelOptions.length" class="mt-1 text-xs text-muted-foreground">
+                                    No models were listed for this provider. Check that it is running or that its key is set, then reload.
+                                </p>
+                            </div>
+
+                        </template>
+                        <template v-else>
+                            <p class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
+                                This runs the vendor's own CLI as the server user, read-only on a copy of the project. The factory's tools, subagents and tool chips are not available, and usage is not metered here.
+                            </p>
+                            <label class="block">Model
+                                <input v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Leave empty for the CLI's own default" />
+                            </label>
+                        </template>
+
+                        <label v-if="form.runtime === 'laravel-ai'" class="block">Reasoning
                             <select v-model="form.reasoning" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
                                 <option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
                             </select>

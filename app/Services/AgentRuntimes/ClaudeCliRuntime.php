@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Services\AgentRuntimes;
+
+use App\Models\Agent;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Claude Code CLI in print mode, signed in as the server user (`claude auth login`). Anthropic limits what a
+ * subscription login may be used for, so check its current terms before relying on this with a subscription.
+ * An API key in ANTHROPIC_API_KEY makes the CLI bill the API instead.
+ */
+final class ClaudeCliRuntime extends CliRuntime
+{
+    /** The only tools Claude gets. Nothing can write, run a command or reach the network. */
+    private const TOOLS = 'Read,Grep,Glob';
+
+    public function name(): string
+    {
+        return 'claude-cli';
+    }
+
+    public function available(): bool
+    {
+        try {
+            return Process::timeout(15)->run([$this->binary(), 'auth', 'status'])->successful();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    protected function configKey(): string
+    {
+        return 'claude';
+    }
+
+    /** Claude can open pictures with its Read tool, so they are named in the message. */
+    protected function prompt(Agent $agent, string $message, ?string $session, array $images): string
+    {
+        return $images ? $message."\n\nAttached pictures (open them with Read):\n".implode("\n", $images) : $message;
+    }
+
+    protected function command(Agent $agent, ?string $session, array $images, bool $persist): array
+    {
+        // Only the three read tools, no MCP servers, no user or project settings (so no hooks), and nothing that asks for permission.
+        $command = [$this->binary(), '-p', '--output-format', 'json', '--tools', self::TOOLS, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--setting-sources', ''];
+        $persist || $command[] = '--no-session-persistence';
+        $session && array_push($command, '--resume', $session);
+        $agent->model && array_push($command, '--model', $agent->model);
+        // Instructions go in every turn: a resumed session does not keep a changed prompt.
+        ($instructions = trim((string) $agent->instructions)) !== '' && array_push($command, '--append-system-prompt', $instructions);
+        foreach (array_unique(array_map('dirname', $images)) as $directory) {
+            array_push($command, '--add-dir', $directory);
+        }
+
+        return $command;
+    }
+
+    protected function parse(string $output, bool $ok, string $stderr): array
+    {
+        $events = json_decode($output, true);
+        // Print mode returns a list of events (or, in older versions, only the result object).
+        $result = is_array($events) ? (array_is_list($events) ? collect($events)->firstWhere('type', 'result') : $events) : null;
+
+        if (! $ok || ! is_array($result) || ($result['is_error'] ?? false) || ! isset($result['result'])) {
+            throw new RuntimeException('Claude could not answer: '.Str::limit((string) ($result['result'] ?? '') ?: trim($stderr) ?: 'no reply', 300));
+        }
+
+        $usage = array_map(intval(...), array_filter((array) ($result['usage'] ?? []), is_numeric(...)));
+
+        return ['text' => (string) $result['result'], 'session' => $result['session_id'] ?? null, 'usage' => $usage];
+    }
+}

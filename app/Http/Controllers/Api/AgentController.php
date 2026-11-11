@@ -57,7 +57,7 @@ class AgentController extends Controller
     {
         $rules = [
             'name' => 'required|string|max:255',
-            'runtime' => 'required|in:laravel-ai,pi-durable',
+            'runtime' => 'required|in:laravel-ai,codex-cli,claude-cli,pi-durable',
             'provider' => 'nullable|string|max:64',
             'model' => 'nullable|string',
             'reasoning' => 'nullable|in:low,medium,high',

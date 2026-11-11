@@ -1,0 +1,235 @@
+<?php
+
+use App\Models\Agent;
+use App\Models\ApprovalRequest;
+use App\Models\Conversation;
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\ApprovalRequired;
+use App\Operations\FactoryOperations;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\AgentRuntimes\ClaudeCliRuntime;
+use App\Services\AgentRuntimes\CodexCliRuntime;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Process;
+use Laravel\Ai\Models\ConversationMessage;
+
+function codexOutput(string $text, string $thread = 'thread-1'): string
+{
+    return implode("\n", [
+        json_encode(['type' => 'thread.started', 'thread_id' => $thread]),
+        json_encode(['type' => 'item.completed', 'item' => ['type' => 'error', 'message' => 'hook warning']]),
+        json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'Looking.']]),
+        json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => $text]]),
+        json_encode(['type' => 'turn.completed', 'usage' => ['input_tokens' => 100, 'output_tokens' => 7]]),
+    ]);
+}
+
+/** @return array{0: Agent, 1: Conversation, 2: User} */
+function codexSetup(): array
+{
+    $user = User::factory()->create();
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $user), 'project')->create();
+    $agent = Agent::factory()->for($factory, 'factoryInstance')->create(['runtime' => 'codex-cli', 'model' => 'gpt-5-codex', 'instructions' => 'Be brief.']);
+    $conversation = Conversation::query()->create(['factory_id' => $factory->id, 'agent_id' => $agent->id, 'title' => 'T', 'turn_status' => 'thinking']);
+
+    return [$agent, $conversation, $user];
+}
+
+test('the registry knows the codex runtime', function () {
+    expect(app(AgentRuntimeRegistry::class)->for('codex-cli'))->toBeInstanceOf(CodexCliRuntime::class);
+});
+
+test('a first turn runs read-only with the prompt on stdin, stores both messages and remembers the session', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    Process::fake(['*' => Process::result(codexOutput('Four files.', 'sess-9'))]);
+
+    $reply = app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'What is in app/?');
+
+    expect($reply)->toBe('Four files.');
+    Process::assertRan(function (PendingProcess $process) {
+        $command = $process->command;
+
+        return $command[1] === 'exec' && ! in_array('resume', $command, true)
+            && in_array('sandbox_mode="read-only"', $command, true)
+            && ! in_array('--dangerously-bypass-approvals-and-sandbox', $command, true)
+            && in_array('--model', $command, true) && in_array('gpt-5-codex', $command, true)
+            && end($command) === '-' && ! in_array('--ephemeral', $command, true)
+            && str_starts_with($process->input, 'Be brief.') && str_ends_with($process->input, 'What is in app/?');
+    });
+
+    $messages = ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('created_at')->orderBy('id')->get();
+    expect($messages->pluck('role')->all())->toBe(['user', 'assistant'])
+        ->and($messages[0]->content)->toBe('What is in app/?')->and($messages[0]->participant_id)->toBe($user->id)
+        ->and($messages[1]->content)->toBe('Four files.')->and($messages[1]->usage['output_tokens'])->toBe(7);
+    expect($conversation->fresh()->external_session_id)->toBe('codex-cli:sess-9');
+});
+
+test('a later turn resumes the saved session without repeating the instructions', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $conversation->update(['external_session_id' => 'codex-cli:sess-9']);
+    Process::fake(['*' => Process::result(codexOutput('Yes.', 'sess-9'))]);
+
+    app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'And tests/?');
+
+    Process::assertRan(function (PendingProcess $process) {
+        $command = $process->command;
+
+        return $command[2] === 'resume' && in_array('sess-9', $command, true) && end($command) === '-' && $process->input === 'And tests/?';
+    });
+});
+
+test('attached pictures are passed to codex and kept in the stored message', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    Process::fake(['*' => Process::result(codexOutput('A red pixel.'))]);
+
+    app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'What is this?', ["lsf/images/{$agent->factory_id}/a.png"]);
+
+    Process::assertRan(fn (PendingProcess $process) => in_array('--image', $process->command, true));
+    $user = ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->first();
+    expect($user->attachments[0])->toBe(['type' => 'local-image', 'path' => "lsf/images/{$agent->factory_id}/a.png"]);
+});
+
+test('a failed turn throws and leaves no messages behind', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    Process::fake(['*' => Process::result(json_encode(['type' => 'turn.failed', 'error' => ['message' => 'not signed in']]), 'boom', 1)]);
+
+    expect(fn () => app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'hi'))->toThrow(RuntimeException::class, 'not signed in');
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->count())->toBe(0)
+        ->and($conversation->fresh()->external_session_id)->toBeNull();
+});
+
+test('a single run does not save a session', function () {
+    [$agent] = codexSetup();
+    Process::fake(['*' => Process::result(codexOutput('Done.'))]);
+
+    expect(app(CodexCliRuntime::class)->run($agent, 'Summarise'))->toBe('Done.');
+    Process::assertRan(fn (PendingProcess $process) => in_array('--ephemeral', $process->command, true));
+});
+
+test('codex counts as unavailable when it is not signed in', function () {
+    Process::fake(['*' => Process::result('', 'Not logged in', 1)]);
+    expect(app(CodexCliRuntime::class)->available())->toBeFalse();
+
+    Process::fake(['*' => Process::result('Logged in using ChatGPT')]);
+    expect(app(CodexCliRuntime::class)->available())->toBeTrue();
+});
+
+/** @return array<int, array<string, mixed>> */
+function claudeOutput(string $text, string $session = 'c-1'): string
+{
+    return json_encode([
+        ['type' => 'system', 'subtype' => 'init', 'tools' => ['Read', 'Grep', 'Glob']],
+        ['type' => 'result', 'subtype' => 'success', 'is_error' => false, 'result' => $text, 'session_id' => $session, 'usage' => ['input_tokens' => 50, 'output_tokens' => 3, 'service_tier' => 'standard']],
+    ]);
+}
+
+test('the registry knows the claude runtime', function () {
+    expect(app(AgentRuntimeRegistry::class)->for('claude-cli'))->toBeInstanceOf(ClaudeCliRuntime::class);
+});
+
+test('a claude turn is limited to read tools, takes the prompt on stdin and stores both messages', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $agent->update(['runtime' => 'claude-cli', 'model' => 'claude-sonnet-5-5']);
+    Process::fake(['*' => Process::result(claudeOutput('Four files.', 'c-9'))]);
+
+    $reply = app(ClaudeCliRuntime::class)->reply($agent->fresh(), $conversation->id, $user, 'What is in app/?');
+
+    expect($reply)->toBe('Four files.');
+    Process::assertRan(function (PendingProcess $process) {
+        $c = $process->command;
+        $at = fn (string $flag) => $c[array_search($flag, $c, true) + 1] ?? null;
+
+        return $c[1] === '-p' && $at('--tools') === 'Read,Grep,Glob' && $at('--permission-mode') === 'dontAsk'
+            && in_array('--strict-mcp-config', $c, true) && $at('--setting-sources') === ''
+            && $at('--model') === 'claude-sonnet-5-5' && $at('--append-system-prompt') === 'Be brief.'
+            && ! in_array('--resume', $c, true) && ! in_array('--dangerously-skip-permissions', $c, true)
+            && $process->input === 'What is in app/?';
+    });
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('created_at')->orderBy('id')->pluck('role')->all())->toBe(['user', 'assistant'])
+        ->and($conversation->fresh()->external_session_id)->toBe('claude-cli:c-9');
+});
+
+test('a later claude turn resumes the saved session', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $conversation->update(['external_session_id' => 'claude-cli:c-9']);
+    Process::fake(['*' => Process::result(claudeOutput('Yes.', 'c-9'))]);
+
+    app(ClaudeCliRuntime::class)->reply($agent, $conversation->id, $user, 'And tests/?');
+
+    Process::assertRan(fn (PendingProcess $process) => ($process->command[array_search('--resume', $process->command, true) + 1] ?? null) === 'c-9');
+});
+
+test('a claude error result throws and leaves no messages', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    Process::fake(['*' => Process::result(json_encode([['type' => 'result', 'is_error' => true, 'result' => 'Not logged in']]), '', 1)]);
+
+    expect(fn () => app(ClaudeCliRuntime::class)->reply($agent, $conversation->id, $user, 'hi'))->toThrow(RuntimeException::class, 'Not logged in');
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->count())->toBe(0);
+});
+
+test('a single claude run does not keep a session', function () {
+    [$agent] = codexSetup();
+    Process::fake(['*' => Process::result(claudeOutput('Done.'))]);
+
+    expect(app(ClaudeCliRuntime::class)->run($agent, 'Summarise'))->toBe('Done.');
+    Process::assertRan(fn (PendingProcess $process) => in_array('--no-session-persistence', $process->command, true));
+});
+
+test('an owner can switch the agent to a cli runtime, and an unknown or non-owner change is refused', function () {
+    [$agent, , $owner] = codexSetup();
+    $factory = $agent->factoryInstance;
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'claude-cli', 'model' => ''])->assertSessionHasNoErrors();
+    expect($agent->fresh()->runtime)->toBe('claude-cli');
+    expect($factory->events()->where('kind', 'settings.updated')->where('summary', 'like', '%runtime%')->exists())->toBeTrue();
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'pi-durable'])->assertSessionHasErrors('runtime');
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $this->actingAs($member)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'laravel-ai'])->assertForbidden();
+    expect($agent->fresh()->runtime)->toBe('claude-cli');
+});
+
+test('an agent needs a person to approve a runtime switch, and the approval works once', function () {
+    [$agent, , $owner] = codexSetup();
+    $ops = FactoryOperations::for($agent->factoryInstance);
+    $asAgent = Actor::agent($agent);
+
+    // Nothing else in the same call changes while the switch waits.
+    expect(fn () => $ops->agentSettingsUpdate($asAgent, $agent, ['runtime' => 'claude-cli', 'name' => 'Renamed']))->toThrow(ApprovalRequired::class);
+    expect($agent->fresh()->runtime)->toBe('codex-cli')->and($agent->fresh()->name)->not->toBe('Renamed');
+
+    $approval = ApprovalRequest::query()->where('factory_id', $agent->factory_id)->where('status', 'pending')->firstOrFail();
+    $ops->decideApproval(Actor::human($owner), $approval, true);
+
+    $ops->agentSettingsUpdate($asAgent, $agent, ['runtime' => 'claude-cli', 'name' => 'Renamed']);
+    expect($agent->fresh()->runtime)->toBe('claude-cli')->and($agent->fresh()->name)->toBe('Renamed');
+
+    // The approval was for one switch. Another needs a new one.
+    expect(fn () => $ops->agentSettingsUpdate($asAgent, $agent->fresh(), ['runtime' => 'codex-cli']))->toThrow(ApprovalRequired::class);
+});
+
+test('a person switches the runtime without approval, and a no-op switch asks for nothing', function () {
+    [$agent, , $owner] = codexSetup();
+    $ops = FactoryOperations::for($agent->factoryInstance);
+
+    $ops->agentSettingsUpdate(Actor::human($owner), $agent, ['runtime' => 'claude-cli']);
+    expect($agent->fresh()->runtime)->toBe('claude-cli');
+
+    $ops->agentSettingsUpdate(Actor::agent($agent->fresh()), $agent->fresh(), ['runtime' => 'claude-cli']);
+    expect(ApprovalRequest::query()->count())->toBe(0);
+});
+
+test('a session saved by another runtime is not resumed', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $conversation->update(['external_session_id' => 'codex-cli:sess-9']);
+    Process::fake(['*' => Process::result(claudeOutput('Fresh.', 'c-2'))]);
+
+    app(ClaudeCliRuntime::class)->reply($agent, $conversation->id, $user, 'Continue');
+
+    Process::assertRan(fn (PendingProcess $process) => ! in_array('--resume', $process->command, true));
+    expect($conversation->fresh()->external_session_id)->toBe('claude-cli:c-2');
+});

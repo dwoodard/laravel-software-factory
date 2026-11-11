@@ -113,6 +113,7 @@ export type ContextInfo = {
 
 export type AgentSettings = {
     name: string;
+    runtime: string;
     instructions: string | null;
     provider: string | null;
     model: string | null;

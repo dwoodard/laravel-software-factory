@@ -29,7 +29,7 @@ final class UpdateSettings implements FactoryTool
 
     public function description(): string
     {
-        return 'Change your own settings: name, instructions (your prompt), provider, model, reasoning, context window, the compact and force thresholds and the context bar. Send only what should change. Changes apply from your next request.';
+        return 'Change your own settings: name, instructions (your prompt), provider, model, reasoning, runtime (laravel-ai, codex-cli or claude-cli), context window, the compact and force thresholds and the context bar. Send only what should change. Changes apply from your next request. Changing the runtime needs a person to approve it first. Codex and Claude run read-only without your tools, so once you are on one you cannot call this tool again and only a person can switch you back.';
     }
 
     public function readOnly(): bool
@@ -49,6 +49,7 @@ final class UpdateSettings implements FactoryTool
             'instructions' => $schema->string()->description('Your prompt.'),
             'provider' => $schema->string()->description('The model provider.'),
             'model' => $schema->string()->description('The model.'),
+            'runtime' => $schema->string()->enum(['laravel-ai', 'codex-cli', 'claude-cli'])->description('How you run. Needs a person to approve a change.'),
             'context_window' => $schema->integer()->description('The context window in tokens.'),
         ];
     }
@@ -65,6 +66,7 @@ final class UpdateSettings implements FactoryTool
             'instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
             'model' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'runtime' => ['sometimes', Rule::in(['laravel-ai', 'codex-cli', 'claude-cli'])],
             'context_window' => ['sometimes', 'integer', 'min:1024', 'max:2000000'],
         ];
     }

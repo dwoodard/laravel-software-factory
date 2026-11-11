@@ -29,6 +29,7 @@ class FactorySettingsController extends Controller
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
+            'runtime' => ['sometimes', 'in:laravel-ai,codex-cli,claude-cli'],
             'instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
             'model' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -41,7 +42,7 @@ class FactorySettingsController extends Controller
         ]);
 
         $ops = [];
-        foreach (['name', 'instructions', 'provider', 'model', 'reasoning'] as $key) {
+        foreach (['name', 'runtime', 'instructions', 'provider', 'model', 'reasoning'] as $key) {
             if (array_key_exists($key, $data)) {
                 $ops[$key] = $data[$key];
             }
@@ -119,7 +120,7 @@ class FactorySettingsController extends Controller
 
         return [
             'agent' => $agent ? [
-                'name' => $agent->name, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
+                'name' => $agent->name, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
                 'defaults' => ['provider' => config('lsf.default_provider'), 'model' => config('lsf.default_model')],
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
                 'context' => ($agent->context ?? []) + ['window' => config('lsf.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'],
