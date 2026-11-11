@@ -39,10 +39,13 @@ const usageRows = computed(() => props.usage?.[usageDays.value] ?? []);
 
 const traceSearch = ref('');
 const traceFilter = ref<'all' | 'tools' | 'errors' | 'subagent'>('all');
+const traceWithin = ref(0);
 const visibleTraces = computed(() => {
     const q = traceSearch.value.trim().toLowerCase();
+    const since = traceWithin.value ? Date.now() - traceWithin.value * 60_000 : 0;
 
     return (props.traces ?? []).filter((turn) => {
+        if (since && new Date(turn.at).getTime() < since) return false;
         if (traceFilter.value === 'tools' && !turn.tools.length) return false;
         if (traceFilter.value === 'errors' && !turn.tools.some((t) => t.status !== 'completed' || t.error)) return false;
         if (traceFilter.value === 'subagent' && !turn.tools.some((t) => t.subagent)) return false;
@@ -481,6 +484,13 @@ const err = (key: string) => props.errors[key];
                                 <option value="tools">Used tools</option>
                                 <option value="errors">Tool errors</option>
                                 <option value="subagent">Subagent calls</option>
+                            </select>
+                            <select v-model.number="traceWithin" aria-label="Within the last" class="rounded-md border bg-background px-1.5 py-1 text-xs">
+                                <option :value="0">Any time</option>
+                                <option :value="15">Last 15 min</option>
+                                <option :value="60">Last hour</option>
+                                <option :value="1440">Last 24 hours</option>
+                                <option :value="10080">Last 7 days</option>
                             </select>
                         </div>
                         <p v-if="!(traces ?? []).length" class="text-muted-foreground">No replies yet.</p>
