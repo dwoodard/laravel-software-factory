@@ -77,7 +77,7 @@ final class FactoryInstance extends Model implements ProjectScoped
 
         $agent = $this->agents()->create($values);
         $agent->tools()->sync(
-            ToolDefinition::query()->whereIn('name', config('lsf.default_tools'))->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
+            ToolDefinition::query()->whereIn('name', [...config('lsf.default_tools'), ...($preset ? AgentPresets::get($preset)['tools'] ?? [] : [])])->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
         );
 
         return $agent;

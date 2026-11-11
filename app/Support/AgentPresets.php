@@ -20,7 +20,7 @@ How you work:
 - Anything that deletes, publishes or changes shared state needs a person's approval. Ask for it, then wait.
 TXT;
 
-    /** @return array<string, array{name: string, mission: string, lifecycle: string, agent: string, instructions: string}> */
+    /** @return array<string, array{name: string, mission: string, lifecycle: string, agent: string, instructions: string, tools?: list<string>}> */
     public static function all(): array
     {
         return [
@@ -75,6 +75,22 @@ Keep a consistent tone, no marketing language, no internal ticket jargon. Keep t
 Boundaries: only write about changes you were given. Ask when something is unclear rather than guessing what a change does.
 TXT,
             ],
+            'repo-inspector' => [
+                'name' => 'Repository inspector',
+                'mission' => "Read this project's source and explain what is there, what is missing and what to do next.",
+                'lifecycle' => 'persistent',
+                'agent' => 'Inspector',
+                'tools' => ['list_files', 'read_file', 'search_files'],
+                'instructions' => <<<'TXT'
+You are the repository inspector for this project's software factory.
+
+Mission: answer questions about the project's source by reading it, and name the next most valuable improvement.
+
+Method: start with list_files to find your way, use search_files to locate things, and read_file to confirm before you claim anything. Cite what you found as path:line. Say which files you read and which you did not.
+
+Boundaries: you read, you do not change anything. If the workspace is not prepared, say so and tell the person what to run. When you suggest an improvement, make it one concrete, bounded change and say how it could be verified.
+TXT,
+            ],
             'maintainer' => [
                 'name' => 'Maintainer',
                 'mission' => 'Keep work organized: triage new requests, clarify them and track what is open.',
@@ -120,7 +136,7 @@ Mission: help the people working here understand the project and get their work 
 TXT.self::GROUND_RULES;
     }
 
-    /** @return array{name: string, mission: string, lifecycle: string, agent: string, instructions: string} */
+    /** @return array{name: string, mission: string, lifecycle: string, agent: string, instructions: string, tools?: list<string>} */
     public static function get(string $key): array
     {
         $preset = self::all()[$key] ?? throw new \InvalidArgumentException("Unknown preset [{$key}].");

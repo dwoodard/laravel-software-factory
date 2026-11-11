@@ -66,6 +66,44 @@ function localFactory(string $file): ?string
     return is_file($file) && preg_match('/^\s*factory:\s*(\S+)\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
 }
 
+/** The conversation `lsf ask` continues, kept next to the chosen factory in the git-ignored local.yaml. */
+function localConversation(string $file): ?string
+{
+    return is_file($file) && preg_match('/^\s*conversation:\s*(\S+)\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
+}
+
+function saveLocal(string $file, string $factory, ?string $conversation): void
+{
+    file_put_contents($file, "factory: {$factory}\n".($conversation ? "conversation: {$conversation}\n" : ''));
+}
+
+function printAnswer(array $conversation, string $factoryName): void
+{
+    if ($conversation['turn_error']) {
+        fwrite(STDERR, "The agent could not answer: {$conversation['turn_error']}\n");
+
+        return;
+    }
+
+    $answer = null;
+    foreach (array_reverse($conversation['messages']) as $m) {
+        if ($m['role'] === 'assistant') {
+            $answer = $m['content'];
+            break;
+        }
+    }
+
+    if ($conversation['tool_calls']) {
+        echo "Tools used:\n";
+        foreach ($conversation['tool_calls'] as $c) {
+            $args = $c['input'] ? ' '.json_encode($c['input'], JSON_UNESCAPED_SLASHES) : '';
+            echo sprintf("  %s %s%s%s\n", $c['status'] === 'completed' ? '✓' : '✗', $c['tool'], mb_strimwidth($args, 0, 100, '…'), $c['error'] ? " — {$c['error']}" : '');
+        }
+        echo "\n";
+    }
+    echo "{$factoryName}:\n".($answer ?? '(no answer)')."\n";
+}
+
 function findFactory(array $project, string $slug): array
 {
     [, $list] = api('GET', "projects/{$project['id']}/factories");
@@ -253,7 +291,7 @@ if ($command === 'login') {
     } elseif ($sub === 'use') {
         $slug = $argv[3] ?? fail('Usage: lsf factory use <slug>');
         $factory = findFactory($project, $slug);
-        file_put_contents($configDir.'/local.yaml', "factory: {$factory['slug']}\n");
+        saveLocal($configDir.'/local.yaml', $factory['slug'], null);
         file_put_contents($configDir.'/.gitignore', "local.yaml\n");
         echo "Using factory \"{$factory['name']}\". Open it with: lsf open\n";
     } else {
@@ -284,6 +322,34 @@ if ($command === 'login') {
     [, $r] = api('GET', "workflow-runs/{$runId}/result");
     printResult($r);
     echo "\nCheck on it later with: lsf result {$runId}\n";
+} elseif ($command === 'ask') {
+    // Talk to the factory's agent. It can use its tools, so this is how to ask it about the project.
+    $project = currentProject($projectFile);
+    $factory = currentFactory($project, $argv, $configDir);
+    $words = array_values(array_filter(array_slice($argv, 2), fn ($a) => ! str_starts_with($a, '--')));
+    $message = trim(implode(' ', $words)) ?: fail('Usage: lsf ask "your question" [--factory=slug] [--new] [--no-wait]');
+    $local = $configDir.'/local.yaml';
+    $conversation = in_array('--new', $argv, true) ? null : localConversation($local);
+
+    [, $sent] = api('POST', "factories/{$factory['id']}/ask", ['message' => $message] + ($conversation ? ['conversation' => $conversation] : []));
+    $conversation = $sent['conversation'];
+    saveLocal($local, $factory['slug'], $conversation);
+
+    if (in_array('--no-wait', $argv, true)) {
+        echo "Sent. Read the answer later with: lsf ask --read\n";
+        exit(0);
+    }
+
+    $waitSeconds = (int) (getenv('LSF_ASK_WAIT') ?: 300);
+    for ($i = 0; $i < $waitSeconds / 2; $i++) {
+        [, $r] = api('GET', "conversations/{$conversation}");
+        if ($r['data']['turn_status'] !== 'thinking') {
+            printAnswer($r['data'], $factory['name']);
+            exit($r['data']['turn_error'] ? 1 : 0);
+        }
+        sleep(2);
+    }
+    fail("The agent is still working. Run again with the same question later, or open it in the browser: lsf open");
 } elseif ($command === 'runs') {
     $project = currentProject($projectFile);
     $factory = currentFactory($project, $argv, $configDir);
@@ -333,5 +399,5 @@ if ($command === 'login') {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: lsf login | init | status | factory list|presets|create|use | run \"...\" | runs | result <id> | open\n";
+    echo "Usage: lsf login | init | status | factory list|presets|create|use | ask \"...\" | run \"...\" | runs | result <id> | open\n";
 }

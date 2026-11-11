@@ -4,31 +4,28 @@ namespace App\Http\Controllers\Factories;
 
 use App\Actions\StartWorkItemRun;
 use App\Http\Controllers\Controller;
-use App\Jobs\ReplyToConversation;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
-use App\Services\Activity;
+use App\Operations\OperationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Laravel\Ai\Contracts\ConversationStore;
-use Laravel\Ai\Models\Conversation as SdkConversation;
 
 class ConversationController extends Controller
 {
-    public function store(Request $request, FactoryInstance $factory, ConversationStore $store): RedirectResponse
+    public function store(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('view', $factory);
-        $agent = $factory->agents()->orderBy('id')->first()
-            ?? throw ValidationException::withMessages(['conversation' => 'This factory has no agent yet.']);
 
-        $conversation = $factory->conversations()->create(['agent_id' => $agent->id, 'started_by_user_id' => $request->user()->id, 'title' => 'New conversation']);
-        $store->storeConversation(SdkConversation::participantType($request->user()), SdkConversation::participantKey($request->user()), $conversation->title, $conversation->id);
+        try {
+            $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($request->user()));
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
+        }
 
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id]);
     }
@@ -38,17 +35,11 @@ class ConversationController extends Controller
         Gate::authorize('view', $factory);
         $data = $request->validate(['message' => ['required', 'string', 'max:8000']]);
 
-        $claimed = Conversation::query()->whereKey($conversation->id)->where('turn_status', '!=', 'thinking')->update([
-            'turn_status' => 'thinking', 'pending_input' => $data['message'], 'turn_error' => null,
-            'title' => $conversation->title === 'New conversation' ? Str::limit($data['message'], 60) : $conversation->title,
-        ]);
-
-        if ($claimed !== 1) {
-            throw ValidationException::withMessages(['message' => 'The agent is still answering the last message.']);
+        try {
+            FactoryOperations::for($factory)->conversationSend(Actor::human($request->user()), $conversation, $data['message']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['message' => $e->getMessage()]);
         }
-
-        ReplyToConversation::dispatch($conversation->id, $request->user()->id, $data['message']);
-        Activity::record($factory, 'conversation.message', 'Message sent: '.Str::limit($data['message'], 80), $request->user(), "conversation:{$conversation->id}");
 
         return back();
     }

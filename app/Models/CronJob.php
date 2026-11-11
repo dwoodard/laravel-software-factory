@@ -15,7 +15,10 @@ final class CronJob extends Model implements ProjectScoped
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'last_run_at' => 'datetime'];
+        return [
+            'enabled' => 'boolean',
+            'last_run_at' => 'datetime',
+        ];
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

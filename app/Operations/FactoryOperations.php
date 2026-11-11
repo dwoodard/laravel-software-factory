@@ -2,14 +2,19 @@
 
 namespace App\Operations;
 
+use App\Jobs\ReplyToConversation;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
+use App\Models\Conversation;
 use App\Models\CronJob;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
+use Illuminate\Support\Str;
+use Laravel\Ai\Contracts\ConversationStore;
+use Laravel\Ai\Models\Conversation as SdkConversation;
 
 /**
  * The shared operations layer for one factory. The browser controllers (people) and the agent tools call
@@ -158,6 +163,41 @@ final class FactoryOperations
         $this->record($actor, 'work-item.created', "Work item created: {$item->title}", "work-item:{$item->id}");
 
         return $item;
+    }
+
+    // --- conversations -------------------------------------------------------------------------------------
+
+    /** Start a conversation with this factory's agent. A person starts it, so their name is on it. */
+    public function conversationStart(Actor $actor): Conversation
+    {
+        $user = $actor->user ?? throw new OperationException('denied', 'Only a person can start a conversation.');
+        $agent = $this->factory->agents()->orderBy('id')->first() ?? throw new OperationException('invalid', 'This factory has no agent yet.');
+
+        $conversation = $this->factory->conversations()->create(['agent_id' => $agent->id, 'started_by_user_id' => $user->id, 'title' => 'New conversation']);
+        app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
+
+        return $conversation;
+    }
+
+    /** Hand a message to the agent. Only one answer is in progress at a time. */
+    public function conversationSend(Actor $actor, Conversation $conversation, string $message): void
+    {
+        $user = $actor->user ?? throw new OperationException('denied', 'Only a person can message the agent.');
+        if ($conversation->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such conversation in this factory.');
+        }
+
+        $claimed = Conversation::query()->whereKey($conversation->id)->where('turn_status', '!=', 'thinking')->update([
+            'turn_status' => 'thinking', 'pending_input' => $message, 'turn_error' => null,
+            'title' => $conversation->title === 'New conversation' ? Str::limit($message, 60) : $conversation->title,
+        ]);
+
+        if ($claimed !== 1) {
+            throw new OperationException('invalid', 'The agent is still answering the last message.');
+        }
+
+        ReplyToConversation::dispatch($conversation->id, $user->id, $message);
+        $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80), "conversation:{$conversation->id}");
     }
 
     // --- agent settings ------------------------------------------------------------------------------------

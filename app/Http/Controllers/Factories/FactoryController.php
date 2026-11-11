@@ -74,7 +74,7 @@ class FactoryController extends Controller
             'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name],
             'agent' => $agent ? ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model')] : null,
             'conversations' => $conversations->map(fn (Conversation $c) => ['id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status])->values(),
-            'conversation' => $conversation ? $this->conversationPayload($conversation) : null,
+            'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
             'can' => ['manage' => Gate::allows('update', $factory)],
@@ -101,7 +101,7 @@ class FactoryController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function conversationPayload(Conversation $conversation): array
+    public static function conversationPayload(Conversation $conversation): array
     {
         $messages = ConversationMessage::query()
             ->where('conversation_id', $conversation->id)->whereIn('role', ['user', 'assistant'])

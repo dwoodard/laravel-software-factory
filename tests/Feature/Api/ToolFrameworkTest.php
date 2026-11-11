@@ -48,7 +48,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(12)->and(ToolDefinition::where('approved', true)->count())->toBe(12)
+    expect(ToolDefinition::count())->toBe(15)->and(ToolDefinition::where('approved', true)->count())->toBe(15)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -167,7 +167,7 @@ test('a preset gives a factory its mission, lifecycle and a real agent prompt', 
     $project = grant(Project::factory()->create(), $me);
     Sanctum::actingAs($me);
 
-    $this->getJson('/api/v1/factory-presets')->assertOk()->assertJsonCount(5, 'data')->assertJsonPath('data.0.key', 'code-review');
+    $this->getJson('/api/v1/factory-presets')->assertOk()->assertJsonCount(6, 'data')->assertJsonPath('data.0.key', 'code-review');
 
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Fix login test', 'slug' => 'fix-login', 'preset' => 'test-fixer'])->assertCreated()
         ->assertJsonPath('data.lifecycle', 'temporary')->json('data.id');

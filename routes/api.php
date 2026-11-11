@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AgentController;
 use App\Http\Controllers\Api\AgentToolController;
 use App\Http\Controllers\Api\ApprovalRequestController;
+use App\Http\Controllers\Api\ConversationController as ConversationApiController;
 use App\Http\Controllers\Api\FactoryInstanceController;
 use App\Http\Controllers\Api\FactoryOpenLinkController;
 use App\Http\Controllers\Api\FactoryRunController;
@@ -34,6 +35,8 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::get('factory-presets', fn () => response()->json(['data' => collect(AgentPresets::all())->map(fn ($p, $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values()]));
     Route::get('factories/{factory}/runs', FactoryRunController::class);
     Route::get('workflow-runs/{workflow_run}/result', WorkflowRunResultController::class);
+    Route::post('factories/{factory}/ask', [ConversationApiController::class, 'ask']);
+    Route::get('conversations/{conversation}', [ConversationApiController::class, 'show']);
     Route::post('factories/{factory}/open-link', FactoryOpenLinkController::class);
     Route::post('work-items/{work_item}/execute', WorkItemExecutionController::class);
     Route::put('agents/{agent}/tools', AgentToolController::class);

@@ -20,6 +20,8 @@ return [
     'default_context_window' => (int) env('LSF_CONTEXT_WINDOW', 8192),
     // Tools a new factory's agent may use from the start. Tools that change things are opt-in.
     'default_tools' => ['list_work_items', 'list_pages', 'read_page', 'list_cron_jobs', 'set_theme', 'get_settings', 'update_settings'],
+    // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
+    'workspaces_path' => env('LSF_WORKSPACES_PATH', storage_path('app/lsf/workspaces')),
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
     'workflow_engine_enabled' => false,

@@ -15,6 +15,9 @@ use App\Tools\Platform\Settings\SetTheme;
 use App\Tools\Platform\Settings\UpdateSettings;
 use App\Tools\Platform\WorkItems\CreateWorkItem;
 use App\Tools\Platform\WorkItems\ListWorkItems;
+use App\Tools\Platform\Workspace\ListFiles;
+use App\Tools\Platform\Workspace\ReadFile;
+use App\Tools\Platform\Workspace\SearchFiles;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\Validator;
 
@@ -22,7 +25,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListFiles::class, ReadFile::class, SearchFiles::class];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array
