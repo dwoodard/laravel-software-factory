@@ -1,7 +1,10 @@
 <?php
 
+use App\Models\Agent;
+use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(fn () => Sanctum::actingAs(User::factory()->create()));
@@ -72,4 +75,23 @@ test('factories support lifecycle and status', function () {
 
     $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Bad', 'slug' => 'bad', 'lifecycle' => 'forever'])
         ->assertUnprocessable();
+});
+
+test('runs and results can be read for the CLI', function () {
+    Queue::fake();
+    $me = auth()->user();
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $me), 'project')->create();
+    Agent::factory()->for($factory, 'factoryInstance')->create(['provider' => 'ollama', 'model' => 'gemma3:4b']);
+    $item = $this->postJson("/api/v1/factories/{$factory->id}/work-items", ['title' => 'Review billing'])->assertCreated()->json('data');
+    $started = $this->postJson("/api/v1/work-items/{$item['id']}/execute")->assertStatus(202)->json('data');
+
+    expect($started['work_item_title'])->toBe('Review billing')->and($started['agent_info']['model'])->toBe('gemma3:4b');
+
+    $this->getJson("/api/v1/factories/{$factory->id}/runs")->assertOk()->assertJsonPath('data.0.id', $started['id'])->assertJsonPath('data.0.work_item_title', 'Review billing');
+    $this->getJson("/api/v1/workflow-runs/{$started['id']}/result")->assertOk()
+        ->assertJsonPath('factory.uuid', $factory->uuid)->assertJsonPath('steps.0.step_key', 'ai')->assertJsonPath('history.0.kind', 'run.started');
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->getJson("/api/v1/factories/{$factory->id}/runs")->assertNotFound();
+    $this->getJson("/api/v1/workflow-runs/{$started['id']}/result")->assertNotFound();
 });

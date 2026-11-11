@@ -14,6 +14,13 @@ class WorkflowRunResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return $this->resource->toArray();
+        $run = $this->resource;
+
+        return $run->toArray() + [
+            'work_item_title' => $run->relationLoaded('workItem') ? $run->workItem->title : null,
+            'agent_info' => $run->relationLoaded('agent') && $run->agent
+                ? ['name' => $run->agent->name, 'runtime' => $run->agent->runtime, 'provider' => $run->agent->provider ?: config('lsf.default_provider'), 'model' => $run->agent->model ?: config('lsf.default_model')]
+                : null,
+        ];
     }
 }

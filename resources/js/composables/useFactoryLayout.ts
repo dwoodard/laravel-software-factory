@@ -40,6 +40,7 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
 };
 
 export const HOTKEYS: [string, string][] = [
+    ['Cmd+K', 'Command palette: jump to any page, work item, conversation or setting (Ctrl+K off macOS)'],
     ['[', 'Show or hide the resources pane'],
     ['\\', 'Show or hide the focus pane'],
     [']', 'Show or hide the agent pane'],

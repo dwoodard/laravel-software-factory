@@ -24,6 +24,6 @@ class WorkItemExecutionController extends Controller
             return response()->json(['message' => 'The factory has no matching agent.'], 422);
         }
 
-        return (new WorkflowRunResource($run))->response()->setStatusCode(202);
+        return (new WorkflowRunResource($run->load(['agent', 'workItem'])))->response()->setStatusCode(202);
     }
 }

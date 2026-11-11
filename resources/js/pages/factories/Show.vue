@@ -2,7 +2,8 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import CommandPalette from '@/components/factory/CommandPalette.vue';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
@@ -10,6 +11,8 @@ import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import SettingsDialog from '@/components/factory/SettingsDialog.vue';
 import { SETTINGS_KEYS, useFactoryLayout } from '@/composables/useFactoryLayout';
+import type { SettingsTab } from '@/composables/useFactoryLayout';
+import type { Command } from '@/lib/palette';
 import type {
     ActivityView,
     AgentSummary,
@@ -77,12 +80,59 @@ const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
 watch(settingsOpen, (open) => open && refresh());
 
+const paletteOpen = ref(false);
+
+const cid = () => (props.conversation ? { conversation: props.conversation.id } : {});
+
+const commands = computed<Command[]>(() => {
+    const list: Command[] = [];
+    const settings: [SettingsTab, string, string][] = [
+        ['agent', 'Agent and prompt', 'S'], ['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T'],
+        ['cron', 'Cron jobs', 'R'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['hotkeys', 'Hotkeys', '?'],
+    ];
+
+    list.push({ id: 'conv:new', group: 'Conversation', label: 'New conversation', run: () => router.post(`${base.value}/conversations`) });
+    for (const c of props.conversations) {
+        list.push({ id: `conv:${c.id}`, group: 'Conversation', label: c.title, run: () => router.get(base.value, { conversation: c.id }) });
+    }
+    props.pages.filter((p) => p.kind === 'page').forEach((p, i) => {
+        list.push({ id: `page:${p.id}`, group: 'Page', label: p.title, hint: i < 9 ? String(i + 1) : undefined, run: () => router.get(base.value, { page: p.id, ...cid() }) });
+    });
+    list.push({ id: 'page:new', group: 'Page', label: 'New page', run: () => router.post(`${base.value}/pages`, { title: 'Untitled page', kind: 'page' }) });
+    for (const w of props.workItems) {
+        list.push({ id: `item:${w.id}`, group: 'Work item', label: w.title, hint: w.status, run: () => router.get(base.value, { item: w.id, ...cid() }) });
+    }
+    if (props.selectedItem) {
+        const id = props.selectedItem.id;
+        list.push({ id: 'item:run', group: 'Work item', label: `Run "${props.selectedItem.title}"`, run: () => router.post(`${base.value}/work-items/${id}/run`, {}, { preserveScroll: true }) });
+    }
+    if (props.page || props.selectedItem) {
+        list.push({ id: 'close', group: 'View', label: 'Close the open page or work item', hint: "'", run: () => router.get(base.value, cid()) });
+    }
+    for (const [tab, label, hint] of settings) list.push({ id: `settings:${tab}`, group: 'Settings', label, hint, run: () => openSettings(tab) });
+    list.push({ id: 'theme', group: 'Settings', label: 'Theme and appearance', run: () => router.get('/settings/appearance') });
+    list.push({ id: 'pane:list', group: 'View', label: 'Toggle the resources pane', hint: '[', run: () => (panels.value.list = !panels.value.list) });
+    list.push({ id: 'pane:focus', group: 'View', label: 'Toggle the focus pane', hint: '\\', run: () => (panels.value.focus = !panels.value.focus) });
+    list.push({ id: 'pane:agent', group: 'View', label: 'Toggle the agent pane', hint: ']', run: () => (panels.value.agent = !panels.value.agent) });
+    list.push({ id: 'factories', group: 'Go to', label: 'All factories', run: () => router.get('/factories') });
+    list.push({ id: 'dashboard', group: 'Go to', label: 'Dashboard', run: () => router.get('/dashboard') });
+
+    return list;
+});
+
 function pageSend(message: string, pageId: number) {
     if (!props.conversation) return;
     router.post(`${base.value}/pages/${pageId}/send`, { message, conversation: props.conversation.id }, { preserveScroll: true });
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+    // Cmd+K opens the command palette from anywhere, including while typing.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        paletteOpen.value = !paletteOpen.value;
+        return;
+    }
+
     // Cmd+, (Ctrl+, elsewhere) opens settings from anywhere, including while typing.
     if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
@@ -126,6 +176,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <span>{{ factory.name }} · {{ factory.project }}</span>
             <span class="flex items-center gap-3">
                 <span v-if="pendingApprovals" class="text-amber-600">{{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting</span>
+                <button class="underline" @click="paletteOpen = true">Commands (⌘K)</button>
                 <button class="underline" @click="openSettings()">Settings (⌘,)</button>
             </span>
         </div>
@@ -151,6 +202,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             </template>
         </div>
     </div>
+
+    <CommandPalette v-model:open="paletteOpen" :commands="commands" />
 
     <SettingsDialog
         v-model:open="settingsOpen"
