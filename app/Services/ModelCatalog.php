@@ -32,7 +32,7 @@ class ModelCatalog
     {
         $providers = [];
 
-        foreach (array_keys(config('ai.providers')) as $name) {
+        foreach (array_map(strval(...), array_keys(config('ai.providers'))) as $name) {
             $driver = config("ai.providers.{$name}.driver");
 
             if (! in_array($driver, ['ollama', 'anthropic', 'gemini', ...array_keys(self::COMPATIBLE)], true)) {
