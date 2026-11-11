@@ -57,12 +57,10 @@ final class CodexCliRuntime extends CliRuntime
         return 'codex';
     }
 
-    /** Codex has no system prompt slot here, so the agent's instructions lead the first message of a conversation. */
+    /** Codex has no system prompt slot here, so the instructions lead the first message of a conversation. */
     protected function prompt(Agent $agent, string $message, ?string $session, array $images): string
     {
-        $instructions = trim((string) $agent->instructions);
-
-        return $session || $instructions === '' ? $message : "{$instructions}\n\n---\n\n{$message}";
+        return $session ? $message : $this->instructions($agent)."\n\n---\n\n{$message}";
     }
 
     protected function command(Agent $agent, ?string $session, array $images, bool $persist): array

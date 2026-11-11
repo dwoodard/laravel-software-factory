@@ -24,6 +24,15 @@ use RuntimeException;
  */
 abstract class CliRuntime implements AgentRuntime
 {
+    /** Told to every CLI agent. Without it a model tries to reach the factory from its sandbox and invents commands when that fails. */
+    private const NOTE = 'You run as a read-only command line agent inside a software factory. You have no factory tools, no network and no way to change your own settings, so do not try to reach the factory server or run its commands. If someone asks you to switch your model or runtime, tell them to use the model dropdown under the message box, or Settings, Model.';
+
+    /** The agent's own instructions, then what it is and is not able to do here. */
+    final protected function instructions(Agent $agent): string
+    {
+        return trim(trim((string) $agent->instructions)."\n\n".self::NOTE);
+    }
+
     /** The command a person runs in a terminal, as the server user, to sign this CLI in. */
     abstract public function signInCommand(): string;
 

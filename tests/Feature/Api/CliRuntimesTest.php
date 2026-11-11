@@ -58,7 +58,7 @@ test('a first turn runs read-only with the prompt on stdin, stores both messages
             && ! in_array('--dangerously-bypass-approvals-and-sandbox', $command, true)
             && in_array('--model', $command, true) && in_array('gpt-5-codex', $command, true)
             && end($command) === '-' && ! in_array('--ephemeral', $command, true)
-            && str_starts_with($process->input, 'Be brief.') && str_ends_with($process->input, 'What is in app/?');
+            && str_starts_with($process->input, 'Be brief.') && str_contains($process->input, 'model dropdown') && str_ends_with($process->input, 'What is in app/?');
     });
 
     $messages = ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('created_at')->orderBy('id')->get();
@@ -145,7 +145,7 @@ test('a claude turn is limited to read tools, takes the prompt on stdin and stor
 
         return $c[1] === '-p' && $at('--tools') === 'Read,Grep,Glob' && $at('--permission-mode') === 'dontAsk'
             && in_array('--strict-mcp-config', $c, true) && $at('--setting-sources') === ''
-            && $at('--model') === 'claude-sonnet-5-5' && $at('--append-system-prompt') === 'Be brief.'
+            && $at('--model') === 'claude-sonnet-5-5' && str_starts_with($at('--append-system-prompt'), 'Be brief.') && str_contains($at('--append-system-prompt'), 'model dropdown')
             && ! in_array('--resume', $c, true) && ! in_array('--dangerously-skip-permissions', $c, true)
             && $process->input === 'What is in app/?';
     });
