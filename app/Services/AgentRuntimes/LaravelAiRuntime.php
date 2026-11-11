@@ -78,6 +78,10 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
      */
     public function runSubagent(SubagentRun $run): string
     {
+        // A run started by an agent runs as that agent. If it was deleted, the tools were checked against it, so do not run as another.
+        if ($run->parent_agent_id === null && str_starts_with($run->spawned_by, 'agent:')) {
+            throw new RuntimeException('The agent that started this subagent no longer exists.');
+        }
         $agent = ($run->parentAgent ?? $run->factoryInstance->agents()->orderBy('id')->first()) ?? throw new RuntimeException('This factory has no agent to run the subagent as.');
         $agent->instructions = $run->instructions ?: $agent->instructions;
         $agent->model = $run->model ?: $agent->model;
@@ -94,7 +98,7 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
             $run->prompt,
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),
-        ), $agent);
+        ), $agent, null, $run->id);
 
         return MessagePresenter::stripLeak((string) $response);
     }

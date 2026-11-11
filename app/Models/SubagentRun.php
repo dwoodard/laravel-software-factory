@@ -64,7 +64,7 @@ final class SubagentRun extends Model implements ProjectScoped
      *
      * @return array<string, mixed>
      */
-    public function view(bool $withCalls = false): array
+    public function view(bool $withCalls = false, bool $withPayloads = true): array
     {
         $view = [
             'id' => $this->id, 'status' => $this->status, 'prompt' => $this->prompt, 'spawned_by' => $this->spawned_by,
@@ -75,7 +75,9 @@ final class SubagentRun extends Model implements ProjectScoped
         ];
 
         if ($withCalls) {
-            $view['tool_calls'] = $this->toolCalls()->orderBy('id')->limit(100)->get(['tool', 'status', 'input', 'output', 'error', 'duration_ms'])->toArray();
+            // What a tool read or returned can be anything the agent could reach, so only an owner sees it. Members see which tools ran.
+            $columns = $withPayloads ? ['tool', 'status', 'input', 'output', 'error', 'duration_ms'] : ['tool', 'status', 'duration_ms'];
+            $view['tool_calls'] = $this->toolCalls()->orderBy('id')->limit(100)->get($columns)->toArray();
         }
 
         return $view;

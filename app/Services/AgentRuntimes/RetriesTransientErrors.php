@@ -5,6 +5,7 @@ namespace App\Services\AgentRuntimes;
 use App\Models\Agent;
 use App\Models\ToolCall;
 use App\Tools\ToolRegistry;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Sleep;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Models\ConversationMessage;
@@ -23,17 +24,17 @@ final class RetriesTransientErrors
     /**
      * @param  callable(): mixed  $attempt
      */
-    public function run(callable $attempt, Agent $agent, ?string $conversationId = null): mixed
+    public function run(callable $attempt, Agent $agent, ?string $conversationId = null, ?int $subagentRunId = null): mixed
     {
         for ($try = 1; ; $try++) {
-            $lastCall = (int) ToolCall::query()->where('agent_id', $agent->id)->max('id');
+            $lastCall = (int) $this->calls($agent, $subagentRunId)->max('id');
             $known = $conversationId ? ConversationMessage::query()->where('conversation_id', $conversationId)->pluck('id')->all() : [];
 
             try {
                 return $attempt();
             } catch (Throwable $e) {
                 $wait = $this->waitFor($e);
-                if ($try >= self::ATTEMPTS || $wait === null || $this->changedSomething($agent, $lastCall)) {
+                if ($try >= self::ATTEMPTS || $wait === null || $this->changedSomething($agent, $lastCall, $subagentRunId)) {
                     throw $e;
                 }
 
@@ -47,6 +48,13 @@ final class RetriesTransientErrors
         }
     }
 
+    /** The calls this attempt could have made: a subagent's own, or the agent's. A subagent shares its parent's agent record, so the parent's concurrent calls must not count. */
+    /** @return Builder<ToolCall> */
+    private function calls(Agent $agent, ?int $subagentRunId): Builder
+    {
+        return $subagentRunId ? ToolCall::query()->where('subagent_run_id', $subagentRunId) : ToolCall::query()->where('agent_id', $agent->id)->whereNull('subagent_run_id');
+    }
+
     /** Seconds to wait before trying again (times the attempt number), or null when this failure is not worth retrying. */
     private function waitFor(Throwable $e): ?int
     {
@@ -58,9 +66,9 @@ final class RetriesTransientErrors
     }
 
     /** True when the failed attempt ran a tool that changes things. Replaying that could do it twice. */
-    private function changedSomething(Agent $agent, int $afterId): bool
+    private function changedSomething(Agent $agent, int $afterId, ?int $subagentRunId): bool
     {
-        return ToolCall::query()->where('agent_id', $agent->id)->where('id', '>', $afterId)->where('status', 'completed')->pluck('tool')
+        return $this->calls($agent, $subagentRunId)->where('id', '>', $afterId)->where('status', 'completed')->pluck('tool')
             ->contains(fn (string $tool) => ToolRegistry::find($tool)?->readOnly() === false);
     }
 }

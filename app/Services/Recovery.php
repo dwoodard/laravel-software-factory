@@ -64,14 +64,14 @@ class Recovery
 
     /**
      * A subagent run is never re-run, because a retry could repeat a tool that already changed something. One that is
-     * still running well past its own deadline, or one that was never picked up, is failed and reported to its parent.
+     * still running well past its own deadline, or one that waited in the queue longer than a stale turn would, is failed and reported to its parent.
      */
     public function settleSubagents(): int
     {
         $grace = 60;
         $stuck = SubagentRun::query()->where(fn ($q) => $q
             ->where(fn ($q) => $q->where('status', 'running')->where('deadline_at', '<', now()->subSeconds($grace)))
-            ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subSeconds(config('lsf.requeue_pending_after_seconds')))))
+            ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))))
             ->get();
 
         $failed = 0;

@@ -56,7 +56,9 @@ class FactoryController extends Controller
     /** @return list<array<string, mixed>> */
     public static function subagentsPayload(FactoryInstance $factory): array
     {
-        return array_values(FactoryOperations::for($factory)->subagentList(20)->map(fn ($run) => $run->view(withCalls: true))->all());
+        $owner = Gate::allows('update', $factory);
+
+        return array_values(FactoryOperations::for($factory)->subagentList(20)->map(fn ($run) => $run->view(withCalls: true, withPayloads: $owner))->all());
     }
 
     /** @return array<int, array<string, mixed>> */

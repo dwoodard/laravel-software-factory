@@ -53,7 +53,10 @@ class ToolExecutor
         }
     }
 
-    /** A subagent stops when it is cancelled, out of time or out of tool calls. Its limits are checked here, on the server, on every call. */
+    /**
+     * A subagent stops when it is cancelled, out of time or out of tool calls. This is checked here, on the server, at every
+     * tool call. Time spent inside one model call is not interrupted: the job's own timeout (the run's limit plus 30 seconds) ends that.
+     */
     private function subagentStop(ToolContext $context): ?string
     {
         $run = $context->subagentRun?->fresh();

@@ -50,7 +50,7 @@ class SubagentRunController extends Controller
     {
         Gate::authorize('view', $subagentRun);
 
-        return response()->json(['data' => $subagentRun->view(withCalls: true)]);
+        return response()->json(['data' => $subagentRun->view(withCalls: true, withPayloads: Gate::allows('update', $subagentRun))]);
     }
 
     public function cancel(Request $request, SubagentRun $subagentRun): JsonResponse

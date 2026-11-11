@@ -1,5 +1,6 @@
 <?php
 
+use App\Agents\FactoryAgent;
 use App\Contracts\AgentRuntime;
 use App\Contracts\SubagentRuntime;
 use App\Jobs\ResumeConversation;
@@ -302,15 +303,15 @@ test('get_subagent_run reads one run of this factory and never waits', function 
 
 test('recovery fails a subagent stuck past its deadline or never picked up, and reports it, but spares live ones', function () {
     Queue::fake();
-    config(['lsf.requeue_pending_after_seconds' => 300]);
+    config(['lsf.stale_after_seconds' => 600]);
     [$factory, $agent] = subFactory();
     $user = User::factory()->create();
     $conversation = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 'c']);
     $stuck = makeRun($factory, $agent, ['deadline_at' => now()->subMinutes(5), 'conversation_id' => $conversation->id, 'user_id' => $user->id]);
-    $lost = makeRun($factory, $agent, ['status' => 'pending', 'created_at' => now()->subMinutes(10)]);
+    $lost = makeRun($factory, $agent, ['status' => 'pending', 'created_at' => now()->subMinutes(11)]);
     $live = makeRun($factory, $agent, ['deadline_at' => now()->addMinutes(2)]);
     $justLate = makeRun($factory, $agent, ['deadline_at' => now()->subSeconds(20)]);
-    $fresh = makeRun($factory, $agent, ['status' => 'pending']);
+    $fresh = makeRun($factory, $agent, ['status' => 'pending', 'created_at' => now()->subMinutes(6)]);
 
     $result = app(Recovery::class)->run();
 
@@ -463,4 +464,66 @@ test('the list of runs counts tool calls in one query, not one per run', functio
     DB::disableQueryLog();
 
     expect($views)->toHaveCount(5)->and($counts)->toBe(1);
+});
+
+test('a subagent is only offered the tools it was handed, even though its parent has more', function () {
+    [$factory, $agent] = subFactory(['list_pages', 'list_work_items']);
+    $agent->update(['provider' => 'anthropic']);
+    $run = makeRun($factory, $agent->fresh(), ['tools' => ['list_pages']]);
+    $names = fn (?SubagentRun $run) => collect((new FactoryAgent($agent->fresh(), new ToolContext($factory, $agent->fresh(), null, null, $run)))->tools())->map->name()->sort()->values()->all();
+
+    expect($names(null))->toBe(['list_pages', 'list_work_items'])->and($names($run))->toBe(['list_pages']);
+});
+
+test('runSubagent runs the prompt as the parent agent with the run overrides, without saving them', function () {
+    [$factory, $agent] = subFactory();
+    $agent->update(['provider' => 'anthropic', 'instructions' => 'Original instructions', 'model' => 'parent-model']);
+    config(['ai.providers.anthropic.key' => 'test-key', 'lsf.model_loading.enabled' => false]);
+    FactoryAgent::fake(['A fake answer']);
+    $run = makeRun($factory, $agent, ['instructions' => 'Be brief', 'model' => 'run-model', 'prompt' => 'Count the pages']);
+
+    $text = app(LaravelAiRuntime::class)->runSubagent($run);
+
+    expect($text)->toBe('A fake answer')->and($agent->fresh()->instructions)->toBe('Original instructions')->and($agent->fresh()->model)->toBe('parent-model');
+    FactoryAgent::assertPrompted('Count the pages');
+});
+
+test('a subagent started by an agent that was since deleted does not run as a different agent', function () {
+    [$factory, $agent] = subFactory();
+    $agent->update(['provider' => 'anthropic']);
+    config(['ai.providers.anthropic.key' => 'test-key', 'lsf.model_loading.enabled' => false]);
+    FactoryAgent::fake(['should not run']);
+    $other = Agent::factory()->for($factory, 'factoryInstance')->create(['provider' => 'anthropic']);
+    $run = makeRun($factory, $agent, ['spawned_by' => 'agent:Ada']);
+    $agent->delete();
+
+    expect(fn () => app(LaravelAiRuntime::class)->runSubagent($run->fresh()))->toThrow(RuntimeException::class, 'no longer exists');
+    FactoryAgent::assertNotPrompted('Look around');
+    expect($other->exists)->toBeTrue();
+});
+
+test('the job timeout follows the run limit plus 30 seconds', function () {
+    [$factory, $agent] = subFactory();
+    $run = makeRun($factory, $agent, ['timeout_seconds' => 45, 'status' => 'pending']);
+
+    expect((new RunSubagent($run->id))->timeout)->toBe(75);
+});
+
+test('a member sees which tools a subagent ran, but not what they read or returned, while an owner sees both', function () {
+    [$factory, $agent] = subFactory();
+    $owner = User::factory()->create();
+    $member = User::factory()->create();
+    grant($factory->project, $owner, 'owner');
+    grant($factory->project, $member, 'member');
+    $run = makeRun($factory, $agent);
+    app(ToolExecutor::class)->execute(app(ListPages::class), new ToolContext($factory, $agent, null, null, $run), []);
+
+    $this->actingAs($member)->getJson("/factories/{$factory->uuid}/settings")->assertOk()
+        ->assertJsonPath('subagents.0.tool_calls.0.tool', 'list_pages')->assertJsonMissingPath('subagents.0.tool_calls.0.output')->assertJsonMissingPath('subagents.0.tool_calls.0.input');
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->assertJsonPath('subagents.0.tool_calls.0.output.pages', []);
+
+    Sanctum::actingAs($member);
+    $this->getJson("/api/v1/subagents/{$run->id}")->assertOk()->assertJsonMissingPath('data.tool_calls.0.output');
+    Sanctum::actingAs($owner);
+    $this->getJson("/api/v1/subagents/{$run->id}")->assertOk()->assertJsonPath('data.tool_calls.0.output.pages', []);
 });

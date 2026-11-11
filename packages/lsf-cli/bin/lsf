@@ -399,17 +399,20 @@ if ($command === 'login') {
         }
     }
 } elseif ($command === 'subagents') {
-    $project = currentProject($projectFile);
-    $factory = currentFactory($project, $argv, $configDir);
     $sub = $argv[2] ?? 'list';
     if ($sub === 'run') {
-        $prompt = $argv[3] ?? fail('Usage: lsf subagents run "task" [--tools=a,b] [--factory=slug]');
+        $project = currentProject($projectFile);
+        $factory = currentFactory($project, $argv, $configDir);
+        $prompt = null;
         $tools = [];
-        foreach (array_slice($argv, 4) as $a) {
+        foreach (array_slice($argv, 3) as $a) {
             if (str_starts_with($a, '--tools=')) {
                 $tools = array_values(array_filter(explode(',', substr($a, 8))));
+            } elseif (! str_starts_with($a, '--')) {
+                $prompt ??= $a;
             }
         }
+        $prompt ?? fail('Usage: lsf subagents run "task" [--tools=a,b] [--factory=slug]');
         [, $r] = api('POST', "factories/{$factory['id']}/subagents", ['prompt' => $prompt, 'tools' => $tools]);
         echo "Started subagent run {$r['data']['id']} ({$r['data']['status']}). Read it with: lsf subagents show {$r['data']['id']}\n";
     } elseif ($sub === 'show') {
@@ -427,6 +430,8 @@ if ($command === 'login') {
         [, $r] = api('POST', 'subagents/'.(int) $id.'/cancel');
         echo "Run {$r['data']['id']} is {$r['data']['status']}.\n";
     } else {
+        $project = currentProject($projectFile);
+        $factory = currentFactory($project, $argv, $configDir);
         [, $list] = api('GET', "factories/{$factory['id']}/subagents");
         if (! $list['data']) {
             echo "No subagent runs yet. Start one with: lsf subagents run \"...\"\n";

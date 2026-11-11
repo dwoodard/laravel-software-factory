@@ -22,9 +22,10 @@ class RunSubagent implements ShouldQueue
 
     public int $tries = 1;
 
-    // The run's own time limit plus 30 seconds. Horizon's supervisor timeout (config/horizon.php) must be at least this, and
-    // so must the queue connection's retry_after: Redis has 960, the database connection only 90, so on it a run longer
-    // than 90 seconds is treated as lost and failed. Horizon needs Redis anyway.
+    // Set in the constructor to the run's own time limit plus 30 seconds, so the job is killed shortly after the deadline even
+    // if the model call never returns. Horizon's supervisor timeout (config/horizon.php) must be at least the configured
+    // ceiling plus 30, and so must the queue connection's retry_after: Redis has 960, the database connection only 90, so on
+    // it a run longer than 90 seconds is treated as lost and failed. Horizon needs Redis anyway.
     public int $timeout = 330;
 
     public bool $failOnTimeout = true;
@@ -33,7 +34,7 @@ class RunSubagent implements ShouldQueue
     {
         $this->onQueue(self::QUEUE);
         $this->afterCommit();
-        $this->timeout = (int) config('lsf.subagents.timeout_seconds') + 30;
+        $this->timeout = (int) (SubagentRun::query()->whereKey($runId)->value('timeout_seconds') ?? config('lsf.subagents.timeout_seconds')) + 30;
     }
 
     /** @return list<string> */

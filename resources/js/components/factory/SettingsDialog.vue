@@ -335,7 +335,7 @@ const err = (key: string) => props.errors[key];
                     <!-- Subagents -->
                     <div v-else-if="tab === 'subagents'" class="space-y-3">
                         <p class="text-muted-foreground">
-                            One-off agents the main agent starts for a single task. Each runs with only the tools it was handed and stops at its limits:
+                            One-off agents the main agent starts for a single task. Each runs with only the tools it was handed. The tool call limit and time limit are checked at every tool call, and a job that overruns its time is cut off shortly after:
                             {{ subagentDefaults?.max_tool_calls ?? '?' }} tool calls, {{ subagentDefaults?.timeout_seconds ?? '?' }} seconds, {{ subagentDefaults?.max_concurrent ?? '?' }} at a time.
                             The limits are set on the server.
                         </p>
