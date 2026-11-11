@@ -155,7 +155,7 @@ watch(
 </script>
 
 <template>
-    <section class="flex min-h-0 flex-col border-l" aria-label="Agent">
+    <section class="relative z-10 flex min-h-0 flex-col border-l bg-background" aria-label="Agent">
         <header class="flex flex-col gap-2 border-b px-4 py-3">
             <div class="flex items-center justify-between text-sm">
                 <span class="font-semibold">{{ agent?.name ?? 'No agent' }}</span>

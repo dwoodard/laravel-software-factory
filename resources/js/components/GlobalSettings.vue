@@ -40,6 +40,19 @@ const COMMANDS: [SettingsTab, string, string][] = [
 ];
 registerCommands(() => COMMANDS.map(([t, label, hint]): Command => ({ id: `settings:${t}`, group: 'Settings', label, hint, run: () => openSettings(t) })));
 
+// Esc closes settings, including while a field inside has focus. Another dialog on top (a confirmation) gets Esc first.
+useEventListener(
+    window,
+    'keydown',
+    (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || !open.value || e.defaultPrevented) return;
+        if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+        e.preventDefault();
+        open.value = false;
+    },
+    { capture: true },
+);
+
 // Cmd+, opens settings from anywhere, including while typing. The letter keys work when no field has focus.
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === ',') {

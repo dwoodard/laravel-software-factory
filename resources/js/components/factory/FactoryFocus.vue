@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { toast } from 'vue-sonner';
 import { Badge } from '@/components/ui/badge';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/composables/useConfirm';
-import { buildFrameHtml, parseFrameMessage } from '@/lib/frame';
+import { ago } from '@/lib/time';
+import { buildFrameHtml, isFrameEscape, parseFrameMessage } from '@/lib/frame';
 import { plainTitle } from '@/lib/markdown';
 import type { AgentSummary, FactorySummary, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
 
@@ -24,6 +26,13 @@ const run = () => {
     if (props.item) router.post(`${props.base}/work-items/${props.item.id}/run`, {}, { preserveScroll: true });
 };
 
+// Set the item aside without running it. The record keeps it, the list does not.
+const dismiss = async () => {
+    if (!props.item) return;
+    const ok = await confirmAction({ title: `Dismiss "${plainTitle(props.item.title)}"?`, description: 'It leaves the list without being run.', confirmLabel: 'Dismiss' });
+    if (ok) router.post(`${props.base}/work-items/${props.item.id}/dismiss`, {}, { preserveScroll: true, onError: (e) => toast.error(e.dismiss ?? 'Could not dismiss this work item.') });
+};
+
 const frame = ref<HTMLIFrameElement>();
 const editing = ref(false);
 const draft = ref({ title: '', html: '' });
@@ -31,12 +40,13 @@ const draft = ref({ title: '', html: '' });
 const doc = computed(() => {
     if (!props.page || props.page.kind !== 'page') return null;
     const style = getComputedStyle(document.body);
-    return buildFrameHtml(props.page.html, { fg: style.color, accent: style.color });
+    return buildFrameHtml(props.page.html, { fg: style.color, accent: style.color, bg: style.backgroundColor });
 });
 
 // Only the sandboxed frame's own window can send. What it says is untrusted input to the agent.
 function onMessage(e: MessageEvent) {
     if (!props.page || e.source !== frame.value?.contentWindow) return;
+    if (isFrameEscape(e.data)) return frame.value?.blur();
     const message = parseFrameMessage(e.data);
     if (message) emit('page-send', message, props.page.id);
 }
@@ -84,6 +94,9 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                 <div>
                     <h2 class="text-lg font-semibold">{{ plainTitle(item.title) }}</h2>
                     <Badge variant="secondary" class="mt-1">{{ item.status }}</Badge>
+                    <span v-if="item.created_at" class="ml-2 text-xs text-muted-foreground" :title="time(item.created_at)">
+                        created {{ ago(item.created_at) === 'now' ? 'just now' : `${ago(item.created_at)} ago` }}
+                    </span>
                     <Link
                         v-if="item.conversation_id"
                         :href="`${base}?conversation=${item.conversation_id}&item=${item.id}`"
@@ -92,7 +105,10 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                         from conversation
                     </Link>
                 </div>
-                <Button :disabled="!agent" @click="run">Run</Button>
+                <div class="flex gap-2">
+                    <Button variant="outline" @click="dismiss">Dismiss</Button>
+                    <Button :disabled="!agent" @click="run">Run</Button>
+                </div>
             </div>
             <MarkdownContent v-if="item.description" :source="item.description" class="mt-4 text-sm" />
 

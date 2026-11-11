@@ -144,17 +144,82 @@
 
 /* Named factory themes. The factory page sets data-theme on <html>. Each one overrides the dark tokens. */
 [data-theme='midnight'] {
+    color-scheme: dark;
     --background: #0a0c16; --foreground: #e6e9f5; --card: #0f1220; --card-foreground: #e6e9f5;
     --popover: #0f1220; --popover-foreground: #e6e9f5; --primary: #8ab4ff; --primary-foreground: #07101f;
     --secondary: #151a2d; --secondary-foreground: #e6e9f5; --muted: #151a2d; --muted-foreground: #7f89ad;
     --accent: #151a2d; --accent-foreground: #e6e9f5; --border: #232a44; --input: #232a44; --ring: #8ab4ff;
     --sidebar: #0f1220; --sidebar-foreground: #e6e9f5; --sidebar-border: #232a44;
+    --sidebar-primary: #8ab4ff; --sidebar-primary-foreground: #07101f; --sidebar-accent: #1a2040; --sidebar-accent-foreground: #e6e9f5; --sidebar-ring: #8ab4ff;
+    --destructive: #f0626f; --destructive-foreground: #ffffff;
+    --chart-1: #8ab4ff; --chart-2: #b79cff; --chart-3: #6fd6c9; --chart-4: #ffc46b; --chart-5: #ff8aa1;
 }
 
 [data-theme='deep-ocean'] {
+    color-scheme: dark;
     --background: #071419; --foreground: #def2f4; --card: #0b1d24; --card-foreground: #def2f4;
     --popover: #0b1d24; --popover-foreground: #def2f4; --primary: #34d3c0; --primary-foreground: #04201c;
     --secondary: #10272f; --secondary-foreground: #def2f4; --muted: #10272f; --muted-foreground: #6f9aa4;
     --accent: #10272f; --accent-foreground: #def2f4; --border: #1b3a45; --input: #1b3a45; --ring: #34d3c0;
     --sidebar: #0b1d24; --sidebar-foreground: #def2f4; --sidebar-border: #1b3a45;
+    --sidebar-primary: #34d3c0; --sidebar-primary-foreground: #04201c; --sidebar-accent: #15333d; --sidebar-accent-foreground: #def2f4; --sidebar-ring: #34d3c0;
+    --destructive: #f2686a; --destructive-foreground: #ffffff;
+    --chart-1: #34d3c0; --chart-2: #4aa8ff; --chart-3: #8be28b; --chart-4: #ffd166; --chart-5: #ff8f70;
+}
+
+[data-theme='neon-blue'] {
+    color-scheme: dark;
+    --background: #05070f; --foreground: #e4f0ff; --card: #090d1a; --card-foreground: #e4f0ff;
+    --popover: #090d1a; --popover-foreground: #e4f0ff; --primary: #2e9bff; --primary-foreground: #020813;
+    --secondary: #0e1630; --secondary-foreground: #e4f0ff; --muted: #0e1630; --muted-foreground: #6f8fc4;
+    --accent: #0e1630; --accent-foreground: #e4f0ff; --border: #17306b; --input: #17306b; --ring: #2e9bff;
+    --sidebar: #090d1a; --sidebar-foreground: #e4f0ff; --sidebar-border: #17306b;
+    --sidebar-primary: #2e9bff; --sidebar-primary-foreground: #020813; --sidebar-accent: #11204a; --sidebar-accent-foreground: #e4f0ff; --sidebar-ring: #2e9bff;
+    --destructive: #ff4d6d; --destructive-foreground: #ffffff;
+    --chart-1: #2e9bff; --chart-2: #00e5ff; --chart-3: #7a5cff; --chart-4: #ff3df2; --chart-5: #39ff9c;
+}
+
+[data-theme='light-green'] {
+    color-scheme: light;
+    --background: #f6fbf6; --foreground: #14281b; --card: #ffffff; --card-foreground: #14281b;
+    --popover: #ffffff; --popover-foreground: #14281b; --primary: #1f9d55; --primary-foreground: #ffffff;
+    --secondary: #e6f4ea; --secondary-foreground: #14281b; --muted: #e6f4ea; --muted-foreground: #5b7566;
+    --accent: #dcf0e2; --accent-foreground: #14281b; --border: #cfe5d6; --input: #cfe5d6; --ring: #1f9d55;
+    --sidebar: #edf7f0; --sidebar-foreground: #14281b; --sidebar-border: #cfe5d6;
+    --sidebar-primary: #1f9d55; --sidebar-primary-foreground: #ffffff; --sidebar-accent: #dcf0e2; --sidebar-accent-foreground: #14281b; --sidebar-ring: #1f9d55;
+    --destructive: #d93b3b; --destructive-foreground: #ffffff;
+    --chart-1: #1f9d55; --chart-2: #2a8fbd; --chart-3: #d9a21b; --chart-4: #8a5cc2; --chart-5: #d9573b;
+}
+
+[data-theme='sunset'] {
+    color-scheme: dark;
+    --background: #150d14; --foreground: #fbeee6; --card: #1d121c; --card-foreground: #fbeee6;
+    --popover: #1d121c; --popover-foreground: #fbeee6; --primary: #ff8a4c; --primary-foreground: #2a1006;
+    --secondary: #2a1a28; --secondary-foreground: #fbeee6; --muted: #2a1a28; --muted-foreground: #b4919a;
+    --accent: #2a1a28; --accent-foreground: #fbeee6; --border: #43283d; --input: #43283d; --ring: #ff8a4c;
+    --sidebar: #1d121c; --sidebar-foreground: #fbeee6; --sidebar-border: #43283d;
+    --sidebar-primary: #ff8a4c; --sidebar-primary-foreground: #2a1006; --sidebar-accent: #35203a; --sidebar-accent-foreground: #fbeee6; --sidebar-ring: #ff8a4c;
+    --destructive: #ff4f5e; --destructive-foreground: #ffffff;
+    --chart-1: #ff8a4c; --chart-2: #ff5c8a; --chart-3: #ffc857; --chart-4: #b86bff; --chart-5: #5cc8c0;
+}
+
+/* neon-blue glow on highlights: primary buttons, focus rings, badges, selected text. */
+[data-theme='neon-blue'] [data-slot='button'].bg-primary,
+[data-theme='neon-blue'] [data-slot='badge'].bg-primary {
+    box-shadow: 0 0 6px rgb(46 155 255 / 0.7), 0 0 18px rgb(46 155 255 / 0.4);
+}
+
+[data-theme='neon-blue'] [data-slot='button'].bg-primary:hover {
+    box-shadow: 0 0 8px rgb(46 155 255 / 0.9), 0 0 26px rgb(46 155 255 / 0.55);
+}
+
+[data-theme='neon-blue'] [data-slot='button']:focus-visible,
+[data-theme='neon-blue'] [data-slot='input']:focus-visible,
+[data-theme='neon-blue'] textarea:focus-visible {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 1px var(--ring), 0 0 14px rgb(46 155 255 / 0.65);
+}
+
+[data-theme='neon-blue'] .text-primary {
+    text-shadow: 0 0 10px rgb(46 155 255 / 0.55);
 }

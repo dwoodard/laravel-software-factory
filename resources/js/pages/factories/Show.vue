@@ -10,7 +10,7 @@ import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import { registerCommands, useCommandPalette } from '@/composables/useCommandPalette';
-import { useFactoryLayout } from '@/composables/useFactoryLayout';
+import { SPLIT, useFactoryLayout } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type {
@@ -47,7 +47,7 @@ const props = defineProps<{
     active: boolean;
 }>();
 
-const { panels, sizes, resize, reset } = useFactoryLayout();
+const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } = useFactoryLayout();
 const { currentFactory, lastFactory, openSettings } = useSettingsDialog();
 
 // Tell the app-wide settings popup which factory this page is.
@@ -58,11 +58,17 @@ const base = computed(() => `/factories/${props.factory.uuid}`);
 const errors = computed(() => usePage().props.errors as Record<string, string>);
 
 const columns = computed(() => {
+    // Without the focus pane, the side panes share the whole width.
+    if (!panels.value.focus) {
+        if (panels.value.list && panels.value.agent) return `min(${split.value}px, calc(100% - ${SPLIT.min}px)) 6px minmax(0,1fr)`;
+        return 'minmax(0,1fr)';
+    }
+
     const parts: string[] = [];
-    if (panels.value.list) parts.push(`${sizes.value.list}px`, '4px');
+    if (panels.value.list) parts.push(`${sizes.value.list}px`, '6px');
     parts.push('minmax(0,1fr)');
-    if (panels.value.agent) parts.push('4px', `${sizes.value.agent}px`);
-    return panels.value.focus ? parts.join(' ') : parts.filter((p) => p !== 'minmax(0,1fr)').join(' ') + ' minmax(0,1fr)';
+    if (panels.value.agent) parts.push('6px', `${sizes.value.agent}px`);
+    return parts.join(' ');
 });
 
 // What the page needs again after something changed.
@@ -131,7 +137,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     const el = e.target as HTMLElement;
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 
-    if (e.key === 'Escape' && typing) return el.blur();
+    // Esc drops focus from anything (field, button, link) so the hotkeys work again.
+    if (e.key === 'Escape') return el !== document.body && el.blur();
     if (typing || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable) return;
 
     if (e.key === '[') panels.value.list = !panels.value.list;
@@ -175,12 +182,12 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :selected-page-id="page?.id ?? null"
                     :conversation-id="conversation?.id ?? null"
                 />
-                <PaneResizer @move="resize('list', $event)" @reset="reset('list')" />
+                <PaneResizer v-if="panels.focus" @move="resize('list', $event)" @reset="reset('list')" />
+                <PaneResizer v-else-if="panels.agent" @move="resizeSplit" @reset="resetSplit" />
             </template>
             <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :item="selectedItem" :page="page" @page-send="pageSend" />
-            <div v-else />
             <template v-if="panels.agent">
-                <PaneResizer @move="resize('agent', -$event)" @reset="reset('agent')" />
+                <PaneResizer v-if="panels.focus" @move="resize('agent', -$event)" @reset="reset('agent')" />
                 <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" :can-manage="can.manage" />
             </template>
         </div>

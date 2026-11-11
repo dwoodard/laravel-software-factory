@@ -53,6 +53,7 @@ export type WorkItemSummary = {
     status: string;
     conversation_id: string | null;
     runs: number;
+    created_at: string | null;
 };
 
 export type StepView = {
@@ -79,6 +80,7 @@ export type SelectedItem = {
     description: string | null;
     status: string;
     conversation_id: string | null;
+    created_at: string | null;
     runs: RunView[];
 };
 

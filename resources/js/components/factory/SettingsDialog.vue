@@ -172,13 +172,13 @@ const err = (key: string) => props.errors[key];
 
 <template>
     <Dialog v-model:open="open">
-        <DialogContent class="max-h-[85vh] w-[min(56rem,95vw)] max-w-none overflow-hidden p-0 sm:max-w-none">
+        <DialogContent class="max-h-[85vh] w-[min(56rem,95vw)] max-w-none overflow-hidden p-0 sm:max-w-none" @close-auto-focus.prevent>
             <DialogHeader class="border-b px-6 py-4">
                 <DialogTitle>{{ factoryName ? `Settings · ${factoryName}` : 'Settings' }}</DialogTitle>
             </DialogHeader>
 
             <div class="grid min-h-[28rem] grid-cols-[11rem_minmax(0,1fr)]">
-                <nav class="border-r py-2" aria-label="Settings sections">
+                <nav class="max-h-[calc(85vh-5rem)] overflow-y-auto border-r py-2" aria-label="Settings sections">
                     <template v-for="g in visibleSections" :key="g.group">
                         <p class="px-5 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ g.group }}</p>
                         <button
@@ -399,7 +399,7 @@ const err = (key: string) => props.errors[key];
                             <h3 class="font-medium">Factory theme</h3>
                             <p class="text-muted-foreground">The palette of this factory's workspace. It applies for everyone who opens it.</p>
                             <div class="flex gap-2">
-                                <Button v-for="t in ['default', 'midnight', 'deep-ocean']" :key="t" size="sm" :variant="theme === t ? 'default' : 'outline'" :disabled="!canManage" @click="router.patch(`${base}/theme`, { theme: t }, saved('Theme changed.'))">{{ t }}</Button>
+                                <Button v-for="t in ['default', 'midnight', 'deep-ocean', 'neon-blue', 'light-green', 'sunset']" :key="t" size="sm" :variant="theme === t ? 'default' : 'outline'" :disabled="!canManage" @click="router.patch(`${base}/theme`, { theme: t }, saved('Theme changed.'))">{{ t }}</Button>
                             </div>
                         </div>
                     </div>

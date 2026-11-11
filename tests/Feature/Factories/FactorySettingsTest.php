@@ -458,3 +458,38 @@ test('the pane shows a message\'s pictures only when they are this factory\'s ow
 
     expect($message['images'])->toHaveCount(1)->and($message['images'][0]['url'])->toBe(route('lsf.factories.images.show', ['factory' => $factory->uuid, 'image' => basename($own)]));
 });
+
+it('dismisses a work item without running it and still sends it to the page for the filter', function () {
+    [$owner, $factory] = ownedFactory();
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create(['status' => 'pending']);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/dismiss")->assertRedirect();
+
+    expect($item->refresh()->status)->toBe('dismissed');
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('workItems.0.status', 'dismissed')->whereType('workItems.0.created_at', 'string'));
+});
+
+it('refuses to dismiss a work item that is running', function () {
+    [$owner, $factory] = ownedFactory();
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create(['status' => 'running']);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/dismiss")->assertSessionHasErrors('dismiss');
+
+    expect($item->refresh()->status)->toBe('running');
+});
+
+it('does not let a stranger dismiss a work item', function () {
+    [, $factory] = ownedFactory();
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create(['status' => 'pending']);
+
+    $this->actingAs(User::factory()->create())->post("/factories/{$factory->uuid}/work-items/{$item->id}/dismiss")->assertNotFound();
+
+    expect($item->refresh()->status)->toBe('pending');
+});
+
+it('sends when the selected work item was created', function () {
+    [$owner, $factory] = ownedFactory();
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create();
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$item->id}")->assertInertia(fn (Assert $page) => $page->whereType('selectedItem.created_at', 'string'));
+});

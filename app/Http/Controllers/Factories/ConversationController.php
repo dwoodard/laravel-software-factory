@@ -86,4 +86,17 @@ class ConversationController extends Controller
 
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'item' => $workItem->id]);
     }
+
+    public function dismiss(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+
+        try {
+            FactoryOperations::for($factory)->workItemDismiss(Actor::human($request->user()), $workItem);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['dismiss' => $e->getMessage()]);
+        }
+
+        return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid]);
+    }
 }

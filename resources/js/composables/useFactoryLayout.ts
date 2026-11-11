@@ -5,6 +5,8 @@ export const SIZE_LIMITS = {
     agent: { min: 320, max: 760, fallback: 416 },
 } as const;
 
+export const SPLIT = { min: 240, fallback: 560 } as const;
+
 export type SettingsTab = 'agent' | 'model' | 'context' | 'prompt' | 'tools' | 'cron' | 'subagents' | 'approvals' | 'activity' | 'theme' | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
@@ -12,13 +14,18 @@ export function useFactoryLayout() {
     const panels = useStorage('lsf.panels', { list: true, focus: true, agent: true });
     const sizes = useStorage<{ list: number; agent: number }>('lsf.sizes', { list: SIZE_LIMITS.list.fallback, agent: SIZE_LIMITS.agent.fallback });
 
+    // Width of the resources pane when it and the agent pane share the screen without the focus pane.
+    const split = useStorage('lsf.split', SPLIT.fallback);
+    const resizeSplit = (delta: number) => (split.value = Math.max(SPLIT.min, Math.round(split.value + delta)));
+    const resetSplit = () => (split.value = SPLIT.fallback);
+
     const clamp = (which: 'list' | 'agent', value: number) =>
         Math.min(SIZE_LIMITS[which].max, Math.max(SIZE_LIMITS[which].min, Math.round(value)));
 
     const resize = (which: 'list' | 'agent', delta: number) => (sizes.value[which] = clamp(which, sizes.value[which] + delta));
     const reset = (which: 'list' | 'agent') => (sizes.value[which] = SIZE_LIMITS[which].fallback);
 
-    return { panels, sizes, resize, reset };
+    return { panels, sizes, resize, reset, split, resizeSplit, resetSplit };
 }
 
 export const SETTINGS_KEYS: Record<string, SettingsTab> = {

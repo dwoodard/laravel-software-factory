@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, watch } from 'vue';
+import { ago } from '@/lib/time';
 import type { ConversationSummary } from '@/types/factory';
 
 const props = defineProps<{ conversations: ConversationSummary[]; currentId: string | null }>();
@@ -26,13 +27,6 @@ const day = (iso: string | null) => {
 
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'This week' : 'Older';
 };
-const ago = (iso: string | null) => {
-    if (!iso) return '';
-    const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-
-    return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.round(minutes / 60)}h` : `${Math.round(minutes / 1440)}d`;
-};
-
 // The same order as the list the server sent (newest first), with a heading where the day changes.
 const rows = computed(() => matches.value.map((c, index) => ({ c, index, heading: index === 0 || day(matches.value[index - 1].at) !== day(c.at) ? day(c.at) : null })));
 

@@ -269,6 +269,22 @@ final class FactoryOperations
         return $item;
     }
 
+    /** Set an item aside without running it. It stays in the record but leaves the list. */
+    public function workItemDismiss(Actor $actor, WorkItem $item): WorkItem
+    {
+        if ($item->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such work item in this factory.');
+        }
+        if ($item->status === 'running' || $item->runs()->whereIn('status', ['pending', 'running'])->exists()) {
+            throw new OperationException('invalid', 'This work item is running. Dismiss it after the run finishes.');
+        }
+
+        $item->update(['status' => 'dismissed']);
+        $this->record($actor, 'work-item.dismissed', "Work item dismissed: {$item->title}", "work-item:{$item->id}");
+
+        return $item;
+    }
+
     // --- conversations -------------------------------------------------------------------------------------
 
     /** Start a conversation with this factory's agent. A person starts it, so their name is on it. */
@@ -375,7 +391,7 @@ final class FactoryOperations
 
     // --- theme ---------------------------------------------------------------------------------------------
 
-    public const THEMES = ['default', 'midnight', 'deep-ocean'];
+    public const THEMES = ['default', 'midnight', 'deep-ocean', 'neon-blue', 'light-green', 'sunset'];
 
     public function themeSet(Actor $actor, string $theme): void
     {

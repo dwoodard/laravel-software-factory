@@ -35,9 +35,11 @@ function key(event: KeyboardEvent) {
         aria-orientation="vertical"
         tabindex="0"
         title="Drag to resize. Double-click to reset."
-        class="w-1 cursor-col-resize bg-border/0 transition hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none"
+        class="group relative w-1.5 cursor-col-resize bg-border transition hover:bg-primary/60 focus-visible:bg-primary/70 focus-visible:outline-none active:bg-primary"
         @pointerdown.prevent="down"
         @dblclick="emit('reset')"
         @keydown="key"
-    />
+    >
+        <span class="absolute left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/50 transition group-hover:bg-primary-foreground/80 group-focus-visible:bg-primary-foreground/80" />
+    </div>
 </template>

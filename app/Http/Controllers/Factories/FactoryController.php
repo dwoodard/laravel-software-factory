@@ -88,7 +88,7 @@ class FactoryController extends Controller
                 'vision' => app(ModelCatalog::class)->visionOf($agent->provider ?: (string) config('lsf.default_provider'), $agent->model ?: config('lsf.default_model'))] : null,
             'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
-            'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count()])->values(),
+            'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
             'can' => ['manage' => Gate::allows('update', $factory)],
             'pages' => $factory->pages()->orderBy('kind')->orderBy('title')->get(['id', 'parent_id', 'kind', 'title', 'updated_by', 'updated_at'])->values(),
@@ -170,6 +170,7 @@ class FactoryController extends Controller
             'description' => $item->description,
             'status' => $item->status,
             'conversation_id' => $item->conversation_id,
+            'created_at' => $item->created_at?->toIso8601String(),
             'runs' => $item->runs->map(fn ($r) => [
                 'id' => $r->id, 'status' => $r->status, 'agent' => $r->agent?->name, 'started_at' => $r->getAttribute('started_at')?->toIso8601String(), 'finished_at' => $r->getAttribute('finished_at')?->toIso8601String(),
                 'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'attempts' => $s->attempts, 'output' => ($text = MessagePresenter::stripLeak((string) data_get($s->output, 'text'))) !== '' ? $text : null, 'error' => $s->error])->values(),

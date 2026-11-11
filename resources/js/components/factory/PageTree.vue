@@ -291,6 +291,14 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
             </span>
         </header>
 
+        <div v-if="selected.length > 1" class="flex items-center justify-between gap-2 border-b bg-muted/40 px-4 py-1.5 text-xs" role="status">
+            <span class="text-muted-foreground">{{ selected.length }} selected</span>
+            <span class="flex gap-3">
+                <button type="button" class="text-destructive underline" @click="removeSelected">Delete {{ selected.length }}…</button>
+                <button type="button" class="text-muted-foreground underline hover:text-foreground" @click="selected = []">Clear</button>
+            </span>
+        </div>
+
         <p v-if="!pages.length && !creating" class="px-4 py-3 text-sm text-muted-foreground">No pages yet. Right-click to add one.</p>
 
         <template v-for="row in rows" :key="row.key">
