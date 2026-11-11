@@ -159,6 +159,25 @@ final class FactoryOperations
         return $item;
     }
 
+    // --- theme ---------------------------------------------------------------------------------------------
+
+    public const THEMES = ['default', 'midnight', 'deep-ocean'];
+
+    public function themeSet(Actor $actor, string $theme): void
+    {
+        if (! in_array($theme, self::THEMES, true)) {
+            throw new OperationException('invalid', 'Unknown theme. Use one of: '.implode(', ', self::THEMES).'.');
+        }
+
+        $this->factory->update(['settings' => ['theme' => $theme] + (array) $this->factory->settings]);
+        $this->record($actor, 'settings.updated', "Theme changed to {$theme}");
+    }
+
+    public function theme(): string
+    {
+        return (string) data_get($this->factory->settings, 'theme', 'default');
+    }
+
     // --- scheduled jobs ------------------------------------------------------------------------------------
 
     /** @param array<string, mixed> $data  name, schedule, prompt, optional enabled */

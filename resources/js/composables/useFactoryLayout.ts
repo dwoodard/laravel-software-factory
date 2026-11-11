@@ -6,7 +6,7 @@ export const SIZE_LIMITS = {
     agent: { min: 320, max: 760, fallback: 416 },
 } as const;
 
-export type SettingsTab = 'agent' | 'model' | 'context' | 'tools' | 'cron' | 'approvals' | 'activity' | 'hotkeys';
+export type SettingsTab = 'agent' | 'model' | 'context' | 'tools' | 'cron' | 'approvals' | 'activity' | 'theme' | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
 export function useFactoryLayout() {
@@ -36,6 +36,7 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     r: 'cron',
     a: 'approvals',
     o: 'activity',
+    h: 'theme',
     '?': 'hotkeys',
 };
 

@@ -41,6 +41,7 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),
+                'isAdmin' => (bool) $request->user()?->isLsfAdmin(),
             ],
             // Where the command palette can jump to, on every page.
             'factoryLinks' => fn () => $request->user()

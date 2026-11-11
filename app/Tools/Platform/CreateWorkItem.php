@@ -21,6 +21,11 @@ final class CreateWorkItem implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Work items';
+    }
+
     public function description(): string
     {
         return 'Create a work item for this factory from what has been discussed. It is not started automatically.';

@@ -43,13 +43,27 @@ final class ToolRegistry
         foreach (self::all() as $name => $tool) {
             $definition = ToolDefinition::query()->firstOrNew(['name' => $name, 'version' => $tool->version()]);
             $definition->setAttribute('contract', [
+                'group' => $tool->group(),
                 'description' => $tool->description(),
                 'read_only' => $tool->readOnly(),
                 'schema' => self::describe($tool),
+                'params' => self::params($tool),
             ]);
             $definition->approved = true;
             $definition->save();
         }
+    }
+
+    /** @return list<array{name: string, type: string, required: bool}> */
+    private static function params(FactoryTool $tool): array
+    {
+        $rules = $tool->rules();
+        $params = [];
+        foreach (self::describe($tool) as $name => $type) {
+            $params[] = ['name' => (string) $name, 'type' => (string) ($type['type'] ?? 'any'), 'required' => in_array('required', (array) ($rules[$name] ?? []), true)];
+        }
+
+        return $params;
     }
 
     /** @return array<string, mixed> */

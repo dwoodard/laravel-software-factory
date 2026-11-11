@@ -21,6 +21,11 @@ final class DeleteCronJob implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Scheduled jobs';
+    }
+
     public function description(): string
     {
         return 'Delete a scheduled job. A person must approve each deletion.';

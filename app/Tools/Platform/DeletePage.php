@@ -21,6 +21,11 @@ final class DeletePage implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Pages';
+    }
+
     public function description(): string
     {
         return 'Delete a page or folder. Deleting a folder that contains items needs a person to approve it first.';

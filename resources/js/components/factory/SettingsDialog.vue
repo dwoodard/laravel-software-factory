@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import AppearanceTabs from '@/components/AppearanceTabs.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -15,6 +16,7 @@ const props = defineProps<{
     base: string;
     canManage: boolean;
     settings?: SettingsPayload;
+    theme: string;
     approvals?: ApprovalView[];
     activity?: ActivityView[];
     cron?: CronView[];
@@ -22,9 +24,11 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ refresh: [] }>();
 
-const tabs: [SettingsTab, string][] = [
-    ['agent', 'Agent'], ['model', 'Model'], ['context', 'Context'], ['tools', 'Tools'],
-    ['cron', 'Cron'], ['approvals', 'Approvals'], ['activity', 'Activity'], ['hotkeys', 'Hotkeys'],
+
+const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
+    { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
+    { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T']] },
+    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
 ];
 
 const form = ref({ name: '', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
@@ -78,7 +82,18 @@ const defaultNoTools = computed(() => {
     const model = props.settings?.agent?.defaults.model;
     return !!model && providers.value.find((p) => p.name === activeProvider.value)?.models.find((m) => m.id === model)?.tools === false;
 });
-const filteredTools = computed(() => (props.settings?.tools ?? []).filter((t) => t.name.toLowerCase().includes(toolSearch.value.toLowerCase())));
+const toolView = ref<'title' | 'description' | 'params'>('title');
+const toolViews = [['title', 'Title only'], ['description', 'Description'], ['params', 'Params']] as const;
+const toolGroups = computed(() => {
+    const q = toolSearch.value.trim().toLowerCase();
+    const groups = new Map<string, NonNullable<typeof props.settings>['tools']>();
+    for (const t of props.settings?.tools ?? []) {
+        if (q && ![t.name, t.description ?? '', t.group].some((v) => v.toLowerCase().includes(q))) continue;
+        groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
+    }
+
+    return [...groups].map(([group, tools]) => ({ group, tools, on: tools.filter((t) => t.enabled).length }));
+});
 const options = { preserveScroll: true, preserveState: true, onSuccess: () => emit('refresh') };
 
 const saveAgent = (data: Parameters<typeof router.patch>[1]) => router.patch(`${props.base}/agent`, data, options);
@@ -105,16 +120,19 @@ const err = (key: string) => props.errors[key];
 
             <div class="grid min-h-[28rem] grid-cols-[11rem_minmax(0,1fr)]">
                 <nav class="border-r py-2" aria-label="Settings sections">
-                    <button
-                        v-for="[id, label] in tabs"
-                        :key="id"
-                        class="block w-full px-5 py-2 text-left text-sm hover:bg-muted"
-                        :class="{ 'bg-muted font-medium': tab === id }"
-                        @click="tab = id"
-                    >
-                        {{ label }}
-                    </button>
-                    <a href="/settings/appearance" class="mt-2 block border-t px-5 py-2 text-sm text-muted-foreground hover:bg-muted">Theme</a>
+                    <template v-for="g in sections" :key="g.group">
+                        <p class="px-5 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ g.group }}</p>
+                        <button
+                            v-for="[id, label, key] in g.items"
+                            :key="id"
+                            class="flex w-full items-center justify-between px-5 py-2 text-left text-sm hover:bg-muted"
+                            :class="{ 'bg-muted font-medium': tab === id }"
+                            @click="tab = id"
+                        >
+                            {{ label }}
+                            <kbd class="rounded border px-1 font-mono text-[10px] text-muted-foreground">{{ key }}</kbd>
+                        </button>
+                    </template>
                 </nav>
 
                 <div class="max-h-[calc(85vh-5rem)] overflow-y-auto p-6 text-sm">
@@ -190,14 +208,33 @@ const err = (key: string) => props.errors[key];
                         <p v-if="settings?.agent && !settings.agent.tools_supported" class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
                             The current model cannot call tools, so the agent answers without them. Pick a model that supports tools in the Model tab.
                         </p>
-                        <p class="text-muted-foreground">Tools the agent may use. Tool execution is not built yet, so this records what is allowed.</p>
-                        <input v-model="toolSearch" placeholder="Search tools" class="w-full rounded-md border bg-background px-2 py-1" aria-label="Search tools" />
+                        <p class="text-muted-foreground">Every tool the agent can call, grouped by what it works on. Turn any tool off with one click. It applies from the agent's next request, and the server blocks a disabled tool.</p>
+                        <div class="flex items-center gap-2">
+                            <input v-model="toolSearch" type="search" placeholder="Search tools" class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1" aria-label="Search tools" />
+                            <div class="flex shrink-0 overflow-hidden rounded-md border" role="group" aria-label="How much to show">
+                                <button v-for="[v, label] in toolViews" :key="v" type="button" :aria-pressed="toolView === v" class="px-2.5 py-1 text-xs not-first:border-l" :class="toolView === v ? 'bg-muted text-foreground' : 'text-muted-foreground'" @click="toolView = v">{{ label }}</button>
+                            </div>
+                        </div>
                         <p v-if="!settings?.tools.length" class="text-muted-foreground">No tools are registered.</p>
-                        <label v-for="t in filteredTools" :key="t.id" class="flex items-start gap-3 rounded-md border p-3">
-                            <input type="checkbox" :checked="t.enabled" :disabled="!canManage" class="mt-1" @change="toggleTool(t.id, ($event.target as HTMLInputElement).checked)" />
-                            <span><span class="font-medium">{{ t.name }}</span> <span class="text-xs text-muted-foreground">v{{ t.version }}{{ t.approved ? '' : ' · not approved' }}</span>
-                                <span v-if="t.description" class="block text-muted-foreground">{{ t.description }}</span></span>
-                        </label>
+                        <p v-else-if="!toolGroups.length" class="text-muted-foreground">No tools match "{{ toolSearch }}".</p>
+                        <section v-for="g in toolGroups" :key="g.group">
+                            <h3 class="mb-2 mt-4 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ g.group }} <span class="ml-1 normal-case tracking-normal">{{ g.on }}/{{ g.tools.length }} on</span></h3>
+                            <div class="grid gap-2" :class="toolView === 'title' ? 'grid-cols-[repeat(auto-fill,minmax(190px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(290px,1fr))]'">
+                                <div v-for="t in g.tools" :key="t.id" class="flex flex-col gap-1 rounded-md border p-2" :class="{ 'opacity-60': !t.enabled }">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="truncate font-mono text-xs text-rose-400">{{ t.name }}</span>
+                                        <button type="button" role="switch" :aria-checked="t.enabled" :aria-label="`${t.name} enabled`" :disabled="!canManage" class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed" :class="t.enabled ? 'bg-rose-400' : 'bg-muted'" @click="toggleTool(t.id, !t.enabled)">
+                                            <span class="absolute left-0.5 top-0.5 size-4 rounded-full bg-background transition-transform" :class="t.enabled ? 'translate-x-3.5' : ''" />
+                                        </button>
+                                    </div>
+                                    <p v-if="toolView === 'description'" class="text-xs text-muted-foreground">{{ t.description }}<span v-if="!t.approved"> · not approved</span></p>
+                                    <div v-if="toolView === 'params'" class="font-mono text-[11px]">
+                                        <span v-if="!t.params.length" class="text-muted-foreground">no arguments</span>
+                                        <div v-for="p in t.params" :key="p.name">{{ p.name }}{{ p.required ? '' : '?' }}: <span class="text-muted-foreground">{{ p.type }}</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
                     </div>
 
                     <!-- Cron -->
@@ -249,6 +286,21 @@ const err = (key: string) => props.errors[key];
                     </div>
 
                     <!-- Hotkeys -->
+                    <div v-else-if="tab === 'theme'" class="space-y-4">
+                        <div class="space-y-2">
+                            <h3 class="font-medium">Mode</h3>
+                            <p class="text-muted-foreground">Light, dark or follow your system. This applies to you in this browser.</p>
+                            <AppearanceTabs />
+                        </div>
+                        <div class="space-y-2">
+                            <h3 class="font-medium">Factory theme</h3>
+                            <p class="text-muted-foreground">The palette of this factory's workspace. It applies for everyone who opens it.</p>
+                            <div class="flex gap-2">
+                                <Button v-for="t in ['default', 'midnight', 'deep-ocean']" :key="t" size="sm" :variant="theme === t ? 'default' : 'outline'" :disabled="!canManage" @click="router.patch(`${base}/theme`, { theme: t }, options)">{{ t }}</Button>
+                            </div>
+                        </div>
+                    </div>
+
                     <dl v-else class="grid grid-cols-[9rem_1fr] gap-y-2">
                         <template v-for="[key, what] in HOTKEYS" :key="key"><dt class="font-mono">{{ key }}</dt><dd>{{ what }}</dd></template>
                     </dl>

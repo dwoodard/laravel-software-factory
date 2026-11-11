@@ -184,3 +184,15 @@ test('only project members can listen to a factory channel', function () {
 
     expect($allowed)->toBeTrue()->and($denied)->toBeFalse()->and($channel)->toBeArray();
 });
+
+test('an owner sets a named theme that the factory page carries, and unknown themes are refused', function () {
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/theme", ['theme' => 'midnight'])->assertRedirect();
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/theme", ['theme' => 'neon'])->assertSessionHasErrors('theme');
+    $this->actingAs($member)->patch("/factories/{$factory->uuid}/theme", ['theme' => 'deep-ocean'])->assertForbidden();
+
+    $this->actingAs($member)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('theme', 'midnight'));
+});

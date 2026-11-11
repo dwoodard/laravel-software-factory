@@ -189,7 +189,7 @@ test('every page shares only the factories the user can reach for the command pa
     factoryFor($me, 'Mine');
     factoryFor(User::factory()->create(), 'Theirs');
 
-    $this->actingAs($me)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
+    $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page
         ->has('factoryLinks', 1)->where('factoryLinks.0.name', 'Mine'));
     $this->actingAs($me)->get('/settings/profile')->assertInertia(fn (Assert $page) => $page->has('factoryLinks', 1));
 });

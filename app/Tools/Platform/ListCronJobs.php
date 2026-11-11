@@ -19,6 +19,11 @@ final class ListCronJobs implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Scheduled jobs';
+    }
+
     public function description(): string
     {
         return "List this factory's scheduled jobs with their schedule and whether they are enabled.";

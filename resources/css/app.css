@@ -141,3 +141,20 @@
         @apply bg-background text-foreground;
     }
 }
+
+/* Named factory themes. The factory page sets data-theme on <html>. Each one overrides the dark tokens. */
+[data-theme='midnight'] {
+    --background: #0a0c16; --foreground: #e6e9f5; --card: #0f1220; --card-foreground: #e6e9f5;
+    --popover: #0f1220; --popover-foreground: #e6e9f5; --primary: #8ab4ff; --primary-foreground: #07101f;
+    --secondary: #151a2d; --secondary-foreground: #e6e9f5; --muted: #151a2d; --muted-foreground: #7f89ad;
+    --accent: #151a2d; --accent-foreground: #e6e9f5; --border: #232a44; --input: #232a44; --ring: #8ab4ff;
+    --sidebar: #0f1220; --sidebar-foreground: #e6e9f5; --sidebar-border: #232a44;
+}
+
+[data-theme='deep-ocean'] {
+    --background: #071419; --foreground: #def2f4; --card: #0b1d24; --card-foreground: #def2f4;
+    --popover: #0b1d24; --popover-foreground: #def2f4; --primary: #34d3c0; --primary-foreground: #04201c;
+    --secondary: #10272f; --secondary-foreground: #def2f4; --muted: #10272f; --muted-foreground: #6f9aa4;
+    --accent: #10272f; --accent-foreground: #def2f4; --border: #1b3a45; --input: #1b3a45; --ring: #34d3c0;
+    --sidebar: #0b1d24; --sidebar-foreground: #def2f4; --sidebar-border: #1b3a45;
+}

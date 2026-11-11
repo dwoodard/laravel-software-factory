@@ -14,8 +14,6 @@ Route::inertia('/', 'Welcome')->name('home');
 Route::get('open/{code}', OpenLinkController::class)->middleware('throttle:10,1')->name('lsf.open');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'Dashboard')->name('dashboard');
-
     Route::get('factories', [FactoryController::class, 'index'])->name('lsf.factories.index');
 
     Route::prefix('factories/{factory:uuid}')->scopeBindings()->group(function () {
@@ -24,6 +22,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations/{conversation}/messages', [ConversationController::class, 'message'])->name('lsf.factories.conversations.message');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('lsf.factories.conversations.work-item');
         Route::patch('agent', [FactorySettingsController::class, 'agent'])->name('lsf.factories.agent');
+        Route::patch('theme', [FactorySettingsController::class, 'theme'])->name('lsf.factories.theme');
         Route::put('agent/tools', [FactorySettingsController::class, 'tools'])->name('lsf.factories.tools');
         Route::get('models', [FactorySettingsController::class, 'models'])->name('lsf.factories.models');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('lsf.factories.approvals.decide');

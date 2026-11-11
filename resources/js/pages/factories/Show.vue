@@ -2,7 +2,7 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, watch } from 'vue';
+import { computed, onBeforeUnmount, watch } from 'vue';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
@@ -48,6 +48,7 @@ const props = defineProps<{
     pendingApprovals: number;
     context: ContextInfo | null;
     settings?: SettingsPayload;
+    theme: string;
     approvals?: ApprovalView[];
     activity?: ActivityView[];
     cron?: CronView[];
@@ -78,6 +79,8 @@ const refresh = () => router.reload({ only: liveProps() });
 useEcho(`factory.${props.factory.uuid}`, '.factory.updated', refresh);
 const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
+watch(() => props.theme, (t) => (document.documentElement.dataset.theme = t), { immediate: true });
+onBeforeUnmount(() => delete document.documentElement.dataset.theme);
 watch(settingsOpen, (open) => open && refresh());
 
 const palette = useCommandPalette();
@@ -203,6 +206,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :base="base"
         :can-manage="can.manage"
         :settings="settings"
+        :theme="theme"
         :approvals="approvals"
         :activity="activity"
         :cron="cron"

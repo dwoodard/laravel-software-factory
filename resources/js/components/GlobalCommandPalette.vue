@@ -24,7 +24,6 @@ const commands = computed<Command[]>(() => {
 
     return [
         ...pageCommands.value,
-        { id: 'go:dashboard', group: 'Go to', label: 'Dashboard', run: go('/dashboard') },
         { id: 'go:factories', group: 'Go to', label: 'All factories', run: go('/factories') },
         ...links.map((f) => ({ id: `factory:${f.uuid}`, group: 'Factory', label: `${f.name} (${f.project})`, run: go(`/factories/${f.uuid}`) })),
         { id: 'go:profile', group: 'Settings', label: 'Profile', run: go('/settings/profile') },

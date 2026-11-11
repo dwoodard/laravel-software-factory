@@ -10,6 +10,7 @@ use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
+use App\Operations\FactoryOperations;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -57,6 +58,7 @@ class FactoryController extends Controller
             'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
+            'theme' => FactoryOperations::for($factory)->theme(),
             'settings' => Inertia::optional(fn () => FactorySettingsController::payload($factory)),
             'approvals' => Inertia::optional(fn () => ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
                 'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),

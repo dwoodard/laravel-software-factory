@@ -21,6 +21,11 @@ final class CreateCronJob implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Scheduled jobs';
+    }
+
     public function description(): string
     {
         return 'Schedule a prompt to run on a cron expression. You may create only a few scheduled jobs per hour.';

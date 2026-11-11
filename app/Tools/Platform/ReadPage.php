@@ -19,6 +19,11 @@ final class ReadPage implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Pages';
+    }
+
     public function description(): string
     {
         return 'Read the HTML of one page in this factory.';

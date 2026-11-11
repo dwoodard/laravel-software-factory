@@ -15,6 +15,9 @@ interface FactoryTool
 
     public function version(): string;
 
+    /** The heading the Settings Tools tab lists this tool under. */
+    public function group(): string;
+
     public function description(): string;
 
     /** True when the tool never changes anything. */

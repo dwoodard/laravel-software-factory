@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Factories;
 use App\Http\Controllers\Controller;
 use App\Models\FactoryInstance;
 use App\Models\ToolDefinition;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Services\Activity;
 use App\Services\ModelCapabilities;
 use App\Services\ModelCatalog;
@@ -13,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** The four agent controls (context, model, tools, prompt) for a factory's agent. Owners only. */
@@ -42,6 +45,15 @@ class FactorySettingsController extends Controller
 
         $agent->update($data);
         Activity::record($factory, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)), $request->user());
+
+        return back();
+    }
+
+    public function theme(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $data = $request->validate(['theme' => ['required', Rule::in(FactoryOperations::THEMES)]]);
+        FactoryOperations::for($factory)->themeSet(Actor::human($request->user()), $data['theme']);
 
         return back();
     }
@@ -85,7 +97,9 @@ class FactorySettingsController extends Controller
             ] : null,
             'tools' => ToolDefinition::query()->orderBy('name')->get()->map(fn ($t) => [
                 'id' => $t->id, 'name' => $t->name, 'version' => $t->version, 'approved' => $t->approved,
-                'description' => data_get($t->contract, 'description'), 'enabled' => (bool) ($enabled[$t->id] ?? false),
+                'description' => data_get($t->contract, 'description'), 'group' => data_get($t->contract, 'group', 'Other'),
+                'params' => data_get($t->contract, 'params', []),
+                'enabled' => (bool) ($enabled[$t->id] ?? false),
             ])->values(),
         ];
     }

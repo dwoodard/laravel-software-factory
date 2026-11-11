@@ -21,6 +21,11 @@ final class ListWorkItems implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Work items';
+    }
+
     public function description(): string
     {
         return "List this factory's work items with their status, newest first.";

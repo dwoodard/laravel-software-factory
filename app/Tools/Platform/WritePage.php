@@ -21,6 +21,11 @@ final class WritePage implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Pages';
+    }
+
     public function description(): string
     {
         return 'Create a page, or replace the HTML of an existing one. Pages are shown to the team in a sandboxed viewer.';

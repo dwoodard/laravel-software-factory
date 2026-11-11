@@ -114,6 +114,8 @@ export type ToolSetting = {
     approved: boolean;
     description: string | null;
     enabled: boolean;
+    group: string;
+    params: { name: string; type: string; required: boolean }[];
 };
 
 export type SettingsPayload = { agent: AgentSettings | null; tools: ToolSetting[] };

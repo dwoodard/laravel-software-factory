@@ -18,6 +18,11 @@ final class ListPages implements FactoryTool
         return '1.0.0';
     }
 
+    public function group(): string
+    {
+        return 'Pages';
+    }
+
     public function description(): string
     {
         return "List the pages and folders in this factory's workspace.";
