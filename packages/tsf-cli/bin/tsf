@@ -1,0 +1,26 @@
+#!/usr/bin/env php
+<?php
+
+// Minimal central CLI entrypoint. Install/symlink this file once and reuse in any project.
+$command = $argv[1] ?? 'help';
+$root = getcwd();
+$configDir = $root.'/.tsf';
+if ($command === 'init') {
+    if (is_dir($configDir)) {
+        echo "Existing .tsf found; leaving configuration untouched.\n";
+        exit(0);
+    }
+    if (! is_dir($root.'/.git')) {
+        fwrite(STDERR, "Not a Git project root: {$root}\n");
+        exit(1);
+    }
+    mkdir($configDir.'/factories', 0755, true);
+    mkdir($configDir.'/context', 0755, true);
+    $name = basename($root);
+    file_put_contents($configDir.'/project.yaml', "version: 1\nproject:\n  name: {$name}\nserver:\n  profile: home\n");
+    echo "Created {$configDir}. Registration with the server is not implemented yet.\n";
+} elseif ($command === 'status') {
+    echo is_file($configDir.'/project.yaml') ? "TSF local configuration exists. Server connection not implemented.\n" : "No .tsf found. Run tsf init.\n";
+} else {
+    echo "Usage: tsf init | tsf status\n";
+}
