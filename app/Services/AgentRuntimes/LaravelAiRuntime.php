@@ -8,10 +8,13 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Services\ImageUploads;
+use App\Services\ModelLoading\ModelLoaders;
 use App\Support\MessagePresenter;
 use App\Tools\ToolContext;
+use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Files\Image;
 use RuntimeException;
+use Throwable;
 
 /**
  * Single-shot execution through the Laravel AI SDK. It is not durable by itself:
@@ -19,6 +22,16 @@ use RuntimeException;
  */
 final class LaravelAiRuntime implements AgentRuntime
 {
+    /** Load a local model first so its progress can be shown. If that cannot be done for any reason, the message still goes ahead. */
+    private function ensureLoaded(string $provider, ?string $model): void
+    {
+        try {
+            app(ModelLoaders::class)->ensureLoaded($provider, $model);
+        } catch (Throwable $e) {
+            Log::warning('Model loading was skipped: '.$e->getMessage());
+        }
+    }
+
     public function name(): string
     {
         return 'laravel-ai';
@@ -45,6 +58,8 @@ final class LaravelAiRuntime implements AgentRuntime
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
+        $this->ensureLoaded($provider, $agent->model ?: config('lsf.default_model'));
+
         // A run gets the same tools, through the same checks, as a conversation. It has no conversation or person attached.
         $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
             $input,
@@ -62,6 +77,8 @@ final class LaravelAiRuntime implements AgentRuntime
         if (! $this->configured($provider)) {
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
+
+        $this->ensureLoaded($provider, $agent->model ?: config('lsf.default_model'));
 
         $context = new ToolContext($agent->factoryInstance, $agent, Conversation::query()->find($conversationId), $user);
 

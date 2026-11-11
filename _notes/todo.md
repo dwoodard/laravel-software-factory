@@ -1,6 +1,7 @@
 # Laravel Software Factory: Todo
 
 Reference client (unfinished example, not the build order): `/Users/dustin/projects/software-factory/apps/client`
+What we have learned, and what broke and why: [findings.md](findings.md)
 
 ## Goal
 Open any project, run `lsf`, connect to a persistent factory, give it work, close the editor, and come back later to find the work and its history intact.
@@ -14,19 +15,24 @@ Open any project, run `lsf`, connect to a persistent factory, give it work, clos
 - [x] Recover or safely reconcile interrupted execution (`lsf:reconcile`, scheduled every minute)
 - [x] Reconnect and retrieve results after closing the client (`lsf open`, `lsf runs`, `lsf result`)
 - [x] Enforce project and factory authorization
+- [x] Ask a factory about a project from any folder (`lsf ask`, `/lsf` in Claude Code) and get an answer grounded in that project's code
 
 ## Build order (do not skip ahead)
 1. [x] Project-scoped authorization and ownership
 2. [x] Durable execution recovery
 3. [x] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
-4. [ ] Authorized tools, starting with a small read-only project inspection tool
-5. [x] Minimum client: three-pane Vue/Inertia page with conversations, work items and results (polling; Reverb later)
+4. [x] Authorized tools, starting with a small read-only project inspection tool (done: 18 tools, workspace file tools, batch mode)
+5. [x] Minimum client: three-pane Vue/Inertia page with conversations, work items and results (polling plus Reverb)
 
-Deferred until the slice above works: Pages, themes, draggable panes, workflow designer, tool builder, Pi Durable.
+Still deferred: workflow designer, tool builder, Pi Durable.
 
 ---
 ## Next
-- [ ] Authorized tools, starting with a read-only project inspection tool
+1. [ ] **Prove the loop.** Pick one recurring job for this repo and run it for two weeks (see findings.md). Count work items a person accepts, time saved and mistakes caught.
+2. [ ] **Browser pass.** Click through everything listed under "Not yet seen in a browser" below and fix what is wrong.
+3. [ ] **Context compaction.** Thresholds are stored and shown, nothing acts on them. Small local models need it.
+4. [ ] **Run tests as a tool.** Plan: named checks (`list_checks`, `run_check`, `get_check_run`), run in a disposable copy for trusted projects only, fixed commands from operator config. Then a patch tool.
+5. [ ] **Delete in the client.** Conversations and work items cannot be deleted from the client.
 
 ---
 ## Status by area (details)
@@ -34,55 +40,66 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 ## Foundation
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
-- [x] Pest, Pint, build and `vue-tsc` working; 109 tests pass
+- [x] Pest, Pint, build and `vue-tsc` working; 176 tests pass
 - [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
 - [x] Renamed `tsf` to `lsf` in the project
-- [x] Local models by default (Ollama `gemma3:4b`), no paid tokens
+- [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`LSF_AI_PROVIDER`, `LSF_AI_MODEL`, `LSF_CONTEXT_WINDOW`), Ollama also available, no paid tokens
+- [x] Dashboard page removed; sign-in and registration go to `/factories`
+- [x] Filament has a "Back to site" link, and the site has an Admin link for admins
 - [ ] PHPStan fully clean (2 errors remain in starter-kit config files)
+- [ ] [AGENTS.md](../AGENTS.md) guardrails still say "require approval for consequential operations"; tool permission is now the gate
 
 ## Domain model
 - [x] Projects with UUID identity
-- [x] Factories with lifecycle (persistent or temporary) and status
+- [x] Factories with lifecycle (persistent or temporary), status, and a theme in `settings`
 - [x] Agents with provider, model, reasoning, context, instructions and tools
 - [x] Work items, workflow runs, step runs, approval requests and tools tables
-- [ ] Workspaces
-- [x] Conversations (own table, SDK messages) with factory UUIDs and default agents
+- [x] Workspaces: a read-only, server-owned clone of a project's committed code (`storage/app/lsf/workspaces/{project id}`)
+- [x] Conversations (own table, SDK messages) with factory UUIDs and default agents; empty ones are reused
 - [ ] Link conversation messages to the runs they cause
 - [x] Event history table (activity log)
 - [ ] Artifacts
-- [x] Pages model (folders, HTML, updated by whom)
+- [x] Pages model (folders at any depth, HTML, updated by whom)
+- [x] Pictures on messages (private disk, per factory, random names, served only through an authorized route)
 
 ## API and CLI
-- [x] `/api/v1` CRUD for all models, Sanctum-protected
+- [x] `/api/v1` CRUD for all models, Sanctum-protected; integer ids only (a UUID or `8abc` is a 404)
 - [x] Idempotent project registration
 - [x] `lsf:token` command to issue tokens
-- [x] `lsf init`, `lsf status`, `lsf factory list|create`
-- [x] `POST /work-items/{id}/execute`
-- [x] `PUT /agents/{id}/tools`
-- [x] `lsf run`, `lsf runs`, `lsf result`
+- [x] `lsf init`, `lsf status`, `lsf factory list|presets|create|use|delete`
+- [x] `lsf run`, `lsf runs`, `lsf result`, `lsf open`
+- [x] `lsf ask` (conversation with tools; shows the tools used) and `POST /factories/{id}/ask`, `GET /conversations/{id}`
+- [x] `lsf workspace [--here|--source=]` and `POST /projects/{id}/workspace` (owners: the registered remote only; admins: any source)
+- [x] `lsf:workspace` Artisan command for operators
+- [x] `POST /work-items/{id}/execute`, `PUT /agents/{id}/tools`
 - [x] Per-user authorization (project membership, 404 for non-members, `lsf:grant`)
-- [ ] Claude Code `/lsf` command
+- [x] Claude Code `/lsf` skill (`~/.agents/skills/lsf`)
+- [ ] `lsf ask` cannot attach pictures
 - [ ] Single factory state endpoint (busy flag, last-activity cursor); the page props cover this for the browser
 
 ## Execution
 - [x] Queued job runs an AI step and records results, with failures recorded
-- [x] Laravel AI runtime working (verified live on local Ollama)
-- [x] Redis retry and job timeout set for long runs
+- [x] Laravel AI runtime working (verified live on LM Studio and Ollama)
+- [x] Job timeout 900s, per-request timeout 240s, matching queue and recovery limits
+- [x] Retries: unreadable tool calls and provider overload (with backoff), never after a change was made; rate limits are not retried
 - [x] Recovery for stuck `running` runs and `thinking` conversations (needs the scheduler running)
-- [x] Tool framework: registry, executor (enabled + approved + validated + recorded), context-bound platform tools passed to the model in conversations
-- [x] Shared operations layer for pages and work items (people and agents call the same code, with an actor)
-- [x] Action-bound approvals for agents (single use, expiring, only a person decides), shown in the client
-- [x] Factory presets with real agent prompts (`lsf factory presets`, `--preset=`), real seed data
-- [ ] Move the remaining operations (settings, cron, models) into the shared layer and expose them as tools
-- [ ] Tool groups and schemas in Settings, write-tool rate limits, idempotency by tool call id
-- [ ] Tools for one-shot work-item runs (only conversations use tools today)
-- [ ] Workspace model (server-owned checkouts) and file/git tools
-- [ ] Context from the agent's context field used in prompts
+- [x] Tool framework: registry, executor (enabled + approved + validated + recorded), context-bound tools; the tool's exact version is matched
+- [x] Tools (18): pages (list, read, write, delete, move, create folder), work items (list, create), scheduled jobs (list, create, delete), settings (get, update, set theme, list models), workspace (list, read, search files)
+- [x] Batch mode on the tools that can take a list (`ids`, `items`, `pages`, `jobs`, `files`, `paths`, `patterns`): all or nothing for changes, per-item errors for reads, shared size budget for reads
+- [x] Tools for one-shot work-item runs (same checks as conversations)
+- [x] Shared operations layer for pages, work items, cron, settings, theme, conversations (people and agents call the same code, with an actor)
+- [x] Agent tool permission is the gate; only deleting a folder with content as an agent still needs approval
+- [x] Cron creation limited to 3 per hour per agent; other write-tool rate limits not built
+- [x] Factory presets with real agent prompts, including `repo-inspector`; the preset's prompt is copied into the agent, so older agents keep their old prompt
+- [x] Model loading for local providers behind the `ModelLoader` contract: LM Studio real percent (via `lms` under a pseudo-terminal), Ollama timer plus estimate; coordinator `ModelLoaders`, state in `LoadState`
 - [x] Compaction settings (start and force thresholds) stored on the agent's context
 - [ ] Actual compaction (summaries) using those thresholds
+- [ ] Idempotency by tool call id
+- [ ] Git tools, edit and test-running tools (see Next 4)
+- [ ] Workspace refresh on commit (today: run `lsf workspace`)
 - [ ] Multi-step workflows with dependencies, waits and retries
 - [x] Approvals list and approve/deny in the client
-- [ ] Approvals gate: workflow steps that wait for a decision, and something that creates requests
+- [ ] Approvals gate: workflow steps that wait for a decision
 - [ ] Pi Durable runtime
 - [x] Cron jobs per factory (scheduled prompts become work items; needs the scheduler running)
 - [ ] Event-driven triggers
@@ -90,41 +107,64 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 ## Admin and realtime
 - [x] Filament resources for all 8 models; panel and Horizon limited to admin emails
 - [ ] Filament run viewer with results, and an action to execute a work item
-- [x] Reverb broadcasting: every activity event tells open clients to refetch (server verified; browser not checked)
+- [x] Reverb broadcasting: every activity event tells open clients to refetch (server verified)
 
 ## Client (reference: `apps/client`)
 Layout and core
-- [x] Three fixed panes: work items, focus, agent conversation (no resizers yet)
-- [x] Draggable resizers that remember their sizes, pane toggles
-- [x] Pages as HTML in a sandboxed iframe with a CSP that blocks network access (human-written for now; agent-written needs tools)
+- [x] Three panes: pages and work items, focus, agent conversation; draggable resizers that remember their sizes; pane toggles
+- [x] Pages as HTML in a sandboxed iframe with a CSP that blocks network access
 - [x] Page-to-agent messages (`data-send`, `lsf.send()`), labeled with the page, rate-limited
-- [x] Hotkeys (panes, message box, pages, settings letters, Cmd+, for settings)
+- [x] Hotkeys (panes, message box, pages, settings letters `S M C P T R A O H ?`, Cmd+, for settings), working on every page
 - [x] Cmd+K command palette
 - [x] Browser sign-in by one-time link (no token in the browser)
+- [x] No native `confirm()` or `alert()`: in-app confirmation dialog and toasts
 
-Settings and controls
-- [x] Settings dialog: agent and prompt, model, context, tools, cron, approvals, activity, hotkeys, theme link
-- [ ] Harness / extensions settings (not built)
+Settings and controls (one popup, from any page, grouped Essentials, Core, Advanced)
+- [x] Agent, Model, Context, Prompt, Tools, Cron, Approvals, Activity, Theme, Hotkeys
+- [x] Theme: light, dark or system for you, plus named factory themes (`default`, `midnight`, `deep-ocean`); an agent tool can set it
+- [x] Tools tab: grouped, searchable, Title / Description / Params views, one switch each
+- [x] Model tab: provider and model from live catalogs (marks vision, no tools, loaded), Load now with progress
+- [x] Save shows a toast (or the reason it was refused)
 - [x] Context bar showing estimated window fill, with compaction markers
-- [x] Model picker (providers and local Ollama models, reasoning level)
-- [ ] Per-task model stack and one-off override
-- [x] Tools list with an on/off switch each, supplied by the server
-- [ ] Tools grouped, with argument schemas (needs the tool executor)
-- [x] Cron jobs list with last run, run now, enable and delete
-- [x] Approvals list
-- [x] Activity log
+- [ ] Harness / extensions settings (not built)
+- [ ] Per-task model stack and one-off override (for example: use a vision model only for a picture)
+
+Conversation and pages
+- [x] Conversation picker with search, grouped by day, named from the first message
+- [x] Markdown rendering (sanitized), code highlighting and copy, tables
+- [x] Tool activity: a plain summary line, then each call with its arguments and a one-line result
+- [x] File citations shown only when the file exists in the workspace
+- [x] Copy and Create work item as actions under a reply
+- [x] Pictures: paste, drop or attach up to four; thumbnails and viewer; a vision check that lists the models that can see
+- [x] Model load bar in the pane while a local model loads
+- [x] Approval waiting: a button and a toast with Review that open the Approvals tab; waiting ones listed first
+- [x] Page tree: expand and collapse, drag and drop to move, Shift and Cmd/Ctrl multi-select, right-click menu, inline rename, duplicate, batch delete, keyboard control
 
 Live updates
 - [x] Events stream that only triggers refetches, so a reconnect reloads persisted state (Reverb)
 
+## Not yet seen in a browser
+Built and checked by tests and type checks only. Click through each and report what is wrong.
+- [ ] Page tree: drag and drop, right-click menu, multi-select, rename
+- [ ] Pictures: paste, drop, attach, viewer, and the vision picker buttons
+- [ ] Tool activity summary and the argument and result lines
+- [ ] Model load bar (Agent pane) and Load now (Model tab)
+- [ ] Confirmation dialog on top of the Settings popup (cron delete)
+- [ ] Conversation picker, Approvals toast and button, Save toasts
+- [ ] Theme tab and named themes, Settings from a page that is not a factory
+
 ## Tooling and housekeeping
-- [x] Work committed locally on `main`
-- [ ] Push to GitHub (on hold, building first)
+- [x] Work committed locally on `main`; Dustin pushes
 - [ ] `setup.sh` bootstrap script updated to `lsf` names and the fixes
-- [x] This repo's own `.lsf/` registered with `lsf init`
+- [x] This repo's own `.lsf/` registered with `lsf init` (the project id changed after a database rebuild; check it is committed)
 - [x] `justfile` with the common commands (`just`, `just dev`, `just check`, `just lsf ...`)
+- [ ] Clean up test leftovers in the dev factory: work items 26 and 27, their pages, and the untidy page tree
+- [ ] Update older agents' prompts from the presets (they keep the prompt they were made with)
 
 ## Open decisions
 - [x] Client location: Inertia pages in this app (decided)
-- [ ] Where the four controls (context, model, tools, prompt) live: factory, agent, or both (agent for now)
-- [ ] Server workspace strategy (server-owned Git checkouts first, local runner later)
+- [x] Where the controls live: model, prompt, context and tools on the agent; theme on the factory
+- [x] Server workspace strategy: server-owned read-only clones first. A local runner is the later option for running tests.
+- [ ] Which recurring job to run for the two-week test
+- [ ] Where tests run: a disposable copy on this Mac for trusted projects, a runner on the developer's machine, or a container per run
+- [ ] Whether to switch models by need automatically (for example a picture uses a vision model) or leave it to the agent

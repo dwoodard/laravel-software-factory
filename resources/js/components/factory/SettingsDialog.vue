@@ -3,10 +3,12 @@ import { router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
+import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
+import { useModelLoad } from '@/composables/useModelLoad';
 import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import type { ActivityView, ApprovalView, CronView, SettingsPayload } from '@/types/factory';
@@ -42,7 +44,7 @@ watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.va
 const form = ref({ name: '', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
-type ModelOption = { id: string; tools: boolean | null };
+type ModelOption = { id: string; tools: boolean | null; vision?: boolean | null; loaded?: boolean | null; context?: number | null };
 type ProviderList = { name: string; local: boolean; configured: boolean; models: ModelOption[] };
 const providers = ref<ProviderList[]>([]);
 const loadingModels = ref(false);
@@ -91,6 +93,38 @@ const defaultNoTools = computed(() => {
     const model = props.settings?.agent?.defaults.model;
     return !!model && providers.value.find((p) => p.name === activeProvider.value)?.models.find((m) => m.id === model)?.tools === false;
 });
+// --- loading a local model with progress ---------------------------------------------------------------------------
+const polling = ref(false);
+// The model that would be used: the one chosen, or the factory default when Provider and Model are both left on Default.
+const effectiveModel = computed(() => form.value.model || (!form.value.provider ? props.settings?.agent?.defaults.model ?? '' : ''));
+const picked = computed(() => (effectiveModel.value ? { provider: activeProvider.value, model: effectiveModel.value } : null));
+const { load: pickedLoad, offset: pickedOffset } = useModelLoad(() => props.base ?? '', () => polling.value, () => picked.value);
+const activeEntry = computed(() => providers.value.find((p) => p.name === activeProvider.value));
+// Only for a local provider, only for an owner, and only for a model that is not already known to be loaded.
+const canLoad = computed(() => !!props.base && props.canManage && !!effectiveModel.value && !!activeEntry.value?.local && activeEntry.value.models.find((m) => m.id === effectiveModel.value)?.loaded !== true);
+
+const xsrf = () => decodeURIComponent(document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='))?.split('=')[1] ?? '');
+const startLoad = async () => {
+    if (!picked.value || !props.base) return;
+    const response = await fetch(`${props.base}/model-load`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf() },
+        credentials: 'same-origin',
+        body: JSON.stringify(picked.value),
+    });
+    if (response.ok) polling.value = true;
+    else toast.error((await response.json().catch(() => ({}))).message ?? 'That model could not be loaded.');
+};
+// When the load ends, stop following it and refresh the list so "loaded" shows.
+watch(pickedLoad, (state) => {
+    if (!polling.value || !state || state.status === 'loading') return;
+    polling.value = false;
+    if (state.status === 'loaded') {
+        toast.success(`${state.model} is loaded.`);
+        void loadModels(true);
+    }
+});
+
 const toolView = ref<'title' | 'description' | 'params'>('title');
 const toolViews = [['title', 'Title only'], ['description', 'Description'], ['params', 'Params']] as const;
 const toolGroups = computed(() => {
@@ -201,8 +235,13 @@ const err = (key: string) => props.errors[key];
                             <input v-if="modelOptions.length > 12" v-model="modelFilter" class="mt-1 w-full rounded-md border bg-background px-2 py-1" placeholder="Filter models" aria-label="Filter models" />
                             <select id="lsf-model" v-model="form.model" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
                                 <option value="">Default{{ settings?.agent?.defaults.model && !form.provider ? ` (${settings.agent.defaults.model})` : '' }}</option>
-                                <option v-for="m in visibleModels" :key="m.id" :value="m.id">{{ m.id }}{{ m.tools === false ? ' · no tools' : '' }}</option>
+                                <option v-for="m in visibleModels" :key="m.id" :value="m.id">{{ m.id }}{{ m.vision ? ' · vision' : '' }}{{ m.tools === false ? ' · no tools' : '' }}{{ m.loaded ? ' · loaded' : '' }}</option>
                             </select>
+                            <div v-if="polling && pickedLoad" class="mt-2"><ModelLoadBar :load="pickedLoad" :offset="pickedOffset" /></div>
+                            <div v-else-if="canLoad" class="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                                <Button type="button" size="sm" variant="outline" @click="startLoad">Load now</Button>
+                                <span class="text-muted-foreground">Loads it into memory now, so the first message does not wait.</span>
+                            </div>
                             <p v-if="!loadingModels && !modelOptions.length" class="mt-1 text-xs text-muted-foreground">
                                 No models were listed for this provider. Check that it is running or that its key is set, then reload.
                             </p>

@@ -6,6 +6,7 @@ use App\Http\Controllers\Factories\CronController;
 use App\Http\Controllers\Factories\FactoryController;
 use App\Http\Controllers\Factories\FactorySettingsController;
 use App\Http\Controllers\Factories\ImageController;
+use App\Http\Controllers\Factories\ModelLoadController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings', [FactorySettingsController::class, 'bundle'])->name('lsf.factories.settings');
         Route::patch('theme', [FactorySettingsController::class, 'theme'])->name('lsf.factories.theme');
         Route::put('agent/tools', [FactorySettingsController::class, 'tools'])->name('lsf.factories.tools');
+        Route::get('model-load', [ModelLoadController::class, 'show'])->name('lsf.factories.model-load');
+        Route::post('model-load', [ModelLoadController::class, 'store'])->name('lsf.factories.model-load.store');
         Route::get('models', [FactorySettingsController::class, 'models'])->name('lsf.factories.models');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('lsf.factories.approvals.decide');
         Route::post('cron', [CronController::class, 'store'])->name('lsf.factories.cron.store');

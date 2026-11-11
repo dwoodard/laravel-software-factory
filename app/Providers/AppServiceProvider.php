@@ -17,6 +17,10 @@ use App\Models\WorkflowRun;
 use App\Models\WorkItem;
 use App\Policies\ProjectScopedPolicy;
 use App\Policies\ToolPolicy;
+use App\Services\ModelLoading\LmStudioLoader;
+use App\Services\ModelLoading\LoadState;
+use App\Services\ModelLoading\ModelLoaders;
+use App\Services\ModelLoading\OllamaLoader;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +35,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Each provider kind brings its own loader. To support another, implement ModelLoader and add it here.
+        $this->app->tag([LmStudioLoader::class, OllamaLoader::class], 'lsf.model-loaders');
+        $this->app->when(ModelLoaders::class)->needs('$loaders')->giveTagged('lsf.model-loaders');
+        $this->app->singleton(LoadState::class);
+
         //
     }
 

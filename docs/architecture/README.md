@@ -56,3 +56,24 @@ Rules every batch follows:
 - **A batch is capped** (50 ids, 20 items, 8 paths and so on, set in each tool's rules). A read batch shares one size budget, so many files cost no more context than one large read.
 - **Adding a list is not a version change.** The executor matches the exact tool version, so bumping it would switch the tool off for every agent that already has it.
 - Anything that changes the shared operations layer (`FactoryOperations`) is what a batch calls, once per item, so rules and audit entries are the same as for one.
+
+## Loading local models
+
+A local provider (LM Studio, Ollama) loads a model the first time it is asked for, and the person waits with nothing to
+look at. LSF loads it first, through a contract, and shows how far it got.
+
+- **The contract is `App\Contracts\ModelLoader`.** A loader says which providers it handles, whether a model is loaded
+  now (`true`, `false`, or `null` when that cannot be told), and how to load one, calling a callback with a percent only
+  when the provider really reports one. A provider with nothing to load, such as a hosted one, has no loader.
+- **`ModelLoaders` is the only thing that uses it.** It loads before a turn when a model is clearly not loaded, one load at a
+  time per model, and keeps progress in `LoadState` (the cache). If a load fails the turn goes on, and the provider loads
+  the model itself as it always did.
+- **Loaders today:** `LmStudioLoader` runs the `lms load` command under a pseudo-terminal and reads the percent it prints.
+  `OllamaLoader` makes one call that returns when the model is ready. Ollama reports no progress, so the coordinator
+  remembers how long each load took, and screens show that as an estimate.
+- **To support another provider,** implement `ModelLoader` and add it to the `lsf.model-loaders` tag in
+  `AppServiceProvider`. Nothing else changes: the Agent pane and the Model tab read the same `LoadState`.
+- **Safety:** a loader runs a fixed action. The model name must be a plain id, must be one the provider itself lists, and is
+  never an option or a path. Starting a load from the Model tab is for project owners.
+- **Setting:** `LSF_PRELOAD_MODELS=false` turns this off. `LMSTUDIO_CLI` is the path to `lms` if it is not on the workers' PATH.
+

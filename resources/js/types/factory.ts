@@ -131,6 +131,17 @@ export type ToolSetting = {
 
 export type SettingsPayload = { agent: AgentSettings | null; tools: ToolSetting[] };
 
+/** Where a local model's load has got to. percent is null when the provider does not report one. */
+export type ModelLoadState = {
+    status: 'loading' | 'loaded' | 'failed';
+    percent: number | null;
+    started_at: number;
+    estimate: number | null;
+    message: string | null;
+    provider: string;
+    model: string;
+};
+
 export type ApprovalView = {
     id: number;
     status: string;

@@ -8,7 +8,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import ToolActivity from '@/components/factory/ToolActivity.vue';
+import { useModelLoad } from '@/composables/useModelLoad';
 import { plainTitle } from '@/lib/markdown';
 import type { AgentSummary, ChatMessage, FileCitation, ContextInfo, Conversation, ConversationSummary } from '@/types/factory';
 
@@ -21,6 +23,9 @@ const props = defineProps<{
     context: ContextInfo | null;
     canManage?: boolean;
 }>();
+
+// While the agent is working, show a local model's load if that is what it is waiting for.
+const { load: modelLoad, offset: clockOffset } = useModelLoad(() => props.base, () => props.conversation?.turn_status === 'thinking');
 
 const text = ref('');
 const draft = ref<{ title: string; description: string } | null>(null);
@@ -206,7 +211,8 @@ watch(
                     <div class="mb-1 text-xs text-muted-foreground">You</div>
                     <div class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ conversation.pending_input }}</div>
                 </template>
-                <div class="mt-2 text-xs text-muted-foreground">Agent is thinking…</div>
+                <ModelLoadBar v-if="modelLoad && modelLoad.status !== 'loaded'" :load="modelLoad" :offset="clockOffset" class="mt-2" />
+                <div v-else class="mt-2 text-xs text-muted-foreground">Agent is thinking…</div>
             </div>
 
             <p v-if="conversation?.turn_status === 'failed'" class="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">

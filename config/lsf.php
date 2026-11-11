@@ -22,6 +22,12 @@ return [
     'default_tools' => ['*'],
     // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
     'workspaces_path' => env('LSF_WORKSPACES_PATH', storage_path('app/lsf/workspaces')),
+    // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.
+    'model_loading' => [
+        'enabled' => (bool) env('LSF_PRELOAD_MODELS', true),
+        'lms' => env('LMSTUDIO_CLI', 'lms'),
+        'keep_alive' => env('LSF_OLLAMA_KEEP_ALIVE', '30m'),
+    ],
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
     'workflow_engine_enabled' => false,
