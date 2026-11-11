@@ -1,0 +1,84 @@
+# Laravel Software Factory: Todo
+
+Reference client (an unfinished example of what we want): `/Users/dustin/projects/software-factory/apps/client`
+
+## Foundation
+- [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
+- [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
+- [x] Pest, Pint, build and `vue-tsc` working; 63 of 63 tests pass
+- [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
+- [x] Renamed `tsf` to `lsf` in the project
+- [x] Local models by default (Ollama `gemma3:4b`), no paid tokens
+- [ ] PHPStan fully clean (2 errors remain in starter-kit config files)
+
+## Domain model
+- [x] Projects with UUID identity
+- [x] Factories with lifecycle (persistent or temporary) and status
+- [x] Agents with provider, model, reasoning, context, instructions and tools
+- [x] Work items, workflow runs, step runs, approval requests and tools tables
+- [ ] Workspaces
+- [ ] Agent sessions linked to runs
+- [ ] Event history table
+- [ ] Artifacts
+- [ ] Pages model (folders, HTML, updated by whom)
+
+## API and CLI
+- [x] `/api/v1` CRUD for all models, Sanctum-protected
+- [x] Idempotent project registration
+- [x] `lsf:token` command to issue tokens
+- [x] `lsf init`, `lsf status`, `lsf factory list|create`
+- [x] `POST /work-items/{id}/execute`
+- [x] `PUT /agents/{id}/tools`
+- [ ] `lsf run` and a CLI command to see run results
+- [ ] Per-user authorization (any valid token can change any record)
+- [ ] Claude Code `/lsf` command
+- [ ] Single factory state endpoint (busy flag, last-activity cursor)
+
+## Execution
+- [x] Queued job runs an AI step and records results, with failures recorded
+- [x] Laravel AI runtime working (verified live on local Ollama)
+- [x] Redis retry and job timeout set for long runs
+- [ ] Recovery for stuck `running` runs
+- [ ] Tools passed to the model, and a tool executor
+- [ ] Context from the agent's context field used in prompts
+- [ ] Compaction settings (start and force thresholds) on the agent's context
+- [ ] Multi-step workflows with dependencies, waits and retries
+- [ ] Approvals flow (the table exists, there's no UI or gate)
+- [ ] Pi Durable runtime
+- [ ] Scheduler, cron jobs per factory, and event-driven triggers (proactive behavior)
+
+## Admin and realtime
+- [x] Filament resources for all 8 models; panel and Horizon limited to admin emails
+- [ ] Filament run viewer with results, and an action to execute a work item
+- [ ] Reverb broadcasting of run progress
+
+## Client (reference: `apps/client`)
+Layout and core
+- [ ] Three panes: pages tree, open page, agent chat, with draggable resizers that remember their sizes
+- [ ] Pages as agent-written HTML in a sandboxed iframe with a CSP that blocks network access
+- [ ] Page-to-agent messages (`data-send`, `lsf.send()`), labeled with the page, rate-limited, treated as untrusted input
+- [ ] Hotkeys (`[` `\` `]` for panes, `/` for the message box, `,` for settings)
+- [ ] Token auth stored in the browser (Sanctum covers the server side)
+
+Settings and controls
+- [ ] Settings dialog: agent, context, model, prompt, tools, cron, approvals, activity, harness, theme
+- [ ] Context bar showing context window fill, with compaction markers
+- [ ] Model picker with a per-task model stack and a one-off override
+- [ ] Tools list with an on/off switch each, supplied by the server (grouped, with descriptions and argument schemas)
+- [ ] Cron jobs list with last run and fires per day
+- [ ] Approvals list
+- [ ] Activity log
+
+Live updates
+- [ ] Events stream that only triggers refetches, so a reconnect reloads persisted state (Reverb)
+
+## Tooling and housekeeping
+- [x] Work committed locally on `main`
+- [ ] Push to GitHub (on hold, building first)
+- [ ] `setup.sh` bootstrap script updated to `lsf` names and the fixes
+- [ ] This repo's own `.lsf/` registered with `lsf init`
+
+## Open decisions
+- [ ] Client location: Inertia pages in this app, or a separate `apps/client` Vite app talking to the API
+- [ ] Where the four controls (context, model, tools, prompt) live: factory, agent, or both
+- [ ] Server workspace strategy (server-owned Git checkouts first, local runner later)
