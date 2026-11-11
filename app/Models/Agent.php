@@ -6,6 +6,7 @@ use Database\Factories\AgentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 final class Agent extends Model
 {
@@ -22,11 +23,18 @@ final class Agent extends Model
         return $this->belongsTo(FactoryInstance::class, 'factory_id');
     }
 
+    /** @return BelongsToMany<ToolDefinition, $this> */
+    public function tools(): BelongsToMany
+    {
+        return $this->belongsToMany(ToolDefinition::class, 'lsf_agent_tool', 'agent_id', 'tool_id')->withPivot('enabled');
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
             'settings' => 'array',
+            'context' => 'array',
         ];
     }
 }

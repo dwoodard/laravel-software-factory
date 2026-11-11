@@ -23,6 +23,12 @@ final class WorkflowRun extends Model
         return $this->belongsTo(WorkItem::class);
     }
 
+    /** @return BelongsTo<Agent, $this> */
+    public function agent(): BelongsTo
+    {
+        return $this->belongsTo(Agent::class);
+    }
+
     /** @return HasMany<StepRun, $this> */
     public function steps(): HasMany
     {

@@ -3,6 +3,8 @@
 namespace App\Services\AgentRuntimes;
 
 use App\Contracts\AgentRuntime;
+use App\Models\Agent;
+use RuntimeException;
 
 final class PiDurableRuntime implements AgentRuntime
 {
@@ -15,5 +17,10 @@ final class PiDurableRuntime implements AgentRuntime
     {
         // A Node service and safe PHP transport must be implemented first.
         return false;
+    }
+
+    public function run(Agent $agent, string $input): string
+    {
+        throw new RuntimeException('The pi-durable runtime is not implemented.');
     }
 }

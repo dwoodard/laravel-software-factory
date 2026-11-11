@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\StepRun;
+use App\Models\WorkflowRun;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
+
+/**
+ * Runs the steps of a workflow run in order. Every state change is written to the
+ * database first, so a crash leaves an accurate record of how far the run got.
+ */
+class ExecuteWorkflowRun implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 1;
+
+    public int $timeout = 300;
+
+    public function __construct(public int $workflowRunId) {}
+
+    public function handle(AgentRuntimeRegistry $runtimes): void
+    {
+        $run = WorkflowRun::query()->with(['agent', 'workItem', 'steps'])->findOrFail($this->workflowRunId);
+
+        if ($run->status !== 'pending') {
+            return;
+        }
+
+        $run->update(['status' => 'running', 'started_at' => now()]);
+        $run->workItem->update(['status' => 'running']);
+
+        try {
+            foreach ($run->steps->where('status', 'pending') as $step) {
+                $this->runStep($run, $step, $runtimes);
+            }
+
+            $run->update(['status' => 'completed', 'finished_at' => now()]);
+            $run->workItem->update(['status' => 'completed']);
+        } catch (Throwable $e) {
+            $run->update(['status' => 'failed', 'finished_at' => now()]);
+            $run->workItem->update(['status' => 'failed']);
+        }
+    }
+
+    private function runStep(WorkflowRun $run, StepRun $step, AgentRuntimeRegistry $runtimes): void
+    {
+        $step->update(['status' => 'running', 'attempts' => $step->attempts + 1]);
+
+        try {
+            $agent = $run->agent ?? throw new \RuntimeException('The workflow run has no agent.');
+            $text = $runtimes->for($agent->runtime)->run($agent, (string) data_get($step->input, 'prompt', ''));
+
+            $step->update(['status' => 'completed', 'output' => ['text' => $text], 'error' => null]);
+        } catch (Throwable $e) {
+            $step->update(['status' => 'failed', 'error' => $e->getMessage()]);
+
+            throw $e;
+        }
+    }
+}

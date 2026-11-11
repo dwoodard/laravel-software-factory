@@ -4,13 +4,20 @@ use App\Enums\RunStatus;
 use App\Enums\StepType;
 use App\Services\AgentRuntimes\LaravelAiRuntime;
 use App\Services\AgentRuntimes\PiDurableRuntime;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 test('factory step types are declared', function () {
     expect(StepType::cases())->toHaveCount(6)
         ->and(RunStatus::Waiting->value)->toBe('waiting');
 });
 
-test('runtime adapters clearly report unavailable until implemented', function () {
-    expect((new LaravelAiRuntime)->available())->toBeFalse()
+test('laravel-ai availability follows the configured provider key and pi-durable stays unavailable', function () {
+    config(['lsf.default_provider' => 'gemini', 'ai.providers.gemini.key' => null]);
+    expect((new LaravelAiRuntime)->available())->toBeFalse();
+
+    config(['ai.providers.gemini.key' => 'test-key']);
+    expect((new LaravelAiRuntime)->available())->toBeTrue()
         ->and((new PiDurableRuntime)->available())->toBeFalse();
 });

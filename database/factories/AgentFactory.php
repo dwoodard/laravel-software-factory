@@ -22,6 +22,7 @@ class AgentFactory extends Factory
             'factory_id' => FactoryInstance::factory(),
             'name' => fake()->firstName(),
             'runtime' => 'laravel-ai',
+            'provider' => null,
             'model' => null,
             'instructions' => fake()->sentence(),
             'settings' => [],

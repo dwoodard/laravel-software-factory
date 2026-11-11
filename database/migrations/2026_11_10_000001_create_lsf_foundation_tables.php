@@ -34,7 +34,10 @@ return new class extends Migration
             $table->foreignId('factory_id')->constrained('lsf_factories')->cascadeOnDelete();
             $table->string('name');
             $table->string('runtime')->default('laravel-ai');
+            $table->string('provider')->nullable();
             $table->string('model')->nullable();
+            $table->string('reasoning')->nullable();
+            $table->json('context')->nullable();
             $table->text('instructions')->nullable();
             $table->json('settings')->nullable();
             $table->timestamps();
@@ -52,6 +55,7 @@ return new class extends Migration
         Schema::create('lsf_workflow_runs', function (Blueprint $table) {
             $table->id();
             $table->foreignId('work_item_id')->constrained('lsf_work_items')->cascadeOnDelete();
+            $table->foreignId('agent_id')->nullable()->constrained('lsf_agents')->nullOnDelete();
             $table->string('status')->default('pending');
             $table->json('definition')->nullable();
             $table->timestamp('started_at')->nullable();
@@ -83,6 +87,14 @@ return new class extends Migration
             $table->unique(['name', 'version']);
         });
 
+        Schema::create('lsf_agent_tool', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('agent_id')->constrained('lsf_agents')->cascadeOnDelete();
+            $table->foreignId('tool_id')->constrained('lsf_tools')->cascadeOnDelete();
+            $table->boolean('enabled')->default(true);
+            $table->unique(['agent_id', 'tool_id']);
+        });
+
         Schema::create('lsf_approval_requests', function (Blueprint $table) {
             $table->id();
             $table->foreignId('step_run_id')->constrained('lsf_step_runs')->cascadeOnDelete();
@@ -97,7 +109,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        foreach (['lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
+        foreach (['lsf_agent_tool', 'lsf_approval_requests', 'lsf_tools', 'lsf_step_runs', 'lsf_workflow_runs', 'lsf_work_items', 'lsf_agents', 'lsf_factories', 'lsf_projects'] as $table) {
             Schema::dropIfExists($table);
         }
     }
