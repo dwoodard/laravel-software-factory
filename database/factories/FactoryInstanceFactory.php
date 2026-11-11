@@ -21,8 +21,8 @@ class FactoryInstanceFactory extends Factory
     {
         return [
             'project_id' => Project::factory(),
-            'name' => $name = fake()->unique()->words(2, true),
-            'slug' => Str::slug((string) $name),
+            'name' => $name = fake()->unique()->company(),
+            'slug' => Str::slug($name),
             'mission' => fake()->sentence(),
             'settings' => [],
         ];

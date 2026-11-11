@@ -19,8 +19,8 @@ class ProjectFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => $name = fake()->unique()->words(2, true),
-            'slug' => Str::slug((string) $name),
+            'name' => $name = fake()->unique()->company(),
+            'slug' => Str::slug($name),
             'repository_url' => fake()->url(),
         ];
     }
