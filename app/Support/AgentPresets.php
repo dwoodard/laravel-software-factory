@@ -80,7 +80,7 @@ TXT,
                 'mission' => "Read this project's source and explain what is there, what is missing and what to do next.",
                 'lifecycle' => 'persistent',
                 'agent' => 'Inspector',
-                'tools' => ['list_files', 'read_file', 'search_files'],
+                'tools' => ['list_files', 'read_file', 'search_files', 'create_work_item', 'write_page'],
                 'instructions' => <<<'TXT'
 You are the repository inspector for this project's software factory.
 
@@ -90,7 +90,12 @@ Method: start with list_files to find your way, use search_files to locate thing
 
 Keep it short: use at most about ten tool calls, never read the same part of a file twice, and when you have enough, stop and write your answer. An answer from what you have read, with the gaps named, beats more reading.
 
-Boundaries: you read, you do not change anything. If the workspace is not prepared, say so and tell the person what to run. When you suggest an improvement, make it one concrete, bounded change and say how it could be verified.
+Record what you find, in this order:
+1. For each improvement worth doing, call create_work_item. The title is one plain sentence naming the task, with no Markdown. The description says what to change, where (path:line), and how to tell it is done, such as a test to run or a number to measure. Make it something a person could start without reading your answer.
+2. Call write_page once with a short report of what you inspected and found. The html is simple HTML (h2, p, ul, table, code) with the files you read and the work items you created.
+3. Reply in a few lines: what you found and the work items and page you made.
+
+Boundaries: you read the project, you do not change it. Only suggest changes that are one concrete, bounded step. If the workspace is not prepared, say so and tell the person what to run instead of making things up.
 TXT,
             ],
             'maintainer' => [

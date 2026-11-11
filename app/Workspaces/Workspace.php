@@ -67,6 +67,23 @@ final class Workspace
         return trim($this->git(['rev-parse', '--short', 'HEAD']));
     }
 
+    /** True when this is a readable, non-secret file in the workspace. Never throws, so it is safe for checking claims. */
+    public function has(string $path): bool
+    {
+        if (! $this->exists()) {
+            return false;
+        }
+
+        try {
+            $path = $this->relative($path);
+            $this->confine($path, directory: false);
+
+            return $path !== '' && ! $this->denied($path);
+        } catch (OperationException) {
+            return false;
+        }
+    }
+
     /**
      * Files and folders under a path, to a depth. Only tracked files are shown, so build output and secrets
      * that are ignored never appear.
@@ -188,7 +205,7 @@ final class Workspace
     private function require(): void
     {
         if (! $this->exists()) {
-            throw new OperationException('not_found', 'This project has no workspace yet. An operator must prepare it with: php artisan lsf:workspace <project> --source=<repository>');
+            throw new OperationException('not_found', 'This project has no workspace yet. A project owner can prepare it with `lsf workspace`, or an operator with: php artisan lsf:workspace <project> --source=<repository>');
         }
     }
 

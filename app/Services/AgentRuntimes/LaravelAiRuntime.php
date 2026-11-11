@@ -7,8 +7,8 @@ use App\Contracts\AgentRuntime;
 use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\User;
+use App\Support\MessagePresenter;
 use App\Tools\ToolContext;
-use Laravel\Ai\AnonymousAgent;
 use RuntimeException;
 
 /**
@@ -43,13 +43,14 @@ final class LaravelAiRuntime implements AgentRuntime
             throw new RuntimeException("AI provider [{$provider}] is not configured.");
         }
 
-        $response = (new AnonymousAgent((string) $agent->instructions, [], []))->prompt(
+        // A run gets the same tools, through the same checks, as a conversation. It has no conversation or person attached.
+        $response = (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
             $input,
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),
         );
 
-        return (string) $response;
+        return MessagePresenter::stripLeak((string) $response);
     }
 
     public function reply(Agent $agent, string $conversationId, User $user, string $message): string

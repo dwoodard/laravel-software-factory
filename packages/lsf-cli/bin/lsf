@@ -25,14 +25,14 @@ function config(): array
     return [rtrim($url, '/'), $token];
 }
 
-function api(string $method, string $path, array $body = []): array
+function api(string $method, string $path, array $body = [], int $timeout = 15): array
 {
     [$url, $token] = config();
     $ch = curl_init($url.'/api/v1/'.ltrim($path, '/'));
     curl_setopt_array($ch, [
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 15,
+        CURLOPT_TIMEOUT => $timeout,
         CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', 'Authorization: Bearer '.$token],
         CURLOPT_POSTFIELDS => $method === 'GET' ? null : json_encode($body),
     ]);
@@ -294,8 +294,28 @@ if ($command === 'login') {
         saveLocal($configDir.'/local.yaml', $factory['slug'], null);
         file_put_contents($configDir.'/.gitignore', "local.yaml\n");
         echo "Using factory \"{$factory['name']}\". Open it with: lsf open\n";
+    } elseif ($sub === 'delete') {
+        $slug = $argv[3] ?? fail('Usage: lsf factory delete <slug> [--yes]');
+        $factory = findFactory($project, $slug);
+
+        // Deleting removes the factory's agents, conversations, work items, runs, pages and history for good.
+        if (! in_array('--yes', $argv, true)) {
+            if (! function_exists('posix_isatty') || ! posix_isatty(STDIN)) {
+                fail("Deleting \"{$factory['name']}\" is permanent. Run it in a terminal to confirm, or pass --yes.");
+            }
+            echo "This permanently deletes \"{$factory['name']}\" with its conversations, work items, runs, pages and history.\nType the slug ({$factory['slug']}) to confirm: ";
+            if (trim((string) fgets(STDIN)) !== $factory['slug']) {
+                fail('Not deleted.');
+            }
+        }
+
+        api('DELETE', "factories/{$factory['id']}");
+        if (localFactory($configDir.'/local.yaml') === $factory['slug']) {
+            @unlink($configDir.'/local.yaml');
+        }
+        echo "Deleted \"{$factory['name']}\".\n";
     } else {
-        fail('Usage: lsf factory list | presets | create <name> [--preset=<key>] | use <slug>');
+        fail('Usage: lsf factory list | presets | create <name> [--preset=<key>] | use <slug> | delete <slug> [--yes]');
     }
 } elseif ($command === 'run') {
     $project = currentProject($projectFile);
@@ -322,6 +342,22 @@ if ($command === 'login') {
     [, $r] = api('GET', "workflow-runs/{$runId}/result");
     printResult($r);
     echo "\nCheck on it later with: lsf result {$runId}\n";
+} elseif ($command === 'workspace') {
+    // Make the read-only copy of this project's committed code that the factory's agent reads. It lives on the server.
+    $project = currentProject($projectFile);
+    $source = null;
+    foreach (array_slice($argv, 2) as $a) {
+        if (str_starts_with($a, '--source=')) {
+            $source = substr($a, 9);
+        }
+    }
+    if (in_array('--here', $argv, true)) {
+        $source = trim((string) shell_exec('git rev-parse --show-toplevel 2>/dev/null')) ?: fail('--here needs to run inside a git checkout.');
+    }
+
+    echo $source ? "Cloning {$source} on the server (committed code only)...\n" : "Cloning the project's registered repository on the server...\n";
+    [, $r] = api('POST', "projects/{$project['id']}/workspace", $source ? ['source' => $source] : [], 300);
+    echo "Workspace for \"{$r['project']}\" is ready at commit {$r['commit']}. Ask the factory about it: lsf ask \"...\"\n";
 } elseif ($command === 'ask') {
     // Talk to the factory's agent. It can use its tools, so this is how to ask it about the project.
     $project = currentProject($projectFile);
@@ -399,5 +435,5 @@ if ($command === 'login') {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: lsf login | init | status | factory list|presets|create|use | ask \"...\" | run \"...\" | runs | result <id> | open\n";
+    echo "Usage: lsf login | init | status | factory list|presets|create|use|delete | workspace [--here|--source=...] | ask \"...\" | run \"...\" | runs | result <id> | open\n";
 }

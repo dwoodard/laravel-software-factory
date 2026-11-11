@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\FactoryOpenLinkController;
 use App\Http\Controllers\Api\FactoryRunController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectRegistrationController;
+use App\Http\Controllers\Api\ProjectWorkspaceController;
 use App\Http\Controllers\Api\StepRunController;
 use App\Http\Controllers\Api\ToolDefinitionController;
 use App\Http\Controllers\Api\WorkflowRunController;
@@ -23,8 +24,11 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
+// These ids are integers. Without this, MySQL compares a string such as "8abc" or a UUID by its leading digits and
+// returns the wrong record, so anything that is not all digits is a 404 instead.
+Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factory', 'agent', 'work_item', 'workflow_run', 'step_run', 'approval_request', 'tool'])->group(function () {
     Route::post('projects/register', ProjectRegistrationController::class);
+    Route::post('projects/{project}/workspace', ProjectWorkspaceController::class);
     Route::apiResource('projects', ProjectController::class);
     Route::apiResource('projects.factories', FactoryInstanceController::class)->shallow();
     Route::apiResource('factories.agents', AgentController::class)->shallow();

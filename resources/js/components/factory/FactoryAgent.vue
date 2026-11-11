@@ -3,7 +3,10 @@ import { router } from '@inertiajs/vue3';
 import { nextTick, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import ContextBar from '@/components/factory/ContextBar.vue';
-import type { AgentSummary, ChatMessage, ContextInfo, Conversation, ConversationSummary } from '@/types/factory';
+import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import ToolActivity from '@/components/factory/ToolActivity.vue';
+import { plainTitle } from '@/lib/markdown';
+import type { AgentSummary, ChatMessage, FileCitation, ContextInfo, Conversation, ConversationSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -32,8 +35,12 @@ const send = () => {
 };
 
 const startDraft = (m: ChatMessage) => {
-    draft.value = { title: m.content.split('\n')[0].slice(0, 120), description: m.content };
+    draft.value = { title: plainTitle(m.content), description: m.content };
 };
+
+const copy = (m: ChatMessage) => navigator.clipboard?.writeText(m.content);
+
+const cited = (c: FileCitation) => `${c.path.split('/').pop()}${c.start ? `:${c.start}${c.end ? `–${c.end}` : ''}` : ''}`;
 
 const createWorkItem = () => {
     if (!draft.value || !props.conversation) return;
@@ -81,19 +88,27 @@ watch(
                 Start a conversation to talk to this factory's agent.
             </p>
 
-            <div v-for="m in conversation?.messages ?? []" :key="m.id" class="text-sm">
-                <div class="mb-1 text-xs text-muted-foreground">{{ m.author }}</div>
-                <div
-                    class="rounded-lg px-3 py-2 whitespace-pre-wrap"
-                    :class="m.role === 'user' ? 'bg-primary/10' : 'bg-muted'"
-                >{{ m.content }}</div>
-                <button
-                    v-if="m.role === 'assistant'"
-                    class="mt-1 text-xs text-muted-foreground underline"
-                    @click="startDraft(m)"
-                >
-                    Create work item
-                </button>
+            <div v-for="m in conversation?.messages ?? []" :key="m.id" class="space-y-1 text-sm">
+                <div class="text-xs text-muted-foreground">{{ m.author }}</div>
+
+                <template v-if="m.role === 'user'">
+                    <div class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
+                </template>
+
+                <template v-else>
+                    <ToolActivity v-if="m.tools.length" :tools="m.tools" />
+                    <div v-if="m.content" class="rounded-lg bg-muted px-3 py-2">
+                        <MarkdownContent :source="m.content" />
+                    </div>
+                    <p v-if="m.citations.length" class="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                        <span>{{ m.citations.length }} file reference{{ m.citations.length === 1 ? '' : 's' }}</span>
+                        <code v-for="c in m.citations" :key="c.path + c.start + c.end" :title="c.path" class="rounded border px-1.5 py-0.5 font-mono">{{ cited(c) }}</code>
+                    </p>
+                    <div v-if="m.content" class="flex gap-3 text-xs text-muted-foreground">
+                        <button class="hover:text-foreground" @click="copy(m)">Copy</button>
+                        <button class="hover:text-foreground" @click="startDraft(m)">Create work item</button>
+                    </div>
+                </template>
             </div>
 
             <div v-if="conversation?.turn_status === 'thinking'" class="text-sm">

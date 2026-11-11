@@ -1,10 +1,13 @@
 <?php
 
+use App\Http\Controllers\Factories\FactoryController;
 use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolDefinition;
 use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Tools\Platform\Workspace\ListFiles;
 use App\Tools\Platform\Workspace\ReadFile;
 use App\Tools\Platform\Workspace\SearchFiles;
@@ -12,8 +15,10 @@ use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
 use App\Workspaces\Workspace;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 
 /** A throwaway git repository with ordinary files, secrets, a binary file and a symlink that points outside. */
 function sourceRepo(string $name, array $files = []): string
@@ -144,10 +149,65 @@ test('a project with no workspace says what an operator must do, and the tools n
     expect($executor->execute(app(ListFiles::class), $off, [])['error'])->toContain('not enabled');
 });
 
-test('the repository inspector preset starts with the workspace tools and no write tools', function () {
+test('the repository inspector preset adds its tools to a limited default list', function () {
+    config(['lsf.default_tools' => ['list_pages']]);
     $factory = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create();
     $agent = $factory->createDefaultAgent('repo-inspector');
     $names = $agent->tools()->wherePivot('enabled', true)->pluck('name');
 
-    expect($names)->toContain('list_files', 'read_file', 'search_files')->not->toContain('write_page', 'create_cron_job', 'delete_page');
+    expect($names)->toContain('list_files', 'read_file', 'search_files')->toContain('create_work_item', 'write_page')->not->toContain('create_cron_job', 'delete_page', 'delete_cron_job', 'update_page');
+});
+
+test('the agent pane shows tool activity from structured steps, hides leaked protocol text and reasoning, and only cites files that exist', function () {
+    $project = Project::factory()->create();
+    Workspace::for($project)->sync(sourceRepo('delta'));
+    $context = workspaceContext($project);
+    $user = User::factory()->create();
+    $conversation = $context->factory->conversations()->create(['agent_id' => $context->agent->id, 'title' => 't']);
+
+    $add = function (string $role, string $content, array $steps = []) use ($conversation, $user) {
+        DB::table('agent_conversation_messages')->insert([
+            'id' => (string) Str::uuid(), 'conversation_id' => $conversation->id, 'participant_type' => User::class, 'participant_id' => $user->id,
+            'agent' => 'x', 'role' => $role, 'content' => $content, 'attachments' => '[]', 'steps' => json_encode($steps), 'usage' => '[]', 'meta' => '[]',
+            'status' => 'completed', 'created_at' => now()->addSeconds(DB::table('agent_conversation_messages')->count()), 'updated_at' => now(),
+        ]);
+    };
+
+    $add('user', 'What does Greeter do?');
+    $add('assistant', "It greets. See `app/Greeter.php:3-5`, app/Greeter.php (lines 6–8), app/Missing.php:1, .env:1 and e.g. docs.\n\nDone.", [
+        ['content' => '', 'reasoning' => 'SECRET-REASONING', 'tool_calls' => [
+            ['id' => 'a', 'name' => 'read_file', 'arguments' => ['path' => 'app/Greeter.php'], 'result_id' => 'r', 'result' => json_encode(['content' => '1: <?php'])],
+            ['id' => 'b', 'name' => 'read_file', 'arguments' => ['path' => 'nope.php'], 'result_id' => 's', 'result' => json_encode(['error' => 'No such path: nope.php'])],
+        ]],
+    ]);
+    $add('user', 'We need to inspect.<|channel|>analysis to=container.exec code<|message|>{"cmd":["ls"]}');
+    $add('assistant', 'Looking now.<|channel|>commentary to=functions.read_file<|message|>{"path":"x"}');
+    $add('assistant', '<|channel|>analysis<|message|>only a leak');
+
+    $payload = FactoryController::conversationPayload($conversation->fresh());
+    $messages = collect($payload['messages']);
+
+    expect($messages)->toHaveCount(3)
+        ->and($messages[0]['content'])->toBe('What does Greeter do?')
+        ->and($messages[2]['content'])->toBe('Looking now.');
+
+    $answer = $messages[1];
+    expect($answer['tools'])->toHaveCount(2)->and($answer['tools'][0]['status'])->toBe('completed')->and($answer['tools'][0]['name'])->toBe('read_file')
+        ->and($answer['tools'][1]['status'])->toBe('failed')->and($answer['tools'][1]['summary'])->toContain('No such path');
+    expect($answer['citations'])->toBe([
+        ['path' => 'app/Greeter.php', 'start' => 3, 'end' => 5],
+        ['path' => 'app/Greeter.php', 'start' => 6, 'end' => 8],
+    ]);
+
+    expect(json_encode($payload))->not->toContain('SECRET-REASONING')->not->toContain('<|channel|>');
+});
+
+test('work item titles are plain text however they were written', function () {
+    $factory = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create();
+    $ops = FactoryOperations::for($factory);
+    $actor = Actor::system();
+
+    expect($ops->workItemCreate($actor, ['title' => "**Files that register tools**\nmore"])->title)->toBe('Files that register tools')
+        ->and($ops->workItemCreate($actor, ['title' => '## Measure `ToolRegistry::all()` cost'])->title)->toBe('Measure ToolRegistry::all() cost')
+        ->and($ops->workItemCreate($actor, ['title' => '- Fix the flaky test'])->title)->toBe('Fix the flaky test');
 });

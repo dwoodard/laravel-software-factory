@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
+use App\Support\MessagePresenter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -106,6 +107,7 @@ class FactoryController extends Controller
         $messages = ConversationMessage::query()
             ->where('conversation_id', $conversation->id)->whereIn('role', ['user', 'assistant'])
             ->orderBy('created_at')->orderBy('id')->get();
+        $presenter = new MessagePresenter($conversation);
         $authors = User::query()->whereIn('id', $messages->map(fn (ConversationMessage $m) => $m->getAttribute('participant_id'))->filter())->pluck('name', 'id');
 
         return [
@@ -114,13 +116,7 @@ class FactoryController extends Controller
             'turn_status' => $conversation->turn_status,
             'pending_input' => $conversation->pending_input,
             'turn_error' => $conversation->turn_error,
-            'messages' => $messages->map(fn (ConversationMessage $m) => [
-                'id' => $m->id,
-                'role' => $m->role,
-                'content' => (string) $m->content,
-                'author' => $m->role === 'user' ? ($authors[$m->getAttribute('participant_id')] ?? 'Someone') : 'Agent',
-                'at' => $m->getAttribute('created_at')?->toIso8601String(),
-            ])->values(),
+            'messages' => $messages->map(fn (ConversationMessage $m) => $presenter->present($m, $authors->all()))->filter()->values(),
         ];
     }
 
@@ -137,7 +133,7 @@ class FactoryController extends Controller
             'conversation_id' => $item->conversation_id,
             'runs' => $item->runs->map(fn ($r) => [
                 'id' => $r->id, 'status' => $r->status, 'agent' => $r->agent?->name, 'started_at' => $r->getAttribute('started_at')?->toIso8601String(), 'finished_at' => $r->getAttribute('finished_at')?->toIso8601String(),
-                'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'attempts' => $s->attempts, 'output' => data_get($s->output, 'text'), 'error' => $s->error])->values(),
+                'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'attempts' => $s->attempts, 'output' => ($text = MessagePresenter::stripLeak((string) data_get($s->output, 'text'))) !== '' ? $text : null, 'error' => $s->error])->values(),
             ])->values(),
         ];
     }

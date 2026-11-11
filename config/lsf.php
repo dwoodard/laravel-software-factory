@@ -18,8 +18,8 @@ return [
     'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 1200),
     'requeue_pending_after_seconds' => (int) env('LSF_REQUEUE_PENDING_AFTER', 300),
     'default_context_window' => (int) env('LSF_CONTEXT_WINDOW', 8192),
-    // Tools a new factory's agent may use from the start. Tools that change things are opt-in.
-    'default_tools' => ['list_work_items', 'list_pages', 'read_page', 'list_cron_jobs', 'set_theme', 'get_settings', 'update_settings'],
+    // Tools a new factory's agent may use from the start. '*' means every tool the platform ships (for now). List names to limit it.
+    'default_tools' => ['*'],
     // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
     'workspaces_path' => env('LSF_WORKSPACES_PATH', storage_path('app/lsf/workspaces')),
     'allow_generated_tools' => false,

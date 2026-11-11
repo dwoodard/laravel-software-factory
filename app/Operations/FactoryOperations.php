@@ -158,7 +158,7 @@ final class FactoryOperations
     public function workItemCreate(Actor $actor, array $data): WorkItem
     {
         $item = $this->factory->workItems()->create([
-            'title' => $data['title'], 'description' => $data['description'] ?? null, 'conversation_id' => $data['conversation_id'] ?? null,
+            'title' => self::plainTitle($data['title']), 'description' => $data['description'] ?? null, 'conversation_id' => $data['conversation_id'] ?? null,
         ]);
         $this->record($actor, 'work-item.created', "Work item created: {$item->title}", "work-item:{$item->id}");
 
@@ -327,6 +327,15 @@ final class FactoryOperations
         if (! app(CronRunner::class)->isValid($expression)) {
             throw new OperationException('invalid', 'Use a cron expression such as "*/15 * * * *".');
         }
+    }
+
+    /** One plain line: no heading marks, list marks, emphasis or backticks, because titles are shown as plain text. */
+    private static function plainTitle(string $text): string
+    {
+        $line = trim((string) preg_replace('/^(#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/', '', trim(strtok($text, "\n") ?: $text)));
+        $line = (string) preg_replace(['/(\*\*|__)(.+?)\1/', '/(\*|_)(.+?)\1/', '/`([^`]*)`/'], ['$2', '$2', '$1'], $line);
+
+        return mb_substr(trim($line), 0, 255) ?: 'Untitled';
     }
 
     private function own(Page $page): void

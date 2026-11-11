@@ -2,8 +2,10 @@
 import { Link, router } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
+import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import { Button } from '@/components/ui/button';
 import { buildFrameHtml, parseFrameMessage } from '@/lib/frame';
+import { plainTitle } from '@/lib/markdown';
 import type { AgentSummary, FactorySummary, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
@@ -77,7 +79,7 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
         <div v-else-if="item" class="min-h-0 flex-1 overflow-y-auto p-6">
             <div class="flex items-start justify-between gap-4">
                 <div>
-                    <h2 class="text-lg font-semibold">{{ item.title }}</h2>
+                    <h2 class="text-lg font-semibold">{{ plainTitle(item.title) }}</h2>
                     <Badge variant="secondary" class="mt-1">{{ item.status }}</Badge>
                     <Link
                         v-if="item.conversation_id"
@@ -89,7 +91,7 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                 </div>
                 <Button :disabled="!agent" @click="run">Run</Button>
             </div>
-            <p v-if="item.description" class="mt-4 text-sm whitespace-pre-wrap">{{ item.description }}</p>
+            <MarkdownContent v-if="item.description" :source="item.description" class="mt-4 text-sm" />
 
             <h3 class="mt-8 mb-2 text-sm font-semibold">Runs</h3>
             <p v-if="!item.runs.length" class="text-sm text-muted-foreground">Not run yet.</p>
@@ -103,7 +105,7 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                 </p>
                 <div v-for="s in r.steps" :key="s.key" class="mt-3 border-t pt-3 text-sm">
                     <div class="text-xs text-muted-foreground">{{ s.type }} step · {{ s.status }} · attempts {{ s.attempts }}</div>
-                    <pre v-if="s.output" class="mt-2 font-sans whitespace-pre-wrap">{{ s.output }}</pre>
+                    <MarkdownContent v-if="s.output" :source="s.output" class="mt-2" />
                     <p v-if="s.error" class="mt-2 text-destructive">{{ s.error }}</p>
                 </div>
             </article>

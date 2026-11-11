@@ -53,7 +53,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
 
-test('a new factory agent starts with the read-only tools, set_theme and its own settings', function () {
+test('a new factory agent starts with every tool the platform ships while the default is the wildcard', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
     Sanctum::actingAs($me);
@@ -61,7 +61,12 @@ test('a new factory agent starts with the read-only tools, set_theme and its own
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'F', 'slug' => 'f'])->assertCreated()->json('data.id');
     $enabled = FactoryInstance::find($id)->agents()->first()->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
 
-    expect($enabled)->toBe(['get_settings', 'list_cron_jobs', 'list_pages', 'list_work_items', 'read_page', 'set_theme', 'update_settings']);
+    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->sort()->values()->all());
+
+    // A named list limits it again.
+    config(['lsf.default_tools' => ['list_pages']]);
+    $limited = FactoryInstance::factory()->for($project, 'project')->create()->createDefaultAgent();
+    expect($limited->tools()->wherePivot('enabled', true)->pluck('name')->all())->toBe(['list_pages']);
 });
 
 test('a tool that is not enabled for the agent is refused and the refusal is recorded', function () {

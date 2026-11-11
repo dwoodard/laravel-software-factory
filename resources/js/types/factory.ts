@@ -26,7 +26,14 @@ export type ChatMessage = {
     content: string;
     author: string;
     at: string | null;
+    tools: ToolActivity[];
+    citations: FileCitation[];
 };
+
+export type ToolActivity = { name: string; arguments: Record<string, unknown>; status: 'completed' | 'failed'; summary: string };
+
+/** A file reference the server checked against the project's workspace. */
+export type FileCitation = { path: string; start: number | null; end: number | null };
 
 export type Conversation = ConversationSummary & {
     pending_input: string | null;
