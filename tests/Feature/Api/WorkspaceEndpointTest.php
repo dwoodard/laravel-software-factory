@@ -63,3 +63,70 @@ test('a project with no repository URL says what to do, and only owners can ask 
     Sanctum::actingAs(User::factory()->create());
     $this->postJson("/api/v1/projects/{$project->id}/workspace")->assertNotFound();
 });
+
+test('an owner can remove the copy of the code and the project stays, and a member or stranger cannot', function () {
+    $owner = User::factory()->create();
+    $member = User::factory()->create();
+    $project = grant(Project::factory()->create(), $owner);
+    grant($project, $member, 'member');
+    Workspace::for($project)->sync(sourceRepo('removable'));
+    expect(Workspace::for($project)->exists())->toBeTrue();
+
+    Sanctum::actingAs($member);
+    $this->deleteJson("/api/v1/projects/{$project->id}/workspace")->assertForbidden();
+    Sanctum::actingAs(User::factory()->create());
+    $this->deleteJson("/api/v1/projects/{$project->id}/workspace")->assertNotFound();
+    expect(Workspace::for($project)->exists())->toBeTrue();
+
+    Sanctum::actingAs($owner);
+    $this->deleteJson("/api/v1/projects/{$project->id}/workspace")->assertOk()->assertJsonPath('deleted', true);
+    expect(Workspace::for($project)->exists())->toBeFalse()->and(Project::find($project->id))->not->toBeNull();
+
+    // Nothing there any more is not an error.
+    $this->deleteJson("/api/v1/projects/{$project->id}/workspace")->assertOk()->assertJsonPath('deleted', false);
+});
+
+test('deleting a project removes its workspace, so a later project with the same id cannot read it', function () {
+    $project = Project::factory()->create();
+    Workspace::for($project)->sync(sourceRepo('gone-with-project'));
+    $folder = Workspace::for($project)->root;
+    expect(is_dir($folder))->toBeTrue();
+
+    $project->delete();
+
+    expect(is_dir($folder))->toBeFalse();
+});
+
+test('removing a workspace never follows a link out of it and refuses anything but a project id folder', function () {
+    $project = Project::factory()->create();
+    Workspace::for($project)->sync(sourceRepo('with-link'));   // the source repo contains a link to a file outside it
+    $outside = sys_get_temp_dir().'/factory-outside-'.uniqid();
+    mkdir($outside);
+    file_put_contents("{$outside}/keep.txt", 'keep');
+    symlink($outside, Workspace::for($project)->root.'/link-to-outside');
+
+    expect(Workspace::for($project)->destroy())->toBeTrue()->and(file_get_contents("{$outside}/keep.txt"))->toBe('keep');
+
+    $notAnId = new ReflectionClass(Workspace::class);
+    $made = $notAnId->newInstanceWithoutConstructor();
+    (new ReflectionProperty(Workspace::class, 'root'))->setValue($made, Workspace::base().'/not-an-id');
+    mkdir(Workspace::base().'/not-an-id', 0777, true);
+    expect($made->destroy())->toBeFalse()->and(is_dir(Workspace::base().'/not-an-id'))->toBeTrue();
+    File::deleteDirectory($outside);
+});
+
+test('pruning removes workspace folders with no project and keeps the rest', function () {
+    $kept = Project::factory()->create();
+    Workspace::for($kept)->sync(sourceRepo('kept'));
+    $leftover = Workspace::base().'/'.($kept->id + 50);
+    mkdir($leftover, 0777, true);
+    file_put_contents("{$leftover}/old.txt", 'old');
+
+    $this->artisan('factory:workspaces:prune --dry-run')->expectsOutputToContain('Would remove '.($kept->id + 50))->assertSuccessful();
+    expect(is_dir($leftover))->toBeTrue();
+
+    $this->artisan('factory:workspaces:prune')->assertSuccessful();
+    expect(is_dir($leftover))->toBeFalse()->and(Workspace::for($kept)->exists())->toBeTrue();
+
+    $this->artisan('factory:workspaces:prune')->expectsOutputToContain('No leftover workspaces.')->assertSuccessful();
+});

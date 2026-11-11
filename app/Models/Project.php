@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
+use App\Workspaces\Workspace;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -20,6 +21,12 @@ final class Project extends Model implements ProjectScoped
     protected $table = 'factory_projects';
 
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        // The copy of the code is named by the project's id, and ids can be reused. Leaving it would show a later project someone else's code.
+        self::deleted(fn (self $project) => Workspace::for($project)->destroy());
+    }
 
     /** @return HasMany<FactoryInstance, $this> */
     public function factories(): HasMany

@@ -42,4 +42,12 @@ class ProjectWorkspaceController extends Controller
 
         return response()->json(['commit' => $commit, 'project' => $project->name]);
     }
+
+    /** Remove the copy of the code. The project and its factories stay. Prepare it again any time with the POST above. */
+    public function destroy(Project $project): JsonResponse
+    {
+        Gate::authorize('update', $project);
+
+        return response()->json(['deleted' => Workspace::for($project)->destroy(), 'project' => $project->name]);
+    }
 }

@@ -4,6 +4,12 @@ use App\Support\AgentPresets;
 
 return [
     'admin_emails' => array_filter(array_map('trim', explode(',', (string) env('FACTORY_ADMIN_EMAILS', 'admin@admin.com')))),
+    // Off by default. On a server only one person uses, on their own machine or Tailscale network, this lets the CLI work with no token.
+    // The user it acts as is the first administrator. See App\Http\Middleware\TrustedNetwork for what it will never trust.
+    'trusted_network' => [
+        'enabled' => (bool) env('FACTORY_TRUSTED_NETWORK', false),
+        'user' => env('FACTORY_TRUSTED_USER', trim(explode(',', (string) env('FACTORY_ADMIN_EMAILS', 'admin@admin.com'))[0])),
+    ],
     'agent_runtime' => env('FACTORY_AGENT_RUNTIME', 'laravel-ai'),
     'default_provider' => env('FACTORY_AI_PROVIDER', 'ollama'),
     'default_model' => env('FACTORY_AI_MODEL'),

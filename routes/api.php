@@ -30,6 +30,7 @@ Route::get('/user', function (Request $request) {
 Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factory', 'agent', 'work_item', 'workflow_run', 'step_run', 'approval_request', 'tool', 'subagent_run'])->group(function () {
     Route::post('projects/register', ProjectRegistrationController::class);
     Route::post('projects/{project}/workspace', ProjectWorkspaceController::class);
+    Route::delete('projects/{project}/workspace', [ProjectWorkspaceController::class, 'destroy']);
     Route::apiResource('projects', ProjectController::class);
     Route::apiResource('projects.factories', FactoryInstanceController::class)->shallow();
     Route::apiResource('factories.agents', AgentController::class)->shallow();

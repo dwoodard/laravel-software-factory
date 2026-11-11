@@ -4,6 +4,7 @@ namespace App\Workspaces;
 
 use App\Models\Project;
 use App\Operations\OperationException;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use SplFileObject;
 
@@ -36,12 +37,31 @@ final class Workspace
 
     public static function for(Project $project): self
     {
-        return new self(rtrim((string) (config('factory.workspaces_path') ?: storage_path('app/factory/workspaces')), '/').'/'.$project->id);
+        return new self(self::base().'/'.$project->id);
     }
 
     public function exists(): bool
     {
         return is_dir($this->root.'/.git');
+    }
+
+    /** The folder all workspaces live in. */
+    public static function base(): string
+    {
+        return rtrim((string) (config('factory.workspaces_path') ?: storage_path('app/factory/workspaces')), '/');
+    }
+
+    /**
+     * Remove this project's copy of the code. It only ever removes a folder named by a project id directly inside the
+     * workspaces folder, and a link inside it is removed as a link, never followed. Returns false when there was nothing to remove.
+     */
+    public function destroy(): bool
+    {
+        if (! is_dir($this->root) || ! ctype_digit(basename($this->root)) || dirname($this->root) !== self::base()) {
+            return false;
+        }
+
+        return File::deleteDirectory($this->root);
     }
 
     /**

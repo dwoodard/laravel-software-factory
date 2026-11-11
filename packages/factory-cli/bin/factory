@@ -10,19 +10,99 @@ function fail(string $message, int $code = 1): never
     exit($code);
 }
 
+function configFile(): string
+{
+    return (getenv('HOME') ?: '').'/.factory/config.json';
+}
+
+function loadConfig(): array
+{
+    return is_file(configFile()) ? (json_decode((string) file_get_contents(configFile()), true) ?: []) : [];
+}
+
+function saveConfig(array $config): void
+{
+    $dir = dirname(configFile());
+    if (! is_dir($dir)) {
+        mkdir($dir, 0700, true);
+    }
+    file_put_contents(configFile(), json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    chmod(configFile(), 0600);
+}
+
+/** A pasted page address such as http://host:8080/factories means the server at http://host:8080. A bare host is taken as https. */
+function normalizeUrl(string $url): string
+{
+    $url = trim($url);
+    if ($url === '') {
+        return '';
+    }
+    if (! preg_match('#^[a-z][a-z0-9+.-]*://#i', $url)) {
+        // 100.68.209.20:8080 is a machine on your own network, so plain http. A name such as factory.example.com is https.
+        $url = (preg_match('#^(\d{1,3}(\.\d{1,3}){3}|localhost)(:\d+)?(/|$)#', $url) || preg_match('#^[^/]+:\d+(/|$)#', $url) ? 'http://' : 'https://').$url;
+    }
+    $p = parse_url($url);
+
+    return ($p['scheme'] ?? 'https').'://'.($p['host'] ?? '').(isset($p['port']) ? ':'.$p['port'] : '');
+}
+
+function serverName(string $url): string
+{
+    $p = parse_url($url);
+
+    return ($p['host'] ?? $url).(isset($p['port']) ? ':'.$p['port'] : '');
+}
+
+/** Saved servers by name. The active one from an older config file (url and token at the top) is included. */
+function servers(array $config): array
+{
+    $list = $config['servers'] ?? [];
+    if (! empty($config['url']) && ! array_filter($list, fn ($s) => ($s['url'] ?? null) === $config['url'])) {
+        $list[serverName($config['url'])] = array_filter(['url' => $config['url'], 'token' => $config['token'] ?? null]);
+    }
+
+    return $list;
+}
+
 function config(): array
 {
-    $file = (getenv('HOME') ?: '').'/.factory/config.json';
-    $stored = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
-
+    global $argv;
+    $stored = loadConfig();
     $url = getenv('FACTORY_URL') ?: ($stored['url'] ?? null);
-    $token = getenv('FACTORY_TOKEN') ?: ($stored['token'] ?? null);
+    // A server given in the environment never borrows the saved token of another one.
+    $token = getenv('FACTORY_URL') ? (getenv('FACTORY_TOKEN') ?: null) : (getenv('FACTORY_TOKEN') ?: ($stored['token'] ?? null));
 
-    if (! $url || ! $token) {
-        fail("Missing server settings. Set FACTORY_URL and FACTORY_TOKEN, or create ~/.factory/config.json with \"url\" and \"token\".");
+    // --server=<name or url> picks a saved server for this one command, whichever is active.
+    foreach ($argv as $a) {
+        if (str_starts_with($a, '--server=') && ! getenv('FACTORY_URL')) {
+            $want = substr($a, 9);
+            $saved = servers($stored);
+            $found = $saved[$want] ?? null;
+            foreach ($saved as $candidate) {
+                $candidate['url'] === normalizeUrl($want) && $found = $candidate;
+            }
+            $found ?? fail("No saved server \"{$want}\". Saved: ".(implode(', ', array_keys($saved)) ?: 'none').'. Add one with: factory server add <name> <url> --token=<token>');
+            [$url, $token] = [$found['url'], $found['token'] ?? null];
+        }
+    }
+
+    if (! $url) {
+        fail('Not connected to a server. Run: factory setup   (or: factory server add <name> <url>)');
     }
 
     return [rtrim($url, '/'), $token];
+}
+
+/** The HTTP status a server gives to this address and (optional) token. It never exits, so setup can ask for a token only when one is needed. */
+function probe(string $url, ?string $token): int
+{
+    $ch = curl_init(rtrim($url, '/').'/api/v1/projects');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => array_filter(['Accept: application/json', $token ? 'Authorization: Bearer '.$token : null])]);
+    if (curl_exec($ch) === false) {
+        fail("Could not reach {$url}: ".curl_error($ch));
+    }
+
+    return (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 }
 
 function api(string $method, string $path, array $body = [], int $timeout = 15): array
@@ -33,7 +113,7 @@ function api(string $method, string $path, array $body = [], int $timeout = 15):
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', 'Authorization: Bearer '.$token],
+        CURLOPT_HTTPHEADER => array_filter(['Accept: application/json', 'Content-Type: application/json', $token ? 'Authorization: Bearer '.$token : null]),
         CURLOPT_POSTFIELDS => $method === 'GET' ? null : json_encode($body),
     ]);
     $response = curl_exec($ch);
@@ -116,6 +196,86 @@ function findFactory(array $project, string $slug): array
 }
 
 /** Find the factory this command is about: --factory=slug, else .factory/local.yaml, else the project's only factory. */
+function slugOf(string $name): string
+{
+    return trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+}
+
+/** Run another factory command as its own process, so a failure there does not stop this one. */
+function runSelf(array $args): int
+{
+    global $argv;
+    foreach ($argv as $a) {
+        str_starts_with($a, '--server=') && $args[] = $a;
+    }
+    passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.implode(' ', array_map('escapeshellarg', $args)), $code);
+
+    return $code;
+}
+
+/** A server on this machine can read this folder. A remote one has to clone the project's Git remote. */
+function serverIsLocal(): bool
+{
+    $host = (string) parse_url(config()[0], PHP_URL_HOST);
+
+    return $host === 'localhost' || str_ends_with($host, '.test') || str_starts_with($host, '127.');
+}
+
+/** Register this folder as a project on the server (or reconnect to it), and write .factory/project.yaml. */
+function registerProject(): array
+{
+    global $root, $configDir, $projectFile;
+    if (! is_dir($root.'/.git')) {
+        fail("Not a Git project root: {$root}. Run this from the project's folder.");
+    }
+
+    $remote = trim((string) shell_exec('git -C '.escapeshellarg($root).' remote get-url origin 2>/dev/null'));
+    $existing = projectId($projectFile);
+
+    [$status, $json] = api('POST', 'projects/register', array_filter([
+        'name' => basename($root),
+        'uuid' => $existing,
+        'repository_url' => $remote ?: null,
+    ]));
+    $project = $json['data'];
+
+    if (! is_dir($configDir)) {
+        mkdir($configDir.'/factories', 0755, true);
+        mkdir($configDir.'/context', 0755, true);
+    }
+    // Keep the factory choice (local.yaml) out of Git. project.yaml is safe to commit.
+    if (! is_file($configDir.'/.gitignore')) {
+        file_put_contents($configDir.'/.gitignore', "local.yaml\n");
+    }
+    if ($existing !== $project['uuid']) {
+        file_put_contents($projectFile, "version: 1\nproject:\n  id: {$project['uuid']}\n  name: {$project['name']}\n");
+    }
+
+    return [$status, $project];
+}
+
+/** The first time a project is used, make the factory it needs: a read-only inspector, with a copy of the code to read. */
+function createDefaultFactory(array $project): array
+{
+    global $root, $configDir;
+    $name = basename($root);
+    fwrite(STDERR, "This project has no factory yet, so I am creating \"{$name}\" from the repo-inspector preset (it reads the code and answers questions).\n");
+    [, $created] = api('POST', "projects/{$project['id']}/factories", ['name' => $name, 'slug' => slugOf($name), 'preset' => 'repo-inspector']);
+    $factory = $created['data'];
+    saveLocal($configDir.'/local.yaml', $factory['slug'], null);
+    if (! is_file($configDir.'/.gitignore')) {
+        file_put_contents($configDir.'/.gitignore', "local.yaml\n");
+    }
+
+    fwrite(STDERR, "Copying the project's committed code to the server so the agent can read it...\n");
+    $here = serverIsLocal();
+    if (runSelf($here ? ['workspace', '--here'] : ['workspace']) !== 0) {
+        fwrite(STDERR, 'That did not work. Try it later with: factory workspace'.($here ? ' --here' : '')."\n");
+    }
+
+    return $factory;
+}
+
 function currentFactory(array $project, array $argv, string $configDir): array
 {
     $slug = null;
@@ -127,11 +287,24 @@ function currentFactory(array $project, array $argv, string $configDir): array
     $slug ??= localFactory($configDir.'/local.yaml');
     if (! $slug) {
         [, $list] = api('GET', "projects/{$project['id']}/factories");
-        if (count($list['data']) !== 1) {
-            fail('Choose a factory first: factory use <slug>  (see: factory list)');
+        $all = $list['data'];
+        if (count($all) === 1) {
+            return $all[0];
         }
+        if (! $all) {
+            return createDefaultFactory($project);
+        }
+        if (! (function_exists('posix_isatty') && posix_isatty(STDIN))) {
+            fail('This project has several factories ('.implode(', ', array_column($all, 'slug')).'). Add --factory=<slug>, or choose once with: factory use <slug>');
+        }
+        foreach ($all as $i => $f) {
+            echo sprintf("  %d  %s (%s)\n", $i + 1, $f['name'], $f['slug']);
+        }
+        echo 'Use which factory? [1]: ';
+        $chosen = $all[((int) trim((string) fgets(STDIN)) ?: 1) - 1] ?? fail('That is not one of the choices.');
+        saveLocal($configDir.'/local.yaml', $chosen['slug'], null);
 
-        return $list['data'][0];
+        return $chosen;
     }
 
     return findFactory($project, $slug);
@@ -139,10 +312,19 @@ function currentFactory(array $project, array $argv, string $configDir): array
 
 function currentProject(string $projectFile): array
 {
-    $id = projectId($projectFile) ?? fail('No .factory/project.yaml with a project id. Run factory init.');
-    [, $json] = api('GET', 'projects?uuid='.$id);
+    $id = projectId($projectFile);
+    if ($id) {
+        [, $json] = api('GET', 'projects?uuid='.$id);
+        if (! empty($json['data'][0])) {
+            return $json['data'][0];
+        }
+    }
 
-    return $json['data'][0] ?? fail('Project is not registered on the server. Run factory init.');
+    // Not registered on this server yet. Do it now, so nobody has to remember a separate step.
+    fwrite(STDERR, "This project is not registered on this server yet, so I am registering it.\n");
+    [, $project] = registerProject();
+
+    return $project;
 }
 
 function statusLabel(string $status): string
@@ -177,6 +359,10 @@ function printResult(array $r): void
     }
 }
 
+$guide = ! isset($argv[1]);
+if ($guide) {
+    $argv = [$argv[0], 'setup', '--check'];
+}
 $command = $argv[1] ?? 'help';
 
 // `factory list|presets|create|use|delete` manage factories. They are handled by the `factory` branch below, which reads its subcommand from $argv[2].
@@ -188,55 +374,83 @@ $root = getcwd();
 $configDir = $root.'/.factory';
 $projectFile = $configDir.'/project.yaml';
 
+if ($command === '--help' || $command === '-h' || $command === 'help') {
+    echo "factory: talk to this project's software factory.\n\n  factory ask \"...\"        ask the agent about the project (sets itself up the first time)\n  factory run             run the pending work items\n  factory setup           walk through connecting a server and a factory (optional)\n  factory server list     the servers you have set up; factory server use <name> switches\n  factory status          where things stand\n\n";
+    echo "More: factory list | presets | create | use | delete | workspace | runs | result <id> | open\n";
+    exit(0);
+}
 if ($command === 'login') {
     $opts = [];
     foreach (array_slice($argv, 2) as $a) {
-        if (preg_match('/^--(url|token)=(.+)$/', $a, $m)) {
+        if (preg_match('/^--(url|token|as)=(.+)$/', $a, $m)) {
             $opts[$m[1]] = $m[2];
         }
     }
-    if (empty($opts['url']) || empty($opts['token'])) {
-        fail('Usage: factory login --url=https://your-server --token=<token>  (issue a token with: php artisan factory:token <email>)');
+    if (empty($opts['url'])) {
+        fail('Usage: factory login --url=https://your-server [--token=<token>] [--as=<name>]   (a token is only needed if the server asks for one: php artisan factory:token <email>)');
     }
-    $dir = (getenv('HOME') ?: '').'/.factory';
-    if (! is_dir($dir)) {
-        mkdir($dir, 0700, true);
-    }
-    file_put_contents($dir.'/config.json', json_encode(['url' => rtrim($opts['url'], '/'), 'token' => $opts['token']], JSON_PRETTY_PRINT));
-    chmod($dir.'/config.json', 0600);
-    echo "Saved to {$dir}/config.json\n";
+    $url = normalizeUrl($opts['url']);
+    $saved = servers(loadConfig());
+    $name = $opts['as'] ?? serverName($url);
+    $saved[$name] = array_filter(['url' => $url, 'token' => $opts['token'] ?? null]);
+    saveConfig(array_filter(['url' => $url, 'token' => $opts['token'] ?? null]) + ['servers' => $saved]);
+    echo "Saved server \"{$name}\" ({$url}) and made it the active one. Servers: factory server list\n";
 } elseif ($command === 'init') {
-    if (! is_dir($root.'/.git')) {
-        fail("Not a Git project root: {$root}");
-    }
-
-    $name = basename($root);
-    $remote = trim((string) shell_exec('git -C '.escapeshellarg($root).' remote get-url origin 2>/dev/null'));
-    $existing = projectId($projectFile);
-
-    [$status, $json] = api('POST', 'projects/register', array_filter([
-        'name' => $name,
-        'uuid' => $existing,
-        'repository_url' => $remote ?: null,
-    ]));
-    $project = $json['data'];
-
-    if (! is_dir($configDir)) {
-        mkdir($configDir.'/factories', 0755, true);
-        mkdir($configDir.'/context', 0755, true);
-    }
-
-    // Keep the factory choice (local.yaml) out of Git. project.yaml is safe to commit.
-    if (! is_file($configDir.'/.gitignore')) {
-        file_put_contents($configDir.'/.gitignore', "local.yaml\n");
-    }
-
-    if ($existing !== $project['uuid']) {
-        file_put_contents($projectFile, "version: 1\nproject:\n  id: {$project['uuid']}\n  name: {$project['name']}\n");
-    }
-
+    [$status, $project] = registerProject();
     echo ($status === 201 ? 'Registered new project' : 'Connected to existing project')." \"{$project['name']}\" ({$project['uuid']}).\n";
+} elseif ($command === 'server') {
+    // The servers this machine can talk to. One is active. --server=<name> on any command uses another for that command only.
+    $sub = $argv[2] ?? 'list';
+    $cfg = loadConfig();
+    $saved = servers($cfg);
+    $active = $cfg['url'] ?? null;
+
+    if ($sub === 'list') {
+        foreach ($saved as $name => $srv) {
+            echo sprintf("%s %-26s %s\n", $srv['url'] === $active ? '*' : ' ', $name, $srv['url']);
+        }
+        echo $saved ? "\n* is the one commands use. Switch with: factory server use <name>   For one command only: add --server=<name>\n"
+            : "No saved servers. Add one with: factory server add <name> <url> --token=<token>\n";
+    } elseif ($sub === 'add') {
+        $name = $argv[3] ?? '';
+        $url = normalizeUrl($argv[4] ?? '');
+        $token = null;
+        foreach ($argv as $a) {
+            str_starts_with($a, '--token=') && $token = substr($a, 8);
+        }
+        if ($name === '' || str_starts_with($name, '--') || $url === '') {
+            fail('Usage: factory server add <name> <url> [--token=<token>] [--use]   (a token is only needed if the server asks for one)');
+        }
+        // Try it first, so a wrong address or token is never saved.
+        $status = probe($url, $token);
+        $status === 401 && fail($token ? 'That server refused the token.' : "That server wants a token. Add --token=<token> (from: php artisan factory:token <email> on the server), or set FACTORY_TRUSTED_NETWORK=true in its .env if only you use it.");
+        $status >= 400 && fail("That server answered {$status}.");
+        $saved[$name] = array_filter(['url' => $url, 'token' => $token]);
+        $use = in_array('--use', $argv, true);
+        saveConfig(array_merge($cfg, ['servers' => $saved], $use ? array_filter(['url' => $url, 'token' => $token]) : []));
+        echo "Saved \"{$name}\" ({$url})".($use ? ' and made it the active one' : '').".\n";
+    } elseif ($sub === 'use') {
+        $name = $argv[3] ?? '';
+        $srv = $saved[$name] ?? fail('No saved server "'.$name.'". Saved: '.(implode(', ', array_keys($saved)) ?: 'none'));
+        saveConfig(array_diff_key($cfg, ['url' => 1, 'token' => 1]) + array_filter(['url' => $srv['url'], 'token' => $srv['token'] ?? null]) + ['servers' => $saved]);
+        // Each server has its own factories, so this project's choice from another server would not match.
+        is_file($configDir.'/local.yaml') && unlink($configDir.'/local.yaml');
+        echo "Now using \"{$name}\" ({$srv['url']}). Choose this project's factory with: factory list, then factory use <slug>   (or: factory setup)\n";
+    } elseif ($sub === 'remove') {
+        $name = $argv[3] ?? '';
+        isset($saved[$name]) || fail('No saved server "'.$name.'".');
+        $wasActive = $saved[$name]['url'] === $active;
+        unset($saved[$name]);
+        $next = ['servers' => $saved] + array_diff_key($cfg, ['servers' => 1]);
+        $wasActive && $next = ['servers' => $saved];
+        saveConfig($next);
+        echo "Removed \"{$name}\"".($wasActive ? '. It was the active one, so pick another with: factory server use <name>' : '').".\n";
+    } else {
+        fail('Usage: factory server list | add <name> <url> --token=<token> [--use] | use <name> | remove <name>');
+    }
 } elseif ($command === 'status') {
+    [$activeUrl] = config();
+    echo "Server: {$activeUrl}\n";
     $id = projectId($projectFile);
     if (! $id) {
         fail('No .factory/project.yaml with a project id. Run factory init.');
@@ -268,7 +482,10 @@ if ($command === 'login') {
             echo "No factories. Create one with: factory create <name> [--mission=...] [--temporary]\n";
         }
     } elseif ($sub === 'create') {
-        $name = $argv[3] ?? fail('Usage: factory create <name> [--mission=...] [--temporary]');
+        $name = $argv[3] ?? '';
+        if ($name === '' || str_starts_with($name, '--')) {
+            fail('Give the factory a name first, then the options. Usage: factory create <name> [--preset=<key>] [--mission=...] [--temporary]');
+        }
         $opts = array_slice($argv, 4);
         $mission = null;
         $preset = null;
@@ -279,7 +496,7 @@ if ($command === 'login') {
                 $preset = substr($o, 9);
             }
         }
-        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+        $slug = slugOf($name);
         [, $created] = api('POST', "projects/{$project['id']}/factories", array_filter([
             'name' => $name,
             'slug' => $slug,
@@ -411,6 +628,197 @@ if ($command === 'login') {
     [, $r] = api('GET', "workflow-runs/{$runId}/result");
     printResult($r);
     echo "\nCheck on it later with: factory result {$runId}\n";
+} elseif ($command === 'setup') {
+    // One command from nothing to a working factory: connect to a server, register this project, pick or create a factory,
+    // and prepare the agent's copy of the code. It asks questions in a terminal and takes flags everywhere else.
+    $flag = function (string $name) use ($argv): ?string {
+        foreach ($argv as $a) {
+            if (str_starts_with($a, "--{$name}=")) {
+                return substr($a, strlen($name) + 3);
+            }
+        }
+
+        return null;
+    };
+    if (in_array('--help', $argv, true) || in_array('-h', $argv, true)) {
+        echo <<<'HELP'
+factory setup: connect a project to a factory server in one go.
+
+In a terminal it asks each question and shows the choices. Anywhere else (a script, an agent) pass the answers as flags.
+It is safe to run again: it reuses what is already set up and only fills in what is missing.
+
+  factory setup [--url=<server>] [--token=<token>] [--factory=<slug> | --name=<name> [--preset=<key>] [--mission=<text>]]
+                [--no-workspace] [--yes]
+
+  --server      a saved server by name (see: factory server list)
+  --url         a server by address, for example http://100.68.209.20:8080 (a pasted page address such as .../factories is fine)
+  --token       only if the server asks for one (php artisan factory:token <email> on it). A server only you use can skip tokens: FACTORY_TRUSTED_NETWORK=true
+  --as          the name to save a new server under (defaults to its host)
+  --factory     use a factory that already exists in this project
+  --name        create a factory with this name, and --preset to start it from a preset (see: factory presets)
+  --no-workspace  skip copying the code to the server (do it later with: factory workspace [--here])
+  --check       change nothing, say what is set up and print the next command to run
+
+Examples
+  factory setup                                                        walk through it
+  factory setup --url=http://100.68.209.20:8080 --token=... --name="Code review" --preset=code-review
+  factory setup --server=mac --name="Code review" --preset=code-review
+  factory setup --check
+
+HELP;
+        exit(0);
+    }
+
+    if (in_array('--check', $argv, true)) {
+        $file = (getenv('HOME') ?: '').'/.factory/config.json';
+        $stored = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
+        $selected = localFactory($configDir.'/local.yaml');
+        echo 'Server:   '.($stored['url'] ?? '(not connected)')."\n";
+        echo 'Project:  '.(projectId($projectFile) ?? '(not registered: no .factory/project.yaml)')."\n";
+        echo 'Factory:  '.($selected ?? '(none selected)')."\n";
+        $next = match (true) {
+            empty($stored['url']) || empty($stored['token']) => 'factory setup --url=<server> --token=<token>   (a token comes from: php artisan factory:token <email>)',
+            projectId($projectFile) === null => 'factory setup',
+            $selected === null => 'factory setup --name="<name>" --preset=<key>   (presets: factory presets)',
+            default => 'factory ask "..."   or   factory run --list',
+        };
+        echo "Next:     {$next}\n";
+        if (! empty($guide)) {
+            echo "\nJust use it: `factory ask \"...\"` or `factory run` set up whatever is missing on the first go. All commands: factory --help\n";
+        }
+        exit(0);
+    }
+
+    $tty = function_exists('posix_isatty') && posix_isatty(STDIN);
+    $ask = function (string $question, ?string $default = null, bool $secret = false) use ($tty): ?string {
+        if (! $tty) {
+            return $default;
+        }
+        echo $question.($default !== null && $default !== '' ? " [{$default}]" : '').': ';
+        $secret && shell_exec('stty -echo 2>/dev/null');
+        $line = trim((string) fgets(STDIN));
+        if ($secret) {
+            shell_exec('stty echo 2>/dev/null');
+            echo "\n";
+        }
+
+        return $line === '' ? $default : $line;
+    };
+    $self = function (array $args): int {
+        passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.implode(' ', array_map('escapeshellarg', $args)), $code);
+
+        return $code;
+    };
+
+    // 1. The server: one already saved, or a new one. A new address or token is tried before anything is saved, so a typo cannot overwrite a working sign-in.
+    echo "Step 1 of 4: server\n";
+    $cfg = loadConfig();
+    $saved = servers($cfg);
+    $token = $flag('token');
+    $url = null;
+    if ($flag('server')) {
+        $url = ($saved[$flag('server')] ?? fail('No saved server "'.$flag('server').'". Saved: '.(implode(', ', array_keys($saved)) ?: 'none').'. Or pass --url=<server> --token=<token>'))['url'];
+    } elseif ($flag('url')) {
+        $url = normalizeUrl($flag('url'));
+    } elseif ($tty && $saved) {
+        $names = array_keys($saved);
+        $default = '1';
+        foreach ($names as $i => $n) {
+            $saved[$n]['url'] === ($cfg['url'] ?? null) && $default = (string) ($i + 1);
+            echo sprintf("  %d  %-26s %s\n", $i + 1, $n, $saved[$n]['url']);
+        }
+        echo "  n  Another server\n";
+        $pick = strtolower((string) $ask('Which server?', $default));
+        $url = $pick === 'n' ? normalizeUrl((string) $ask('Server URL')) : ($saved[$names[(int) $pick - 1] ?? '']['url'] ?? fail('That is not one of the choices.'));
+    } else {
+        $url = $tty ? normalizeUrl((string) $ask('Server URL', $cfg['url'] ?? null)) : ($cfg['url'] ?? null);
+    }
+    $url = $url ?: fail('Which server? Run: factory setup --url=https://your-server --token=<token>   (saved servers: factory server list)');
+    $name = $flag('as');
+    foreach ($saved as $n => $srv) {
+        if ($srv['url'] === $url) {
+            $name ??= $n;
+            if (! $token && ! empty($srv['token'])) {
+                $token = $srv['token'];
+                echo "Using the saved sign-in for \"{$n}\" ({$url}).\n";
+            }
+        }
+    }
+    // Try with no token first. Most servers here are just you, on your own machine, and need none.
+    $status = probe($url, $token);
+    if ($status === 401) {
+        $token || ($token = $ask('This server wants an API token (on the server: php artisan factory:token <email>)', null, true))
+            || fail("This server wants a token. On it run: php artisan factory:token <email>   then: factory setup --url={$url} --token=<token>\n   If only you use that server, set FACTORY_TRUSTED_NETWORK=true in its .env and no token is needed.");
+        probe($url, $token) === 200 || fail('That server refused the token.');
+    } elseif ($status >= 400) {
+        fail("That server answered {$status}.");
+    }
+    putenv("FACTORY_URL={$url}");
+    putenv('FACTORY_TOKEN='.($token ?? ''));
+    $name ??= serverName($url);
+    $saved[$name] = array_filter(['url' => $url, 'token' => $token]);
+    saveConfig(array_filter(['url' => $url, 'token' => $token]) + ['servers' => $saved]);
+    echo "Connected to {$url} (saved as \"{$name}\").\n";
+
+    // 2. This project.
+    echo "\nStep 2 of 4: this project\n";
+    $self(['init']) === 0 || fail('Could not register this project. Run setup from the project root (a Git checkout).');
+    $project = currentProject($projectFile);
+
+    // 3. A factory: one that exists, or a new one from a preset.
+    echo "\nStep 3 of 4: factory\n";
+    [, $listed] = api('GET', "projects/{$project['id']}/factories");
+    $existing = $listed['data'];
+    $slug = $flag('factory');
+    if ($slug) {
+        findFactory($project, $slug);
+    } elseif ($existing && $flag('name') === null && $flag('preset') === null) {
+        foreach ($existing as $i => $f) {
+            echo sprintf("  %d  %s (%s)\n", $i + 1, $f['name'], $f['slug']);
+        }
+        echo "  n  Create a new factory\n";
+        $pick = strtolower((string) $ask('Use which factory?', '1'));
+        if ($pick !== 'n') {
+            $slug = ($existing[(int) $pick - 1] ?? fail('That is not one of the choices.'))['slug'];
+        }
+    }
+    if (! $slug) {
+        [, $presets] = api('GET', 'factory-presets');
+        $preset = $flag('preset');
+        if ($preset === null && $tty) {
+            foreach ($presets['data'] as $i => $p) {
+                echo sprintf("  %d  %-16s %s\n", $i + 1, $p['key'], $p['mission']);
+            }
+            $pick = $ask('Start from which preset? (number or key, empty for none)');
+            $preset = $pick === null ? null : ($presets['data'][(int) $pick - 1]['key'] ?? $pick);
+        }
+        $name = $flag('name') ?: $ask('Factory name', $preset ? ucfirst(str_replace('-', ' ', $preset)) : 'Factory');
+        $name = $name ?: fail('Give the factory a name: factory setup --name="Code review" [--preset=code-review]');
+        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+        if (in_array($slug, array_column($existing, 'slug'), true)) {
+            echo "A factory called \"{$name}\" already exists here, so I will use it.\n";
+        } else {
+            $args = ['create', $name];
+            $preset && $args[] = "--preset={$preset}";
+            $flag('mission') && $args[] = '--mission='.$flag('mission');
+            $self($args) === 0 || fail('Could not create the factory.');
+        }
+    }
+    $self(['use', $slug]) === 0 || fail('Could not select the factory.');
+
+    // 4. The agent's copy of the code. A server on this machine can read this folder. A remote one clones the Git remote.
+    echo "\nStep 4 of 4: the agent's copy of the code\n";
+    $host = (string) parse_url($url, PHP_URL_HOST);
+    $local = $host === 'localhost' || str_ends_with($host, '.test') || str_starts_with($host, '127.');
+    if (in_array('--no-workspace', $argv, true)) {
+        echo "Skipped (--no-workspace). Do it later with: factory workspace".($local ? ' --here' : '')."\n";
+    } elseif ($tty && ! in_array('--yes', $argv, true) && strtolower((string) $ask('Prepare it now?', 'Y')) === 'n') {
+        echo "Skipped. Do it later with: factory workspace".($local ? ' --here' : '')."\n";
+    } elseif ($self($local ? ['workspace', '--here'] : ['workspace']) !== 0) {
+        echo "The copy could not be made. Fix the cause above, then run: factory workspace".($local ? ' --here' : '')."\n";
+    }
+
+    echo "\nDone. Server {$url}, factory {$slug}.\n  factory ask \"...\"    talk to the agent\n  factory run --list     see pending work\n  factory open           open it in the browser\n";
 } elseif ($command === 'workspace') {
     // Make the read-only copy of this project's committed code that the factory's agent reads. It lives on the server.
     $project = currentProject($projectFile);
@@ -422,6 +830,12 @@ if ($command === 'login') {
     }
     if (in_array('--here', $argv, true)) {
         $source = trim((string) shell_exec('git rev-parse --show-toplevel 2>/dev/null')) ?: fail('--here needs to run inside a git checkout.');
+    }
+
+    if (in_array('--delete', $argv, true)) {
+        [, $r] = api('DELETE', "projects/{$project['id']}/workspace");
+        echo $r['deleted'] ? "Removed the server's copy of the code for \"{$r['project']}\". Make it again with: factory workspace\n" : "There was no copy of the code on the server for \"{$r['project']}\".\n";
+        exit(0);
     }
 
     echo $source ? "Cloning {$source} on the server (committed code only)...\n" : "Cloning the project's registered repository on the server...\n";
@@ -548,5 +962,5 @@ if ($command === 'login') {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: factory login | init | status | list|presets|create|use|delete | workspace [--here|--source=...] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | open\n";
+    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | open\n";
 }
