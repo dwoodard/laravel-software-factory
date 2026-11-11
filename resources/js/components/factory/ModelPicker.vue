@@ -88,25 +88,7 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
         </button>
 
         <div v-if="open" class="absolute bottom-full right-0 z-50 mb-1 w-80 max-w-[90vw] rounded-md border bg-popover text-popover-foreground shadow-md" @keydown="onKey">
-            <ul ref="list" role="listbox" aria-label="Models" class="max-h-72 overflow-y-auto py-1">
-                <li v-if="!matches.length" class="px-3 py-2 text-sm text-muted-foreground">No model matches{{ query ? ` "${query}"` : '' }}{{ provider ? ` in ${provider}` : '' }}.</li>
-                <template v-for="row in rows" :key="row.o.value">
-                    <li v-if="row.heading" class="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ row.heading }}</li>
-                    <li
-                        role="option"
-                        :aria-selected="row.o.value === current"
-                        :data-active="row.index === active"
-                        class="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm"
-                        :class="[row.index === active ? 'bg-muted' : '', row.o.value === current ? 'font-medium' : '']"
-                        @click="choose(row.o)"
-                        @mousemove="active = row.index"
-                    >
-                        <span class="min-w-0 flex-1 truncate" :title="row.o.label">{{ row.o.label }}</span>
-                        <span v-if="row.o.value === current" class="shrink-0 text-xs text-muted-foreground">in use</span>
-                    </li>
-                </template>
-            </ul>
-            <div v-if="providers.length > 1" class="flex flex-wrap gap-1 border-t px-2 py-1.5" role="group" aria-label="Filter by provider">
+            <div v-if="providers.length > 1" class="flex flex-wrap gap-1 border-b px-2 py-1.5" role="group" aria-label="Filter by provider">
                 <button
                     type="button"
                     class="rounded-full border px-2 py-0.5 text-xs"
@@ -128,6 +110,24 @@ useEventListener(document, 'pointerdown', (event: PointerEvent) => {
                     {{ p.name }} <span class="text-muted-foreground">{{ p.count }}</span>
                 </button>
             </div>
+            <ul ref="list" role="listbox" aria-label="Models" class="max-h-72 overflow-y-auto py-1">
+                <li v-if="!matches.length" class="px-3 py-2 text-sm text-muted-foreground">No model matches{{ query ? ` "${query}"` : '' }}{{ provider ? ` in ${provider}` : '' }}.</li>
+                <template v-for="row in rows" :key="row.o.value">
+                    <li v-if="row.heading" class="px-3 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{{ row.heading }}</li>
+                    <li
+                        role="option"
+                        :aria-selected="row.o.value === current"
+                        :data-active="row.index === active"
+                        class="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm"
+                        :class="[row.index === active ? 'bg-muted' : '', row.o.value === current ? 'font-medium' : '']"
+                        @click="choose(row.o)"
+                        @mousemove="active = row.index"
+                    >
+                        <span class="min-w-0 flex-1 truncate" :title="row.o.label">{{ row.o.label }}</span>
+                        <span v-if="row.o.value === current" class="shrink-0 text-xs text-muted-foreground">in use</span>
+                    </li>
+                </template>
+            </ul>
             <input
                 ref="search"
                 v-model="query"
