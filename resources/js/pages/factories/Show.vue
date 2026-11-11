@@ -181,7 +181,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <div v-else />
             <template v-if="panels.agent">
                 <PaneResizer @move="resize('agent', -$event)" @reset="reset('agent')" />
-                <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" />
+                <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" :can-manage="can.manage" />
             </template>
         </div>
     </div>

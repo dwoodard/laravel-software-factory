@@ -5,6 +5,7 @@ use App\Http\Controllers\Factories\ConversationController;
 use App\Http\Controllers\Factories\CronController;
 use App\Http\Controllers\Factories\FactoryController;
 use App\Http\Controllers\Factories\FactorySettingsController;
+use App\Http\Controllers\Factories\ImageController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +34,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('cron/{cron_job}/run', [CronController::class, 'run'])->name('lsf.factories.cron.run');
         Route::patch('page-batch/move', [PageController::class, 'moveMany'])->name('lsf.factories.pages.move-many');
         Route::delete('page-batch', [PageController::class, 'destroyMany'])->name('lsf.factories.pages.destroy-many');
+        Route::get('images/{image}', [ImageController::class, 'show'])->name('lsf.factories.images.show');
         Route::post('pages', [PageController::class, 'store'])->name('lsf.factories.pages.store');
         Route::patch('pages/{page}', [PageController::class, 'update'])->name('lsf.factories.pages.update');
         Route::patch('pages/{page}/move', [PageController::class, 'move'])->name('lsf.factories.pages.move');

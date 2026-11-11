@@ -7,8 +7,9 @@ use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
 
-/** Creates or replaces a page. Pages render only in a sandboxed frame, so the HTML cannot reach the app. */
+/** Creates pages or replaces their HTML, one or many at once. Pages render only in a sandboxed frame, so the HTML cannot reach the app. */
 final class WritePage implements FactoryTool
 {
     public static function name(): string
@@ -28,7 +29,7 @@ final class WritePage implements FactoryTool
 
     public function description(): string
     {
-        return 'Create a page, or replace the HTML of an existing one. Pages are shown to the team in a sandboxed viewer.';
+        return 'Create pages, or replace the HTML of existing ones. Give title and html for one, or pages (up to 20) for several in one call. All are written or none. Pages are shown to the team in a sandboxed viewer.';
     }
 
     public function readOnly(): bool
@@ -41,16 +42,32 @@ final class WritePage implements FactoryTool
     {
         return [
             'id' => $schema->integer()->description('The page to replace. Leave out to create a new page.'),
-            'title' => $schema->string()->description('The page title.')->required(),
+            'title' => $schema->string()->description('The page title.'),
             'parent_id' => $schema->integer()->description('The folder for a new page. Leave out for the top level. Ignored when replacing a page.'),
-            'html' => $schema->string()->description('The full HTML of the page.')->required(),
+            'html' => $schema->string()->description('The full HTML of the page.'),
+            'pages' => $schema->array()->items($schema->object([
+                'id' => $schema->integer()->description('The page to replace. Leave out to create a new page.'),
+                'title' => $schema->string()->description('The page title.')->required(),
+                'html' => $schema->string()->description('The full HTML of the page.')->required(),
+                'parent_id' => $schema->integer()->description('The folder for a new page.'),
+            ]))->description('Several pages to write together.'),
         ];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['id' => ['sometimes', 'nullable', 'integer'], 'title' => ['required', 'string', 'max:255'], 'parent_id' => ['sometimes', 'nullable', 'integer'], 'html' => ['required', 'string', 'max:200000']];
+        return [
+            'id' => ['sometimes', 'nullable', 'integer'],
+            'title' => ['required_without:pages', 'nullable', 'string', 'max:255'],
+            'html' => ['required_without:pages', 'nullable', 'string', 'max:200000'],
+            'parent_id' => ['sometimes', 'nullable', 'integer'],
+            'pages' => ['required_without:title', 'nullable', 'array', 'min:1', 'max:20'],
+            'pages.*.id' => ['sometimes', 'nullable', 'integer'],
+            'pages.*.title' => ['required', 'string', 'max:255'],
+            'pages.*.html' => ['required', 'string', 'max:200000'],
+            'pages.*.parent_id' => ['sometimes', 'nullable', 'integer'],
+        ];
     }
 
     /**
@@ -62,10 +79,15 @@ final class WritePage implements FactoryTool
         $ops = FactoryOperations::for($context->factory);
         $actor = Actor::agent($context->agent);
 
-        $page = ! empty($input['id'])
-            ? $ops->pageUpdate($actor, $ops->pageFind((int) $input['id'], 'page'), ['title' => $input['title'], 'html' => $input['html']])
-            : $ops->pageCreate($actor, ['title' => $input['title'], 'kind' => 'page', 'parent_id' => $input['parent_id'] ?? null, 'html' => $input['html']]);
+        $write = fn (array $p) => ! empty($p['id'])
+            ? $ops->pageUpdate($actor, $ops->pageFind((int) $p['id'], 'page'), ['title' => $p['title'], 'html' => $p['html']])
+            : $ops->pageCreate($actor, ['title' => $p['title'], 'kind' => 'page', 'parent_id' => $p['parent_id'] ?? null, 'html' => $p['html']]);
+        $shown = fn ($page) => ['id' => $page->id, 'title' => $page->title];
 
-        return ['id' => $page->id, 'title' => $page->title];
+        if (isset($input['pages'])) {
+            return ['pages' => array_map($shown, DB::transaction(fn () => array_map($write, $input['pages'])))];
+        }
+
+        return $shown($write($input));
     }
 }

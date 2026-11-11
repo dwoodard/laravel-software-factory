@@ -40,18 +40,36 @@ class ModelCatalog
             }
 
             $configured = $driver === 'ollama' ? filled(config("ai.providers.{$name}.url")) : filled(config("ai.providers.{$name}.key"));
-            $key = "lsf.models.{$name}";
-            $refresh && Cache::forget($key);
+            $refresh && Cache::forget("lsf.models.{$name}");
 
             $providers[] = [
                 'name' => $name,
                 'local' => $driver === 'ollama' || $this->isLmStudio($name),
                 'configured' => $configured,
-                'models' => $configured ? Cache::remember($key, now()->addMinutes($driver === 'ollama' || $this->isLmStudio($name) ? 1 : 10), fn () => $this->fetch($name, $driver)) : [],
+                'models' => $configured ? $this->cached($name, (string) $driver) : [],
             ];
         }
 
         return $providers;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function cached(string $name, string $driver): array
+    {
+        return Cache::remember("lsf.models.{$name}", now()->addMinutes($driver === 'ollama' || $this->isLmStudio($name) ? 1 : 10), fn () => $this->fetch($name, $driver));
+    }
+
+    /** True or false when the provider says whether this model can see pictures, null when it does not say. */
+    public function visionOf(string $provider, ?string $model): ?bool
+    {
+        $driver = config("ai.providers.{$provider}.driver");
+        if (! $driver || ! $model) {
+            return null;
+        }
+
+        $entry = collect($this->cached($provider, (string) $driver))->firstWhere('id', $model);
+
+        return is_array($entry) ? ($entry['vision'] ?? null) : null;
     }
 
     private function isLmStudio(string $name): bool

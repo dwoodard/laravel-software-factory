@@ -16,6 +16,10 @@ interface AgentRuntime
     /** Run one prompt for the agent and return the text answer. Throws when unavailable. */
     public function run(Agent $agent, string $input): string;
 
-    /** Continue a stored conversation with one message and return the reply text. The SDK stores the messages. */
-    public function reply(Agent $agent, string $conversationId, User $user, string $message): string;
+    /**
+     * Continue a stored conversation with one message and return the reply text. The SDK stores the messages.
+     *
+     * @param  list<string>  $images  paths of attached pictures on the private disk
+     */
+    public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string;
 }

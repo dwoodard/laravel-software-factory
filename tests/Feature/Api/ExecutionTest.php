@@ -27,7 +27,7 @@ function fakeRuntime(?string $text, ?string $error = null): void
             return true;
         }
 
-        public function reply(Agent $agent, string $conversationId, User $user, string $message): string
+        public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
         {
             return $this->run($agent, $message);
         }

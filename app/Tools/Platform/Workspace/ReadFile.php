@@ -2,14 +2,18 @@
 
 namespace App\Tools\Platform\Workspace;
 
+use App\Operations\OperationException;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use App\Workspaces\Workspace;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-/** Reads part of a file in the project's workspace. */
+/** Reads text files from the project's workspace, one or several at once. */
 final class ReadFile implements FactoryTool
 {
+    /** The most bytes of file text one batch returns in all. */
+    private const BATCH_BYTES = 12000;
+
     public static function name(): string
     {
         return 'read_file';
@@ -27,7 +31,7 @@ final class ReadFile implements FactoryTool
 
     public function description(): string
     {
-        return 'Read a text file from this project\'s source, with line numbers. Returns up to 200 lines (and about 8 KB) from where you ask. Read the part you need, not the whole file, and do not read the same part twice. Use the line numbers when you cite code.';
+        return 'Read text files from this project\'s source, with line numbers. Give path for one file (up to 200 lines, about 8 KB), or files (up to 8) to read several in one call. Several files share one size budget, so each shows less. Read the part you need and do not read the same part twice.';
     }
 
     public function readOnly(): bool
@@ -39,9 +43,14 @@ final class ReadFile implements FactoryTool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'path' => $schema->string()->description('The file, such as "app/Models/User.php".')->required(),
+            'path' => $schema->string()->description('One file, such as "app/Models/User.php".'),
             'start_line' => $schema->integer()->description('The first line to read. The default is 1.'),
             'limit' => $schema->integer()->description('How many lines, up to 200. The default is 120.'),
+            'files' => $schema->array()->items($schema->object([
+                'path' => $schema->string()->description('The file.')->required(),
+                'start_line' => $schema->integer()->description('The first line to read. The default is 1.'),
+                'limit' => $schema->integer()->description('How many lines. The default is 120.'),
+            ]))->description('Several files to read together.'),
         ];
     }
 
@@ -49,9 +58,13 @@ final class ReadFile implements FactoryTool
     public function rules(): array
     {
         return [
-            'path' => ['required', 'string', 'max:500'],
+            'path' => ['required_without:files', 'nullable', 'string', 'max:500'],
             'start_line' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:200'],
+            'files' => ['required_without:path', 'nullable', 'array', 'min:1', 'max:8'],
+            'files.*.path' => ['required', 'string', 'max:500'],
+            'files.*.start_line' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'files.*.limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:200'],
         ];
     }
 
@@ -63,6 +76,21 @@ final class ReadFile implements FactoryTool
     {
         $workspace = Workspace::for($context->factory->project);
 
-        return ['snapshot' => $workspace->snapshot()] + $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));
+        if (! isset($input['files'])) {
+            return ['snapshot' => $workspace->snapshot()] + $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));
+        }
+
+        // Several files share one budget, so a batch never costs more context than a single large read.
+        $each = max(1500, intdiv(self::BATCH_BYTES, count($input['files'])));
+        $files = [];
+        foreach ($input['files'] as $file) {
+            try {
+                $files[] = $workspace->read((string) $file['path'], (int) ($file['start_line'] ?? 1), (int) ($file['limit'] ?? 120), $each);
+            } catch (OperationException $e) {
+                $files[] = ['path' => (string) $file['path'], 'error' => $e->getMessage()];
+            }
+        }
+
+        return ['snapshot' => $workspace->snapshot(), 'files' => $files];
     }
 }

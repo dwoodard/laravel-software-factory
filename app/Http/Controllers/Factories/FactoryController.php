@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
+use App\Services\ModelCatalog;
 use App\Support\MessagePresenter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -75,7 +76,8 @@ class FactoryController extends Controller
 
         return Inertia::render('factories/Show', [
             'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name],
-            'agent' => $agent ? ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model')] : null,
+            'agent' => $agent ? ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $agent->provider ?: config('lsf.default_provider'), 'model' => $agent->model ?: config('lsf.default_model'),
+                'vision' => app(ModelCatalog::class)->visionOf($agent->provider ?: (string) config('lsf.default_provider'), $agent->model ?: config('lsf.default_model'))] : null,
             'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count()])->values(),

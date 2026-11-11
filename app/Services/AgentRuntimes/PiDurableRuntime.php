@@ -25,7 +25,7 @@ final class PiDurableRuntime implements AgentRuntime
         throw new RuntimeException('The pi-durable runtime is not implemented.');
     }
 
-    public function reply(Agent $agent, string $conversationId, User $user, string $message): string
+    public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
     {
         throw new RuntimeException('The pi-durable runtime is not implemented.');
     }

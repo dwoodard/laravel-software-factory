@@ -289,7 +289,7 @@ test('an agent deletes a scheduled job with the tool, but cannot reach another f
     $job = $context->factory->cronJobs()->create(['name' => 'nightly', 'schedule' => '0 2 * * *', 'prompt' => 'p']);
     $foreign = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create()->cronJobs()->create(['name' => 'theirs', 'schedule' => '0 2 * * *', 'prompt' => 'p']);
 
-    expect($executor->execute($delete, $context, ['id' => $job->id])['deleted'])->toBeTrue()->and($job->fresh())->toBeNull()->and(ApprovalRequest::count())->toBe(0);
+    expect($executor->execute($delete, $context, ['id' => $job->id])['deleted'])->toBe(1)->and($job->fresh())->toBeNull()->and(ApprovalRequest::count())->toBe(0);
     expect($executor->execute($delete, $context, ['id' => $foreign->id])['error'] ?? null)->not->toBeNull()->and($foreign->fresh())->not->toBeNull();
 });
 
@@ -401,4 +401,63 @@ test('an agent moves several pages in one call, and a bad one stops them all', f
     expect($executor->execute($move, $context, ['ids' => [$one->id, $two->id], 'parent_id' => $folder->id])['moved'])->toBe(2)
         ->and($one->refresh()->parent_id)->toBe($folder->id)->and($two->refresh()->parent_id)->toBe($folder->id);
     expect($executor->execute($move, $context, [])['error'] ?? null)->not->toBeNull();
+});
+
+test('batch tools do many things in one call, and refuse the whole batch when one part is bad', function () {
+    $context = toolContext(['create_work_item', 'create_folder', 'write_page', 'read_page', 'delete_page', 'create_cron_job', 'delete_cron_job']);
+    $executor = app(ToolExecutor::class);
+    $factory = $context->factory;
+
+    // Work items: all or none.
+    $items = $executor->execute(app(CreateWorkItem::class), $context, ['items' => [['title' => 'One', 'description' => 'a'], ['title' => 'Two']]]);
+    expect($items['work_items'])->toHaveCount(2)->and($factory->workItems()->count())->toBe(2);
+    expect($executor->execute(app(CreateWorkItem::class), $context, ['items' => [['title' => 'Fine'], ['description' => 'no title']]])['error'] ?? null)->not->toBeNull()
+        ->and($factory->workItems()->count())->toBe(2);
+    expect($executor->execute(app(CreateWorkItem::class), $context, ['title' => 'Single'])['work_item']['title'])->toBe('Single');
+    expect($executor->execute(app(CreateWorkItem::class), $context, [])['error'] ?? null)->not->toBeNull();
+
+    // Folders and pages.
+    $folders = $executor->execute(app(CreateFolder::class), $context, ['items' => [['title' => 'A'], ['title' => 'B']]])['folders'];
+    expect($folders)->toHaveCount(2);
+    $written = $executor->execute(app(WritePage::class), $context, ['pages' => [
+        ['title' => 'P1', 'html' => '<p>1</p>', 'parent_id' => $folders[0]['id']], ['title' => 'P2', 'html' => '<p>2</p>', 'parent_id' => $folders[1]['id']],
+    ]])['pages'];
+    expect($written)->toHaveCount(2)->and($factory->pages()->find($written[1]['id'])->parent_id)->toBe($folders[1]['id']);
+    $before = $factory->pages()->count();
+    expect($executor->execute(app(WritePage::class), $context, ['pages' => [['title' => 'Ok', 'html' => 'x'], ['id' => 999999, 'title' => 'Missing', 'html' => 'y']]])['error'] ?? null)->not->toBeNull()
+        ->and($factory->pages()->count())->toBe($before);
+
+    // Reading several: what exists comes back, and what does not is listed.
+    $read = $executor->execute(app(ReadPage::class), $context, ['ids' => [$written[0]['id'], 999999, $written[1]['id']]]);
+    expect(array_column($read['pages'], 'title'))->toBe(['P1', 'P2'])->and($read['not_found'])->toBe([999999]);
+
+    // Deleting several, and a bad id stops them all.
+    expect($executor->execute(app(DeletePage::class), $context, ['ids' => [$written[0]['id'], 999999]])['error'] ?? null)->not->toBeNull()
+        ->and($factory->pages()->find($written[0]['id']))->not->toBeNull();
+    expect($executor->execute(app(DeletePage::class), $context, ['ids' => [$written[0]['id'], $written[1]['id']]]))->toBe(['deleted' => 2, 'requested' => 2]);
+
+    // Scheduled jobs: the hourly limit still counts every job in a batch.
+    $created = $executor->execute(app(CreateCronJob::class), $context, ['jobs' => [
+        ['name' => 'a', 'schedule' => '*/5 * * * *', 'prompt' => 'p'], ['name' => 'b', 'schedule' => '0 * * * *', 'prompt' => 'p'],
+    ]])['jobs'];
+    expect($created)->toHaveCount(2);
+    expect($executor->execute(app(CreateCronJob::class), $context, ['jobs' => array_fill(0, 2, ['name' => 'x', 'schedule' => '0 1 * * *', 'prompt' => 'p'])])['error'] ?? null)->not->toBeNull()
+        ->and($factory->cronJobs()->count())->toBe(2);
+    expect($executor->execute(app(DeleteCronJob::class), $context, ['ids' => array_column($created, 'id')])['deleted'])->toBe(2)->and($factory->cronJobs()->count())->toBe(0);
+});
+
+test('deleting a folder with content in a batch still asks a person, and the request is kept', function () {
+    $context = toolContext(['delete_page']);
+    $executor = app(ToolExecutor::class);
+    $factory = $context->factory;
+    $folder = $factory->pages()->create(['title' => 'Reports', 'kind' => 'folder']);
+    $factory->pages()->create(['title' => 'Q1', 'kind' => 'page', 'parent_id' => $folder->id]);
+    $plain = $factory->pages()->create(['title' => 'Loose', 'kind' => 'page']);
+    $delete = app(DeletePage::class);
+
+    $first = $executor->execute($delete, $context, ['ids' => [$plain->id, $folder->id]]);
+    expect($first['approval_required'])->toBeTrue()->and(ApprovalRequest::count())->toBe(1)->and($factory->pages()->count())->toBe(3);
+
+    FactoryOperations::for($factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true);
+    expect($executor->execute($delete, $context, ['ids' => [$plain->id, $folder->id]])['deleted'])->toBe(3)->and($factory->pages()->count())->toBe(0);
 });

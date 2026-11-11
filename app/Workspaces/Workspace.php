@@ -126,8 +126,9 @@ final class Workspace
     }
 
     /** @return array{path: string, start_line: int, end_line: int, total_lines: int, truncated: bool, content: string} */
-    public function read(string $path, int $start = 1, int $limit = 120): array
+    public function read(string $path, int $start = 1, int $limit = 120, ?int $maxBytes = null): array
     {
+        $maxBytes ??= self::MAX_READ_BYTES;
         $this->require();
         $path = $this->relative($path);
         $real = $this->confine($path, directory: false);
@@ -157,7 +158,7 @@ final class Workspace
             $current = $file->current();
             $line = rtrim(is_string($current) ? $current : '', "\r\n");
             $bytes += strlen($line) + 1;
-            if ($bytes > self::MAX_READ_BYTES) {
+            if ($bytes > $maxBytes) {
                 $truncated = true;
                 break;
             }

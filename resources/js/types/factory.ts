@@ -12,6 +12,8 @@ export type AgentSummary = {
     runtime: string;
     provider: string | null;
     model: string | null;
+    /** Whether the model can see pictures. null means the provider does not say. */
+    vision: boolean | null;
 };
 
 export type ConversationSummary = {
@@ -27,11 +29,12 @@ export type ChatMessage = {
     content: string;
     author: string;
     at: string | null;
+    images: { url: string; name: string }[];
     tools: ToolActivity[];
     citations: FileCitation[];
 };
 
-export type ToolActivity = { name: string; arguments: Record<string, unknown>; status: 'completed' | 'failed'; summary: string };
+export type ToolActivity = { name: string; arguments: Record<string, unknown>; status: 'completed' | 'failed'; gist: string; summary: string };
 
 /** A file reference the server checked against the project's workspace. */
 export type FileCitation = { path: string; start: number | null; end: number | null };

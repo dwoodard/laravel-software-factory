@@ -8,7 +8,7 @@ use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-/** Deleting a page is allowed. Deleting a folder with content needs a person's approval, enforced by the operation. */
+/** Deletes pages or folders, one or many at once. */
 final class DeletePage implements FactoryTool
 {
     public static function name(): string
@@ -28,7 +28,7 @@ final class DeletePage implements FactoryTool
 
     public function description(): string
     {
-        return 'Delete a page or folder. Deleting a folder that contains items needs a person to approve it first.';
+        return 'Delete pages or folders. Give id for one, or ids (up to 50) for several in one call. A folder takes everything inside it with it. If any id does not exist, nothing is deleted. Deleting a folder that has items in it needs a person to approve first.';
     }
 
     public function readOnly(): bool
@@ -39,13 +39,20 @@ final class DeletePage implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return ['id' => $schema->integer()->description('The page or folder id from list_pages.')->required()];
+        return [
+            'id' => $schema->integer()->description('One page or folder to delete.'),
+            'ids' => $schema->array()->items($schema->integer())->description('Several pages or folders to delete together.'),
+        ];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['id' => ['required', 'integer']];
+        return [
+            'id' => ['required_without:ids', 'nullable', 'integer'],
+            'ids' => ['required_without:id', 'nullable', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['integer'],
+        ];
     }
 
     /**
@@ -55,8 +62,13 @@ final class DeletePage implements FactoryTool
     public function handle(ToolContext $context, array $input): array
     {
         $ops = FactoryOperations::for($context->factory);
-        $deleted = $ops->pageDelete(Actor::agent($context->agent), $ops->pageFind((int) $input['id']));
+        $actor = Actor::agent($context->agent);
 
-        return ['deleted' => $deleted];
+        $ids = array_values(array_map('intval', $input['ids'] ?? [$input['id']]));
+        foreach ($ids as $id) {
+            $ops->pageFind($id);
+        }
+
+        return ['deleted' => $ops->pagesDelete($actor, $ids), 'requested' => count($ids)];
     }
 }

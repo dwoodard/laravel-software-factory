@@ -19,7 +19,8 @@ class ReplyToConversation implements ShouldQueue
 
     public int $timeout = 900;
 
-    public function __construct(public string $conversationId, public int $userId, public string $message) {}
+    /** @param  list<string>  $images  paths of attached pictures on the private disk */
+    public function __construct(public string $conversationId, public int $userId, public string $message, public array $images = []) {}
 
     public function handle(AgentRuntimeRegistry $runtimes): void
     {
@@ -27,7 +28,7 @@ class ReplyToConversation implements ShouldQueue
 
         try {
             $agent = $conversation->agent ?? throw new \RuntimeException('The conversation has no agent.');
-            $runtimes->for($agent->runtime)->reply($agent, $conversation->id, User::query()->findOrFail($this->userId), $this->message);
+            $runtimes->for($agent->runtime)->reply($agent, $conversation->id, User::query()->findOrFail($this->userId), $this->message, $this->images);
 
             $conversation->update(['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]);
             Activity::record($conversation->factoryInstance, 'conversation.replied', 'The agent replied', null, "conversation:{$conversation->id}");

@@ -10,6 +10,7 @@ use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Services\ImageUploads;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -30,14 +31,31 @@ class ConversationController extends Controller
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id]);
     }
 
-    public function message(Request $request, FactoryInstance $factory, Conversation $conversation): RedirectResponse
+    public function message(Request $request, FactoryInstance $factory, Conversation $conversation, ?ImageUploads $uploads = null): RedirectResponse
     {
+        $uploads ??= app(ImageUploads::class);
         Gate::authorize('view', $factory);
-        $data = $request->validate(['message' => ['required', 'string', 'max:8000']]);
+        $data = $request->validate([
+            'message' => ['nullable', 'string', 'max:8000'],
+            'images' => ['sometimes', 'array', 'max:'.ImageUploads::MAX_COUNT],
+            'images.*' => ['file'],
+        ]);
+        $files = $request->file('images', []);
+        $text = trim((string) ($data['message'] ?? ''));
 
+        if ($text === '' && ! $files) {
+            throw ValidationException::withMessages(['message' => 'Write a message or attach a picture.']);
+        }
+
+        $stored = [];
         try {
-            FactoryOperations::for($factory)->conversationSend(Actor::human($request->user()), $conversation, $data['message']);
+            foreach ($files as $file) {
+                $stored[] = $uploads->store($factory, $file);
+            }
+            FactoryOperations::for($factory)->conversationSend(Actor::human($request->user()), $conversation, $text !== '' ? $text : 'Here is the attached picture.', $stored);
         } catch (OperationException $e) {
+            ImageUploads::forget($stored);
+
             throw ValidationException::withMessages(['message' => $e->getMessage()]);
         }
 

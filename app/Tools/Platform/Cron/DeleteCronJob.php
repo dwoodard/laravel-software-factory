@@ -7,8 +7,9 @@ use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
 
-/** Deletes a scheduled job. */
+/** Deletes scheduled jobs, one or many at once. */
 final class DeleteCronJob implements FactoryTool
 {
     public static function name(): string
@@ -28,7 +29,7 @@ final class DeleteCronJob implements FactoryTool
 
     public function description(): string
     {
-        return 'Delete a scheduled job.';
+        return 'Delete scheduled jobs. Give id for one, or ids (up to 50) for several in one call. If any id does not exist, nothing is deleted.';
     }
 
     public function readOnly(): bool
@@ -39,13 +40,20 @@ final class DeleteCronJob implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return ['id' => $schema->integer()->description('The scheduled job to delete.')->required()];
+        return [
+            'id' => $schema->integer()->description('One scheduled job to delete.'),
+            'ids' => $schema->array()->items($schema->integer())->description('Several scheduled jobs to delete together.'),
+        ];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['id' => ['required', 'integer']];
+        return [
+            'id' => ['required_without:ids', 'nullable', 'integer'],
+            'ids' => ['required_without:id', 'nullable', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['integer'],
+        ];
     }
 
     /**
@@ -55,8 +63,15 @@ final class DeleteCronJob implements FactoryTool
     public function handle(ToolContext $context, array $input): array
     {
         $ops = FactoryOperations::for($context->factory);
-        $ops->cronDelete(Actor::agent($context->agent), $ops->cronFind((int) $input['id']));
+        $actor = Actor::agent($context->agent);
 
-        return ['deleted' => true];
+        $ids = array_values(array_unique(array_map('intval', $input['ids'] ?? [$input['id']])));
+        DB::transaction(function () use ($ops, $actor, $ids) {
+            foreach ($ids as $id) {
+                $ops->cronDelete($actor, $ops->cronFind($id));
+            }
+        });
+
+        return ['deleted' => count($ids)];
     }
 }

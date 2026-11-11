@@ -7,6 +7,11 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 /**
  * A capability an agent can be given. Tools are platform code that is registered, versioned and approved.
  * They receive a ToolContext and must only touch what it reaches.
+ *
+ * Tools that act on things take a list as well as one: `id` or `ids`, `title` or `items`, `path` or `paths`. A tool
+ * that changes things does all of a batch or none of it, and asks for approvals before it starts. A tool that only
+ * reads returns what it can and reports each failure on its own. A batch is capped (see each tool's rules), and a
+ * read batch shares one size budget so it cannot flood a small context window.
  */
 interface FactoryTool
 {

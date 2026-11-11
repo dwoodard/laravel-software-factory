@@ -214,3 +214,72 @@ test('work item titles are plain text however they were written', function () {
         ->and($ops->workItemCreate($actor, ['title' => '## Measure `ToolRegistry::all()` cost'])->title)->toBe('Measure ToolRegistry::all() cost')
         ->and($ops->workItemCreate($actor, ['title' => '- Fix the flaky test'])->title)->toBe('Fix the flaky test');
 });
+
+test('the file tools take several paths or patterns in one call, share a size budget, and report each failure on its own', function () {
+    $project = Project::factory()->create();
+    Workspace::for($project)->sync(sourceRepo('batch'));
+    $context = workspaceContext($project);
+    $executor = app(ToolExecutor::class);
+
+    $read = $executor->execute(app(ReadFile::class), $context, ['files' => [['path' => 'README.md'], ['path' => 'app/Greeter.php', 'limit' => 2], ['path' => '.env'], ['path' => 'missing.txt']]]);
+    expect($read['snapshot'])->toStartWith('commit ')->and($read['files'])->toHaveCount(4)
+        ->and($read['files'][0]['content'])->toStartWith('1: # batch')->and($read['files'][1]['end_line'])->toBe(2)
+        ->and($read['files'][2])->toHaveKey('error')->and($read['files'][3])->toHaveKey('error');
+    expect($executor->execute(app(ReadFile::class), $context, [])['error'] ?? null)->not->toBeNull();
+
+    $listing = $executor->execute(app(ListFiles::class), $context, ['paths' => ['app', 'docs', '/etc'], 'depth' => 2]);
+    expect($listing['results'][0]['entries'])->toBe(['app/Greeter.php'])->and($listing['results'][1]['entries'])->toBe(['docs/guide/intro.md'])->and($listing['results'][2])->toHaveKey('error');
+
+    $found = $executor->execute(app(SearchFiles::class), $context, ['patterns' => ['function hello', 'Intro', 'no-such-text']]);
+    expect(array_column($found['results'], 'pattern'))->toBe(['function hello', 'Intro', 'no-such-text'])
+        ->and($found['results'][0]['matches'][0]['path'])->toBe('app/Greeter.php')->and($found['results'][1]['matches'][0]['path'])->toBe('docs/guide/intro.md')->and($found['results'][2]['matches'])->toBe([]);
+
+    // One file's budget is a share of the batch's, so many large files do not flood the context.
+    $big = Workspace::for($project)->read('app/Greeter.php', 1, 200, 1500);
+    expect(strlen($big['content']))->toBeLessThanOrEqual(1600);
+});
+
+test('each tool call in the pane carries a one-line result worked out from the whole result', function () {
+    $project = Project::factory()->create();
+    $context = workspaceContext($project);
+    $user = User::factory()->create();
+    $conversation = $context->factory->conversations()->create(['agent_id' => $context->agent->id, 'title' => 't']);
+
+    $call = fn (string $name, array $args, array|string $result) => ['id' => 'x', 'name' => $name, 'arguments' => $args, 'result_id' => 'r', 'result' => is_array($result) ? json_encode($result) : $result];
+    $steps = [['content' => '', 'tool_calls' => [
+        $call('list_models', [], ['current' => ['provider' => 'lmstudio', 'model' => 'qwen'], 'providers' => [['models' => [1, 2, 3]], ['models' => [4]], ['model_count' => 40]]]),
+        $call('get_settings', [], ['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b', 'reasoning' => 'high', 'context_window' => 32768, 'theme' => 'midnight', 'instructions' => str_repeat('long ', 200)]),
+        $call('update_settings', ['reasoning' => 'low', 'model' => 'x'], ['updated' => ['reasoning', 'model'], 'settings' => []]),
+        $call('list_pages', [], ['pages' => [['id' => 1], ['id' => 2], ['id' => 3]]]),
+        $call('list_files', [], ['entries' => ['a/', 'b.php']]),
+        $call('list_files', [], ['entries' => ['a/']]),
+        $call('delete_page', ['ids' => [1, 2]], ['deleted' => 2, 'requested' => 2]),
+        $call('read_file', ['path' => 'a.php'], ['snapshot' => 'commit abc', 'start_line' => 1, 'end_line' => 40, 'total_lines' => 300, 'content' => 'x']),
+        $call('search_files', ['patterns' => ['a', 'b']], ['results' => [['matches' => [1, 2]], ['matches' => [3]]]]),
+        $call('delete_page', ['id' => 99], ['error' => 'No such page in this factory.']),
+        $call('mystery', [], ['alpha' => 'one', 'beta' => 2, 'gamma' => ['x'], 'delta' => 'four']),
+        $call('plain', [], 'not json at all'),
+    ]]];
+    DB::table('agent_conversation_messages')->insert([
+        'id' => (string) Str::uuid(), 'conversation_id' => $conversation->id, 'participant_type' => User::class, 'participant_id' => $user->id, 'agent' => 'x', 'role' => 'assistant',
+        'content' => 'done', 'attachments' => '[]', 'steps' => json_encode($steps), 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $tools = collect(FactoryController::conversationPayload($conversation->fresh())['messages'][0]['tools']);
+
+    expect($tools->pluck('gist')->all())->toBe([
+        '4 models listed, now lmstudio/qwen',
+        'lmstudio/qwen/qwen3.8-27b · reasoning high · 32768 token window · midnight theme',
+        'changed reasoning, model',
+        '3 pages',
+        '2 entries',
+        '1 entry',
+        'deleted 2 of 2',
+        'lines 1-40 of 300',
+        '3 matches',
+        'No such page in this factory.',
+        'alpha one · beta 2 · delta four',
+        'not json at all',
+    ]);
+    expect($tools[9]['status'])->toBe('failed')->and($tools[2]['arguments'])->toBe(['reasoning' => 'low', 'model' => 'x']);
+});

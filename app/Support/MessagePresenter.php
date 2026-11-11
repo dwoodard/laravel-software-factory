@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Conversation;
+use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
 use Illuminate\Support\Str;
 use Laravel\Ai\Models\ConversationMessage;
@@ -21,8 +22,14 @@ final class MessagePresenter
 
     private ?Workspace $workspace;
 
+    private string $imageDirectory;
+
+    private string $factoryUuid;
+
     public function __construct(Conversation $conversation)
     {
+        $this->imageDirectory = ImageUploads::absoluteDirectory($conversation->factoryInstance);
+        $this->factoryUuid = $conversation->factoryInstance->uuid;
         $workspace = Workspace::for($conversation->factoryInstance->project);
         $this->workspace = $workspace->exists() ? $workspace : null;
     }
@@ -59,6 +66,7 @@ final class MessagePresenter
             'content' => $content,
             'author' => $message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : 'Agent',
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
+            'images' => $this->images($message),
             'tools' => $tools,
             'citations' => $message->role === 'assistant' ? $this->citations($content) : [],
         ];
@@ -77,16 +85,83 @@ final class MessagePresenter
                 $decoded = json_decode($result, true);
                 $failed = is_array($decoded) && array_key_exists('error', $decoded);
 
+                $name = (string) ($call['name'] ?? 'tool');
                 $tools[] = [
-                    'name' => (string) ($call['name'] ?? 'tool'),
+                    'name' => $name,
                     'arguments' => (array) ($call['arguments'] ?? []),
                     'status' => $failed ? 'failed' : 'completed',
+                    'gist' => $this->gist($name, is_array($decoded) ? $decoded : null, $result),
                     'summary' => Str::limit($failed ? (string) $decoded['error'] : $result, 300),
                 ];
             }
         }
 
         return array_slice($tools, 0, 60);
+    }
+
+    /**
+     * The pictures attached to a message, as links that go through the authorized route. An attachment is shown only if
+     * it is one of this factory's own stored files, so a stored path can never point somewhere else.
+     *
+     * @return list<array{url: string, name: string}>
+     */
+    private function images(ConversationMessage $message): array
+    {
+        $images = [];
+        foreach ((array) $message->attachments as $attachment) {
+            $path = (string) ($attachment['path'] ?? '');
+            $name = basename($path);
+
+            if (($attachment['type'] ?? '') === 'local-image' && dirname($path) === $this->imageDirectory && preg_match(ImageUploads::NAME, $name) === 1) {
+                $images[] = ['url' => route('lsf.factories.images.show', ['factory' => $this->factoryUuid, 'image' => $name]), 'name' => $name];
+            }
+        }
+
+        return $images;
+    }
+
+    /**
+     * What a call returned, in one short line. It is worked out from the whole result here, because the copy sent to the
+     * browser is cut short and may no longer be readable data.
+     *
+     * @param  array<string, mixed>|null  $r
+     */
+    private function gist(string $tool, ?array $r, string $raw): string
+    {
+        if ($r === null) {
+            return Str::limit(trim($raw), 100);
+        }
+        if (array_key_exists('error', $r)) {
+            return Str::limit((string) $r['error'], 140);
+        }
+
+        $n = fn (string $key) => count((array) ($r[$key] ?? []));
+        $s = fn (string $key) => (string) ($r[$key] ?? '');
+        $plural = fn (int $count, string $word) => $count.' '.($count === 1 ? $word : Str::plural($word));
+
+        $gist = match ($tool) {
+            'list_models' => $plural(collect((array) ($r['providers'] ?? []))->sum(fn ($p) => count((array) ($p['models'] ?? []))), 'model').' listed, now '.data_get($r, 'current.provider').'/'.data_get($r, 'current.model'),
+            'get_settings' => implode(' · ', array_filter([$s('provider').'/'.$s('model'), $s('reasoning') ? 'reasoning '.$s('reasoning') : '', isset($r['context_window']) ? $r['context_window'].' token window' : '', $s('theme') ? $s('theme').' theme' : ''])),
+            'update_settings' => 'changed '.implode(', ', (array) ($r['updated'] ?? [])),
+            'list_pages' => $plural($n('pages'), 'page'),
+            'read_page' => isset($r['pages']) ? $plural($n('pages'), 'page').($n('not_found') ? ', '.$n('not_found').' not found' : '') : $s('title'),
+            'write_page' => isset($r['pages']) ? $plural($n('pages'), 'page').' written' : '"'.$s('title').'"',
+            'delete_page' => 'deleted '.$s('deleted').' of '.$s('requested'),
+            'move_page' => isset($r['moved']) ? 'moved '.$s('moved') : 'now in '.($r['parent_id'] ?? null ? 'folder '.$s('parent_id') : 'the top level'),
+            'create_folder' => isset($r['folders']) ? $plural($n('folders'), 'folder').' created' : '"'.$s('title').'"',
+            'list_work_items' => $plural($n('work_items'), 'item'),
+            'create_work_item' => isset($r['work_items']) ? $plural($n('work_items'), 'item').' created' : '#'.data_get($r, 'work_item.id').' '.data_get($r, 'work_item.title'),
+            'list_cron_jobs' => $plural($n('cron_jobs'), 'job'),
+            'create_cron_job' => isset($r['jobs']) ? $plural($n('jobs'), 'job').' scheduled' : $s('schedule'),
+            'delete_cron_job' => 'deleted '.$s('deleted'),
+            'set_theme' => $s('theme'),
+            'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
+            'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),
+            'search_files' => isset($r['results']) ? $plural(collect((array) $r['results'])->sum(fn ($x) => count((array) ($x['matches'] ?? []))), 'match') : $plural($n('matches'), 'match'),
+            default => collect($r)->filter(fn ($v) => is_scalar($v))->take(3)->map(fn ($v, $k) => $k.' '.$v)->implode(' · '),
+        };
+
+        return Str::limit(trim((string) $gist), 140);
     }
 
     /**

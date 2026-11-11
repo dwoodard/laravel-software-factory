@@ -1,8 +1,11 @@
 <?php
 
+use App\Http\Controllers\Factories\FactoryController;
 use App\Jobs\ExecuteWorkflowRun;
+use App\Jobs\ReplyToConversation;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
+use App\Models\Conversation;
 use App\Models\CronJob;
 use App\Models\FactoryInstance;
 use App\Models\Project;
@@ -14,11 +17,14 @@ use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Services\CronRunner;
+use App\Services\ImageUploads;
 use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -326,4 +332,129 @@ test('approvals waiting for a person are listed first, even when decided ones ar
 
     expect($summaries)->toBe(['older but waiting', 'newest, used', 'newer, already denied']);
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingApprovals', 1));
+});
+
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const GIF_1X1 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+function pictureFile(string $name = 'shot.png', string $base64 = PNG_1X1): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, (string) base64_decode($base64));
+}
+
+test('pictures can be attached to a message: only real PNG, JPEG, GIF and WebP files, a few at a time', function () {
+    Storage::fake('local');
+    Queue::fake();
+    // No model list is reachable, so what a model can see is unknown and pictures are allowed.
+    Http::fake(['*' => Http::response(['data' => [], 'models' => []])]);
+    Cache::flush();
+    [$owner, $factory] = ownedFactory();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    $url = "/factories/{$factory->uuid}/conversations/{$conversation->id}/messages";
+    $stored = fn () => Storage::disk('local')->allFiles('lsf/images');
+    $refuse = function (array $payload) use ($owner, $url, $stored) {
+        $this->actingAs($owner)->post($url, $payload)->assertSessionHasErrors();
+        expect($stored())->toBe([]);
+        Queue::assertNothingPushed();
+    };
+
+    // Not pictures, whatever the file is called.
+    $refuse(['message' => 'look', 'images' => [UploadedFile::fake()->createWithContent('vector.png', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')]]);
+    $refuse(['message' => 'look', 'images' => [UploadedFile::fake()->createWithContent('notes.png', 'just some text')]]);
+    $refuse(['message' => 'look', 'images' => [UploadedFile::fake()->createWithContent('page.png', '<html><body>hi</body></html>')]]);
+    // Too many, too big, or nothing at all.
+    $refuse(['message' => 'look', 'images' => array_fill(0, 5, pictureFile())]);
+    $refuse(['message' => 'look', 'images' => [UploadedFile::fake()->createWithContent('big.png', (string) base64_decode(PNG_1X1).str_repeat('0', 6 * 1024 * 1024))]]);
+    $refuse(['message' => '']);
+
+    // A good message with two pictures. The job gets the stored paths, and the file names are random.
+    $this->actingAs($owner)->post($url, ['message' => 'what is this?', 'images' => [pictureFile('holiday-photo.png'), pictureFile('sunset.gif', GIF_1X1)]])->assertSessionHasNoErrors();
+    $files = $stored();
+    expect($files)->toHaveCount(2)->and($files[0])->toStartWith("lsf/images/{$factory->id}/")->and(implode(' ', $files))->not->toContain('holiday')->not->toContain('sunset');
+    Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->message === 'what is this?' && count($job->images) === 2 && collect($job->images)->sort()->values()->all() === collect($files)->sort()->values()->all());
+
+    // A picture alone is enough.
+    Conversation::query()->whereKey($conversation->id)->update(['turn_status' => 'idle']);
+    $this->actingAs($owner)->post($url, ['images' => [pictureFile()]])->assertSessionHasNoErrors();
+    Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->message === 'Here is the attached picture.');
+    expect($factory->events()->where('kind', 'conversation.message')->latest('id')->value('summary'))->toContain('+1 picture');
+});
+
+test('a message with a picture is refused, before anything is kept, when the agent\'s model cannot see pictures', function () {
+    Storage::fake('local');
+    Queue::fake();
+    Cache::flush();
+    config(['ai.providers.lmstudio' => ['driver' => 'openai', 'key' => 'k', 'url' => 'http://lm.test:1234/v1', 'catalog' => 'lmstudio']]);
+    Http::fake(['api.groq.com/*' => Http::response(['data' => [['id' => 'something-else']]]), 'lm.test:1234/api/v0/models' => Http::response(['data' => [
+        ['id' => 'text-only', 'type' => 'llm', 'capabilities' => ['tool_use'], 'max_context_length' => 8192, 'state' => 'loaded'],
+        ['id' => 'sees-images', 'type' => 'vlm', 'capabilities' => ['tool_use'], 'max_context_length' => 8192, 'state' => 'not-loaded'],
+    ]])]);
+    [$owner, $factory] = ownedFactory();
+    $agent = $factory->agents()->first();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    $url = "/factories/{$factory->uuid}/conversations/{$conversation->id}/messages";
+
+    $agent->update(['provider' => 'lmstudio', 'model' => 'text-only']);
+    $this->actingAs($owner)->post($url, ['message' => 'look', 'images' => [pictureFile()]])->assertSessionHasErrors('message');
+    expect(session('errors')->first('message'))->toContain('cannot see pictures');
+    expect(Storage::disk('local')->allFiles('lsf/images'))->toBe([]);
+    Queue::assertNothingPushed();
+    $conversation->refresh();
+    expect($conversation->turn_status)->toBe('idle');
+
+    // Text still goes through, and a model that can see (or one that does not say) takes the picture.
+    $this->actingAs($owner)->post($url, ['message' => 'just words'])->assertSessionHasNoErrors();
+    Conversation::query()->whereKey($conversation->id)->update(['turn_status' => 'idle']);
+    $agent->update(['model' => 'sees-images']);
+    $this->actingAs($owner)->post($url, ['message' => 'look', 'images' => [pictureFile()]])->assertSessionHasNoErrors();
+    Conversation::query()->whereKey($conversation->id)->update(['turn_status' => 'idle']);
+    $agent->update(['provider' => 'groq', 'model' => 'unknown-to-us']);
+    $this->actingAs($owner)->post($url, ['message' => 'look again', 'images' => [pictureFile()]])->assertSessionHasNoErrors();
+    Queue::assertPushed(ReplyToConversation::class, 3);
+});
+
+test('a stored picture is served only to people who can see the factory, only by its stored name, with safe headers', function () {
+    Storage::fake('local');
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    [, $other] = ownedFactory();
+    $store = app(ImageUploads::class);
+    $mine = basename($store->store($factory, pictureFile()));
+    $theirs = basename($store->store($other, pictureFile()));
+    $get = fn ($as, string $uuid, string $name) => $this->actingAs($as)->get("/factories/{$uuid}/images/{$name}");
+
+    $ok = $get($member, $factory->uuid, $mine)->assertOk();
+    expect($ok->headers->get('Content-Type'))->toBe('image/png')->and($ok->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($ok->headers->get('Content-Security-Policy'))->toContain("default-src 'none'");
+
+    $get(User::factory()->create(), $factory->uuid, $mine)->assertNotFound();
+    $get($owner, $factory->uuid, $theirs)->assertNotFound();
+    $get($owner, $factory->uuid, '..%2F..%2F.env')->assertNotFound();
+    $get($owner, $factory->uuid, 'not-an-id.png')->assertNotFound();
+    $get($owner, $factory->uuid, str_replace('.png', '.svg', $mine))->assertNotFound();
+});
+
+test('the pane shows a message\'s pictures only when they are this factory\'s own stored files', function () {
+    Storage::fake('local');
+    [$owner, $factory] = ownedFactory();
+    $agent = $factory->agents()->first();
+    $conversation = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 't']);
+    $own = app(ImageUploads::class)->store($factory, pictureFile());
+    $ownAbsolute = ImageUploads::absolute($own);
+
+    $attach = fn (array $attachments) => DB::table('agent_conversation_messages')->insert([
+        'id' => (string) Str::uuid(), 'conversation_id' => $conversation->id, 'participant_type' => User::class, 'participant_id' => $owner->id, 'agent' => 'x',
+        'role' => 'user', 'content' => 'look', 'attachments' => json_encode($attachments), 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $attach([
+        ['type' => 'local-image', 'name' => 'x', 'path' => $ownAbsolute, 'mime' => 'image/png'],
+        ['type' => 'local-image', 'name' => 'x', 'path' => '/etc/passwd', 'mime' => 'image/png'],
+        ['type' => 'local-image', 'name' => 'x', 'path' => dirname($ownAbsolute).'/../../2/'.basename($ownAbsolute), 'mime' => 'image/png'],
+        ['type' => 'remote-image', 'name' => 'x', 'path' => $ownAbsolute, 'mime' => 'image/png'],
+    ]);
+
+    $message = FactoryController::conversationPayload($conversation->fresh())['messages'][0];
+
+    expect($message['images'])->toHaveCount(1)->and($message['images'][0]['url'])->toBe(route('lsf.factories.images.show', ['factory' => $factory->uuid, 'image' => basename($own)]));
 });

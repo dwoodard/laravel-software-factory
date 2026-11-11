@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
-import { nextTick, ref, watch } from 'vue';
+import { Paperclip, X } from '@lucide/vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
@@ -16,6 +19,7 @@ const props = defineProps<{
     conversation: Conversation | null;
     errors: Record<string, string>;
     context: ContextInfo | null;
+    canManage?: boolean;
 }>();
 
 const text = ref('');
@@ -25,13 +29,101 @@ const list = ref<HTMLElement>();
 const open = (id: string) => router.get(props.base, { conversation: id }, { preserveScroll: true });
 const start = () => router.post(`${props.base}/conversations`);
 
+// --- pictures: paste, drop or pick up to four, then send them with the message ----------------------------------------
+const MAX_IMAGES = 4;
+const MAX_BYTES = 5 * 1024 * 1024;
+const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+type Attached = { file: File; url: string };
+const attached = ref<Attached[]>([]);
+const picker = ref<HTMLInputElement>();
+const dragOver = ref(false);
+const viewing = ref<{ url: string; name: string } | null>(null);
+
+const addFiles = (files: File[]) => {
+    for (const file of files) {
+        if (!TYPES.includes(file.type)) {
+            toast.error(`${file.name || 'That file'} is not a PNG, JPEG, GIF or WebP picture.`);
+            continue;
+        }
+        if (file.size > MAX_BYTES) {
+            toast.error(`${file.name || 'That picture'} is larger than 5 MB.`);
+            continue;
+        }
+        if (attached.value.length >= MAX_IMAGES) {
+            toast.error(`At most ${MAX_IMAGES} pictures in one message.`);
+            break;
+        }
+        attached.value.push({ file, url: URL.createObjectURL(file) });
+    }
+};
+const removeAttached = (index: number) => {
+    URL.revokeObjectURL(attached.value[index].url);
+    attached.value.splice(index, 1);
+};
+const clearAttached = () => {
+    attached.value.forEach((a) => URL.revokeObjectURL(a.url));
+    attached.value = [];
+};
+onBeforeUnmount(clearAttached);
+
+const onPaste = (event: ClipboardEvent) => {
+    const pictures = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    if (!pictures.length) return; // plain text pastes as usual
+    event.preventDefault();
+    addFiles(pictures);
+};
+const onDrop = (event: DragEvent) => {
+    dragOver.value = false;
+    addFiles([...(event.dataTransfer?.files ?? [])]);
+};
+const onPick = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    addFiles([...(input.files ?? [])]);
+    input.value = '';
+};
+
+// A picture sent to a model that cannot see it would be ignored, so say so before sending.
+const blind = computed(() => attached.value.length > 0 && props.agent?.vision === false);
+const canSend = computed(() => (text.value.trim() !== '' || attached.value.length > 0) && !blind.value && props.conversation?.turn_status !== 'thinking');
+
+// When the model cannot see pictures, offer the ones that can. The list comes from the same provider catalog as Settings.
+type Choice = { provider: string; id: string; tools: boolean | null; context: number | null; loaded: boolean | null };
+const visionChoices = ref<Choice[] | null>(null);
+const loadChoices = async () => {
+    if (visionChoices.value !== null) return;
+    visionChoices.value = [];
+    try {
+        const response = await fetch(`${props.base}/models`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        if (!response.ok) return;
+        const providers = (await response.json()).providers as { name: string; configured: boolean; models: (Omit<Choice, 'provider'> & { vision: boolean | null })[] }[];
+        visionChoices.value = providers
+            .filter((p) => p.configured)
+            .flatMap((p) => p.models.filter((m) => m.vision === true).map((m) => ({ provider: p.name, id: m.id, tools: m.tools, context: m.context, loaded: m.loaded })))
+            // Models already loaded first, then ones that also call tools.
+            .sort((a, b) => Number(!!b.loaded) - Number(!!a.loaded) || Number(!!b.tools) - Number(!!a.tools));
+    } catch {
+        visionChoices.value = [];
+    }
+};
+watch(blind, (isBlind) => isBlind && loadChoices(), { immediate: true });
+
+const switchTo = (choice: Choice) =>
+    router.patch(`${props.base}/agent`, { provider: choice.provider, model: choice.id }, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => toast.success(`Now using ${choice.id}. It applies from your next message.`),
+        onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not switch the model.')),
+    });
+
 const send = () => {
-    const message = text.value.trim();
-    if (!message || !props.conversation || props.conversation.turn_status === 'thinking') return;
+    if (!canSend.value || !props.conversation) return;
     router.post(
         `${props.base}/conversations/${props.conversation.id}/messages`,
-        { message },
-        { preserveScroll: true, onSuccess: () => (text.value = '') },
+        { message: text.value.trim(), images: attached.value.map((a) => a.file) },
+        { forceFormData: true, preserveScroll: true, onSuccess: () => {
+            text.value = '';
+            clearAttached();
+        } },
     );
 };
 
@@ -85,7 +177,12 @@ watch(
                 <div class="text-xs text-muted-foreground">{{ m.author }}</div>
 
                 <template v-if="m.role === 'user'">
-                    <div class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
+                    <div v-if="m.images.length" class="flex flex-wrap gap-2">
+                        <button v-for="img in m.images" :key="img.url" type="button" class="overflow-hidden rounded-md border" :aria-label="'View picture'" @click="viewing = img">
+                            <img :src="img.url" alt="Attached picture" loading="lazy" class="max-h-32 max-w-full object-cover" />
+                        </button>
+                    </div>
+                    <div v-if="m.content" class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
                 </template>
 
                 <template v-else>
@@ -126,22 +223,72 @@ watch(
             </div>
         </form>
 
-        <form v-if="conversation" class="border-t p-4" @submit.prevent="send">
+        <form
+            v-if="conversation"
+            class="border-t p-4"
+            :class="{ 'bg-primary/5 ring-2 ring-primary/40 ring-inset': dragOver }"
+            @submit.prevent="send"
+            @dragover.prevent="dragOver = true"
+            @dragleave="dragOver = false"
+            @drop.prevent="onDrop"
+        >
             <p v-if="errors.message" class="mb-2 text-xs text-destructive">{{ errors.message }}</p>
+            <ul v-if="attached.length" class="mb-2 flex flex-wrap gap-2">
+                <li v-for="(a, i) in attached" :key="a.url" class="relative">
+                    <img :src="a.url" alt="Picture to send" class="size-14 rounded-md border object-cover" />
+                    <button type="button" class="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground hover:text-foreground" aria-label="Remove picture" @click="removeAttached(i)">
+                        <X class="size-3" />
+                    </button>
+                </li>
+            </ul>
+            <div v-if="blind" class="mb-2 space-y-1.5 rounded-md border border-amber-500/50 p-2 text-xs">
+                <p class="text-amber-700 dark:text-amber-400">This agent's model ({{ agent?.model }}) cannot see pictures. Switch to one that can, or remove the picture.</p>
+                <p v-if="visionChoices === null" class="text-muted-foreground">Looking for models…</p>
+                <ul v-if="visionChoices?.length" class="space-y-1">
+                    <li v-for="c in visionChoices.slice(0, 6)" :key="c.provider + c.id">
+                        <button
+                            type="button"
+                            class="flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                            :disabled="!canManage"
+                            :title="canManage ? `Use ${c.id}` : 'Only a project owner can change the model'"
+                            @click="switchTo(c)"
+                        >
+                            <span class="min-w-0 truncate font-mono">{{ c.provider }} · {{ c.id }}</span>
+                            <span class="shrink-0 text-muted-foreground">
+                                {{ c.loaded ? 'loaded' : c.loaded === false ? 'loads on first use' : '' }}{{ c.tools ? ' · tools' : '' }}
+                            </span>
+                        </button>
+                    </li>
+                </ul>
+                <p v-else-if="visionChoices" class="text-muted-foreground">No available model reports picture support. Load one in LM Studio or Ollama, or use a hosted provider in Settings, Model.</p>
+                <p v-if="visionChoices?.length && !canManage" class="text-muted-foreground">Ask a project owner to switch the model.</p>
+            </div>
             <textarea
                 v-model="text"
                 rows="3"
                 class="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                placeholder="Message the agent (Cmd+Enter to send)"
+                placeholder="Message the agent. Paste or drop pictures here (Cmd+Enter to send)"
                 id="message-box"
                 aria-label="Message"
+                @paste="onPaste"
                 @keydown.meta.enter.prevent="send"
                 @keydown.ctrl.enter.prevent="send"
             />
-            <div class="mt-2 flex justify-end">
-                <Button type="submit" size="sm" :disabled="!text.trim() || conversation.turn_status === 'thinking'">Send</Button>
+            <div class="mt-2 flex items-center justify-between">
+                <button type="button" class="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" :disabled="attached.length >= MAX_IMAGES" @click="picker?.click()">
+                    <Paperclip class="size-4" /> Attach
+                </button>
+                <input ref="picker" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="hidden" aria-label="Attach pictures" @change="onPick" />
+                <Button type="submit" size="sm" :disabled="!canSend">Send</Button>
             </div>
         </form>
+
+        <Dialog :open="!!viewing" @update:open="(open: boolean) => !open && (viewing = null)">
+            <DialogContent class="sm:max-w-3xl">
+                <DialogTitle class="sr-only">Picture</DialogTitle>
+                <img v-if="viewing" :src="viewing.url" alt="Attached picture" class="mx-auto max-h-[80vh] rounded-md" />
+            </DialogContent>
+        </Dialog>
         <p v-if="errors.conversation || errors.run" class="border-t p-3 text-xs text-destructive">
             {{ errors.conversation || errors.run }}
         </p>

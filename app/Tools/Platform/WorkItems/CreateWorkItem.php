@@ -7,8 +7,9 @@ use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
 
-/** Creates a work item in the agent's own factory. It does not run it. A person or a schedule starts runs. */
+/** Creates work items from a conversation, one or many at once. */
 final class CreateWorkItem implements FactoryTool
 {
     public static function name(): string
@@ -28,7 +29,7 @@ final class CreateWorkItem implements FactoryTool
 
     public function description(): string
     {
-        return 'Create a work item for this factory from what has been discussed. It is not started automatically.';
+        return 'Create work items for this factory from what has been discussed. Give title (and description) for one, or items (up to 20) for several in one call. All are created or none. They are not started automatically.';
     }
 
     public function readOnly(): bool
@@ -40,15 +41,25 @@ final class CreateWorkItem implements FactoryTool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'title' => $schema->string()->description('A short title.')->required(),
+            'title' => $schema->string()->description('A short title.'),
             'description' => $schema->string()->description('What needs to be done and any context.'),
+            'items' => $schema->array()->items($schema->object([
+                'title' => $schema->string()->description('A short title.')->required(),
+                'description' => $schema->string()->description('What needs to be done and any context.'),
+            ]))->description('Several work items to create together.'),
         ];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['title' => ['required', 'string', 'max:255'], 'description' => ['sometimes', 'nullable', 'string', 'max:20000']];
+        return [
+            'title' => ['required_without:items', 'nullable', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:20000'],
+            'items' => ['required_without:title', 'nullable', 'array', 'min:1', 'max:20'],
+            'items.*.title' => ['required', 'string', 'max:255'],
+            'items.*.description' => ['sometimes', 'nullable', 'string', 'max:20000'],
+        ];
     }
 
     /**
@@ -57,12 +68,15 @@ final class CreateWorkItem implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $item = FactoryOperations::for($context->factory)->workItemCreate(Actor::agent($context->agent), [
-            'title' => $input['title'],
-            'description' => $input['description'] ?? null,
-            'conversation_id' => $context->conversation?->id,
-        ]);
+        $ops = FactoryOperations::for($context->factory);
+        $actor = Actor::agent($context->agent);
 
-        return ['work_item' => ['id' => $item->id, 'title' => $item->title, 'status' => $item->status]];
+        $items = $input['items'] ?? [['title' => $input['title'], 'description' => $input['description'] ?? null]];
+        $created = DB::transaction(fn () => array_map(fn (array $item) => $ops->workItemCreate($actor, [
+            'title' => $item['title'], 'description' => $item['description'] ?? null, 'conversation_id' => $context->conversation?->id,
+        ]), $items));
+        $shown = fn ($item) => ['id' => $item->id, 'title' => $item->title, 'status' => $item->status];
+
+        return isset($input['items']) ? ['work_items' => array_map($shown, $created)] : ['work_item' => $shown($created[0])];
     }
 }

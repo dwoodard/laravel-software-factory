@@ -7,8 +7,10 @@ use App\Contracts\AgentRuntime;
 use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\User;
+use App\Services\ImageUploads;
 use App\Support\MessagePresenter;
 use App\Tools\ToolContext;
+use Laravel\Ai\Files\Image;
 use RuntimeException;
 
 /**
@@ -53,7 +55,7 @@ final class LaravelAiRuntime implements AgentRuntime
         return MessagePresenter::stripLeak((string) $response);
     }
 
-    public function reply(Agent $agent, string $conversationId, User $user, string $message): string
+    public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
     {
         $provider = $agent->provider ?: config('lsf.default_provider');
 
@@ -65,6 +67,7 @@ final class LaravelAiRuntime implements AgentRuntime
 
         $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, $context))->continue($conversationId, as: $user)->prompt(
             $message,
+            attachments: array_map(fn (string $path) => Image::fromPath(ImageUploads::absolute($path)), $images),
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),
         ), $agent, $conversationId);

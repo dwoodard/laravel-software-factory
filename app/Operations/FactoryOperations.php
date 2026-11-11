@@ -12,6 +12,7 @@ use App\Models\Page;
 use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
+use App\Services\ModelCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
@@ -184,11 +185,21 @@ final class FactoryOperations
             throw new OperationException('invalid', 'Delete at most 200 items at once.');
         }
 
-        return DB::transaction(function () use ($actor, $ids) {
+        $pages = $this->factory->pages()->whereKey($ids)->get();
+
+        // Approvals are asked for before the transaction starts. Inside it, a refused batch would also undo the request
+        // that tells a person something is waiting.
+        foreach ($pages as $page) {
+            $this->requirePageDeleteApproval($actor, $page, 1 + $this->descendants($page));
+        }
+
+        return DB::transaction(function () use ($actor, $pages) {
             $deleted = 0;
-            foreach ($ids as $id) {
-                $page = $this->factory->pages()->whereKey($id)->first();
-                $deleted += $page ? $this->pageDelete($actor, $page) : 0;
+            foreach ($pages as $page) {
+                // Already gone with a folder that was deleted earlier in this batch.
+                if ($this->factory->pages()->whereKey($page->id)->exists()) {
+                    $deleted += $this->deletePageNow($actor, $page, 1 + $this->descendants($page));
+                }
             }
 
             return $deleted;
@@ -221,11 +232,20 @@ final class FactoryOperations
     {
         $this->own($page);
         $count = 1 + $this->descendants($page);
+        $this->requirePageDeleteApproval($actor, $page, $count);
 
+        return $this->deletePageNow($actor, $page, $count);
+    }
+
+    private function requirePageDeleteApproval(Actor $actor, Page $page, int $count): void
+    {
         if ($count > 1) {
             $this->requireApproval($actor, "page.delete {$page->id} {$count}", "Delete folder \"{$page->title}\" and ".($count - 1).' item(s) inside it');
         }
+    }
 
+    private function deletePageNow(Actor $actor, Page $page, int $count): int
+    {
         $page->delete();
         $this->record($actor, 'page.deleted', "Deleted \"{$page->title}\"".($count > 1 ? ' and '.($count - 1).' item(s)' : ''));
 
@@ -267,11 +287,21 @@ final class FactoryOperations
     }
 
     /** Hand a message to the agent. Only one answer is in progress at a time. */
-    public function conversationSend(Actor $actor, Conversation $conversation, string $message): void
+    /** @param  list<string>  $images  paths of attached pictures on the private disk */
+    public function conversationSend(Actor $actor, Conversation $conversation, string $message, array $images = []): void
     {
         $user = $actor->user ?? throw new OperationException('denied', 'Only a person can message the agent.');
         if ($conversation->factory_id !== $this->factory->id) {
             throw new OperationException('not_found', 'No such conversation in this factory.');
+        }
+
+        if ($images) {
+            $agent = $conversation->agent;
+            $provider = $agent?->provider ?: (string) config('lsf.default_provider');
+            $model = $agent?->model ?: config('lsf.default_model');
+            if (app(ModelCatalog::class)->visionOf($provider, $model) === false) {
+                throw new OperationException('invalid', "This agent's model ({$provider} {$model}) cannot see pictures. Pick a model that can in Settings, Model (the models marked vision), then send again.");
+            }
         }
 
         $claimed = Conversation::query()->whereKey($conversation->id)->where('turn_status', '!=', 'thinking')->update([
@@ -283,8 +313,8 @@ final class FactoryOperations
             throw new OperationException('invalid', 'The agent is still answering the last message.');
         }
 
-        ReplyToConversation::dispatch($conversation->id, $user->id, $message);
-        $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80), "conversation:{$conversation->id}");
+        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images);
+        $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
     }
 
     // --- agent settings ------------------------------------------------------------------------------------

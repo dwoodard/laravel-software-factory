@@ -2,12 +2,13 @@
 
 namespace App\Tools\Platform\Workspace;
 
+use App\Operations\OperationException;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use App\Workspaces\Workspace;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-/** Lists files and folders in the project's workspace. */
+/** Lists files and folders in the project's workspace, for one folder or several. */
 final class ListFiles implements FactoryTool
 {
     public static function name(): string
@@ -27,7 +28,7 @@ final class ListFiles implements FactoryTool
 
     public function description(): string
     {
-        return 'List the files and folders of this project\'s source, starting at a folder. Folders end in a slash. Use it to find your way around before reading.';
+        return 'List the files and folders of this project\'s source. Folders end in a slash. Give path for one folder, or paths (up to 8) to list several in one call. Use it to find your way around before reading.';
     }
 
     public function readOnly(): bool
@@ -40,6 +41,7 @@ final class ListFiles implements FactoryTool
     {
         return [
             'path' => $schema->string()->description('A folder inside the project, such as "app/Models". Leave out for the top level.'),
+            'paths' => $schema->array()->items($schema->string())->description('Several folders to list together.'),
             'depth' => $schema->integer()->description('How many levels to show, 1 to 3. The default is 1.'),
         ];
     }
@@ -49,6 +51,8 @@ final class ListFiles implements FactoryTool
     {
         return [
             'path' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'paths' => ['sometimes', 'nullable', 'array', 'min:1', 'max:8'],
+            'paths.*' => ['string', 'max:500'],
             'depth' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3'],
         ];
     }
@@ -61,8 +65,25 @@ final class ListFiles implements FactoryTool
     {
         $workspace = Workspace::for($context->factory->project);
 
-        $entries = $workspace->list((string) ($input['path'] ?? ''), (int) ($input['depth'] ?? 1));
+        $depth = (int) ($input['depth'] ?? 1);
 
-        return ['snapshot' => $workspace->snapshot(), 'path' => (string) ($input['path'] ?? ''), 'entries' => $entries, 'truncated' => count($entries) >= Workspace::MAX_LIST];
+        if (! isset($input['paths'])) {
+            $entries = $workspace->list((string) ($input['path'] ?? ''), $depth);
+
+            return ['snapshot' => $workspace->snapshot(), 'path' => (string) ($input['path'] ?? ''), 'entries' => $entries, 'truncated' => count($entries) >= Workspace::MAX_LIST];
+        }
+
+        $each = max(15, intdiv(Workspace::MAX_LIST, count($input['paths'])));
+        $results = [];
+        foreach ($input['paths'] as $path) {
+            try {
+                $entries = $workspace->list((string) $path, $depth);
+                $results[] = ['path' => (string) $path, 'entries' => array_slice($entries, 0, $each), 'truncated' => count($entries) > $each];
+            } catch (OperationException $e) {
+                $results[] = ['path' => (string) $path, 'error' => $e->getMessage()];
+            }
+        }
+
+        return ['snapshot' => $workspace->snapshot(), 'results' => $results];
     }
 }
