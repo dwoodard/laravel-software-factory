@@ -85,6 +85,7 @@ test('the model list comes from the configured providers, with tool support for 
 });
 
 test('the context bar reports an estimate with its markers', function () {
+    config(['lsf.default_context_window' => 8192]);
     [$owner, $factory] = ownedFactory();
     $c = $factory->conversations()->create(['agent_id' => $factory->agents()->first()->id, 'title' => 't']);
 
