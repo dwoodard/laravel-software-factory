@@ -28,6 +28,13 @@ return [
         'lms' => env('LMSTUDIO_CLI', 'lms'),
         'keep_alive' => env('LSF_OLLAMA_KEEP_ALIVE', '30m'),
     ],
+    // One-off subagents. A spawn may ask for less than these ceilings, never more. Depth is always 1.
+    'subagents' => [
+        'max_tool_calls' => (int) env('LSF_SUBAGENT_MAX_TOOL_CALLS', 8),
+        'timeout_seconds' => (int) env('LSF_SUBAGENT_TIMEOUT', 300),
+        // Local models serve one request at a time, so this stays small.
+        'max_concurrent' => (int) env('LSF_SUBAGENT_MAX_CONCURRENT', 2),
+    ],
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
     'workflow_engine_enabled' => false,

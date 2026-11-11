@@ -100,4 +100,10 @@ final class FactoryInstance extends Model implements ProjectScoped
     {
         return $this->hasMany(Page::class, 'factory_id');
     }
+
+    /** @return HasMany<SubagentRun, $this> */
+    public function subagentRuns(): HasMany
+    {
+        return $this->hasMany(SubagentRun::class, 'factory_id');
+    }
 }

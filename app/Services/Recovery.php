@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Jobs\ExecuteWorkflowRun;
+use App\Jobs\RunSubagent;
 use App\Models\Conversation;
 use App\Models\StepRun;
+use App\Models\SubagentRun;
 use App\Models\WorkflowRun;
 use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Models\ConversationMessage;
@@ -23,10 +25,10 @@ class Recovery
 {
     public const MESSAGE = 'Interrupted: the worker stopped before this finished.';
 
-    /** @return array{completed: int, failed: int, requeued: int, turns_recovered: int, turns_failed: int} */
+    /** @return array{completed: int, failed: int, requeued: int, turns_recovered: int, turns_failed: int, subagents_failed: int} */
     public function run(): array
     {
-        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0];
+        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0, 'subagents_failed' => 0];
 
         $staleRuns = WorkflowRun::query()->where('status', 'running')
             ->where('started_at', '<', now()->subSeconds(config('lsf.stale_after_seconds')))->pluck('id');
@@ -55,7 +57,34 @@ class Recovery
             };
         }
 
+        $result['subagents_failed'] = $this->settleSubagents();
+
         return $result;
+    }
+
+    /**
+     * A subagent run is never re-run, because a retry could repeat a tool that already changed something. One that is
+     * still running well past its own deadline, or one that was never picked up, is failed and reported to its parent.
+     */
+    public function settleSubagents(): int
+    {
+        $grace = 60;
+        $stuck = SubagentRun::query()->where(fn ($q) => $q
+            ->where(fn ($q) => $q->where('status', 'running')->where('deadline_at', '<', now()->subSeconds($grace)))
+            ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subSeconds(config('lsf.requeue_pending_after_seconds')))))
+            ->get();
+
+        $failed = 0;
+        foreach ($stuck as $run) {
+            $claimed = SubagentRun::query()->whereKey($run->id)->where('status', $run->status)
+                ->update(['status' => 'failed', 'error' => self::MESSAGE, 'finished_at' => now(), 'updated_at' => now()]);
+            if ($claimed === 1) {
+                $failed++;
+                RunSubagent::announce($run->fresh());
+            }
+        }
+
+        return $failed;
     }
 
     /** @return 'completed'|'failed'|null null when another process already settled it. */

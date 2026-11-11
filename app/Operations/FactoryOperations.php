@@ -3,16 +3,20 @@
 namespace App\Operations;
 
 use App\Jobs\ReplyToConversation;
+use App\Jobs\RunSubagent;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\CronJob;
 use App\Models\FactoryInstance;
 use App\Models\Page;
+use App\Models\SubagentRun;
+use App\Models\ToolDefinition;
 use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
 use App\Services\ModelCatalog;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
@@ -386,6 +390,93 @@ final class FactoryOperations
     public function theme(): string
     {
         return (string) data_get($this->factory->settings, 'theme', 'default');
+    }
+
+    // --- subagents -----------------------------------------------------------------------------------------
+
+    /**
+     * Start a one-off agent run for a single task. It is queued and returns at once: the caller never waits for it.
+     * The limits are clamped to the configured ceilings. An agent can only hand down tools it has itself.
+     *
+     * @param  array<string, mixed>  $data  prompt (required), and optionally tools, instructions, model, max_tool_calls, timeout_seconds, conversation_id, user_id
+     */
+    public function subagentSpawn(Actor $actor, array $data): SubagentRun
+    {
+        $limits = config('lsf.subagents');
+        $tools = array_values(array_unique($data['tools'] ?? []));
+        $allowed = $this->spawnableTools($actor);
+        if (in_array('delegate_task', $tools, true)) {
+            throw new OperationException('invalid', 'A subagent cannot spawn subagents.');
+        }
+        // A scheduled job outlives the run and would run with the parent's full tools and none of the subagent's limits.
+        if (in_array('create_cron_job', $tools, true)) {
+            throw new OperationException('invalid', 'A subagent cannot create scheduled jobs.');
+        }
+        if ($unknown = array_diff($tools, $allowed)) {
+            throw new OperationException('invalid', 'Tools not available to hand down: '.implode(', ', $unknown).'.');
+        }
+
+        $maxCalls = min(max(1, (int) ($data['max_tool_calls'] ?? $limits['max_tool_calls'])), $limits['max_tool_calls']);
+        $seconds = min(max(1, (int) ($data['timeout_seconds'] ?? $limits['timeout_seconds'])), $limits['timeout_seconds']);
+
+        // Count and create under a lock on the factory row, so two spawns cannot both take the last slot.
+        $run = DB::transaction(function () use ($actor, $data, $tools, $maxCalls, $seconds, $limits) {
+            FactoryInstance::query()->whereKey($this->factory->id)->lockForUpdate()->first();
+            if ($this->factory->subagentRuns()->whereIn('status', SubagentRun::ACTIVE)->count() >= $limits['max_concurrent']) {
+                throw new OperationException('denied', "At most {$limits['max_concurrent']} subagents can run at once in a factory.");
+            }
+
+            return $this->factory->subagentRuns()->create([
+                'parent_agent_id' => $actor->agent?->id, 'spawned_by' => $actor->label(),
+                'conversation_id' => $data['conversation_id'] ?? null, 'user_id' => $data['user_id'] ?? null,
+                'prompt' => $data['prompt'], 'instructions' => $data['instructions'] ?? null, 'model' => $data['model'] ?? null,
+                'tools' => $tools, 'max_tool_calls' => $maxCalls, 'timeout_seconds' => $seconds, 'status' => 'pending',
+            ]);
+        });
+        $this->record($actor, 'subagent.spawned', 'Subagent '.$run->id.' created: '.str($run->prompt)->limit(80), "subagent:{$run->id}");
+        RunSubagent::dispatch($run->id);
+
+        return $run;
+    }
+
+    public function subagentFind(int $id): SubagentRun
+    {
+        return $this->factory->subagentRuns()->find($id) ?? throw new OperationException('not_found', 'No such subagent run in this factory.');
+    }
+
+    /** Stop a run that has not finished. A running one stops at its next tool call, because the executor sees the new status. */
+    public function subagentCancel(Actor $actor, SubagentRun $run): SubagentRun
+    {
+        $this->subagentFind($run->id);
+
+        $claimed = SubagentRun::query()->whereKey($run->id)->whereIn('status', SubagentRun::ACTIVE)->update(['status' => 'cancelled', 'finished_at' => now(), 'updated_at' => now()]);
+        if ($claimed !== 1) {
+            throw new OperationException('invalid', 'This subagent run already finished.');
+        }
+
+        $this->record($actor, 'subagent.cancelled', "Subagent {$run->id} cancelled", "subagent:{$run->id}");
+
+        return $run->refresh();
+    }
+
+    /** @return Collection<int, SubagentRun> */
+    public function subagentList(int $limit = 50)
+    {
+        return $this->factory->subagentRuns()->withCount('toolCalls')->latest('id')->limit($limit)->get();
+    }
+
+    /**
+     * Tool names this actor may hand to a subagent. An agent: its own enabled, approved tools. A person or the system: every approved tool.
+     *
+     * @return list<string>
+     */
+    private function spawnableTools(Actor $actor): array
+    {
+        if ($actor->isAgent()) {
+            return array_values($actor->agent->tools()->wherePivot('enabled', true)->where('lsf_tools.approved', true)->pluck('lsf_tools.name')->map(fn (mixed $name): string => (string) $name)->all());
+        }
+
+        return array_values(ToolDefinition::query()->where('approved', true)->pluck('name')->map(fn (mixed $name): string => (string) $name)->all());
     }
 
     // --- scheduled jobs ------------------------------------------------------------------------------------

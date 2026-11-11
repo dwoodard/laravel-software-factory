@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectRegistrationController;
 use App\Http\Controllers\Api\ProjectWorkspaceController;
 use App\Http\Controllers\Api\StepRunController;
+use App\Http\Controllers\Api\SubagentRunController;
 use App\Http\Controllers\Api\ToolDefinitionController;
 use App\Http\Controllers\Api\WorkflowRunController;
 use App\Http\Controllers\Api\WorkflowRunResultController;
@@ -26,7 +27,7 @@ Route::get('/user', function (Request $request) {
 
 // These ids are integers. Without this, MySQL compares a string such as "8abc" or a UUID by its leading digits and
 // returns the wrong record, so anything that is not all digits is a 404 instead.
-Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factory', 'agent', 'work_item', 'workflow_run', 'step_run', 'approval_request', 'tool'])->group(function () {
+Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factory', 'agent', 'work_item', 'workflow_run', 'step_run', 'approval_request', 'tool', 'subagent_run'])->group(function () {
     Route::post('projects/register', ProjectRegistrationController::class);
     Route::post('projects/{project}/workspace', ProjectWorkspaceController::class);
     Route::apiResource('projects', ProjectController::class);
@@ -39,6 +40,10 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::get('factory-presets', fn () => response()->json(['data' => collect(AgentPresets::all())->map(fn ($p, $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values()]));
     Route::get('factories/{factory}/runs', FactoryRunController::class);
     Route::get('workflow-runs/{workflow_run}/result', WorkflowRunResultController::class);
+    Route::get('factories/{factory}/subagents', [SubagentRunController::class, 'index']);
+    Route::post('factories/{factory}/subagents', [SubagentRunController::class, 'store']);
+    Route::get('subagents/{subagent_run}', [SubagentRunController::class, 'show']);
+    Route::post('subagents/{subagent_run}/cancel', [SubagentRunController::class, 'cancel']);
     Route::post('factories/{factory}/ask', [ConversationApiController::class, 'ask']);
     Route::get('conversations/{conversation}', [ConversationApiController::class, 'show']);
     Route::post('factories/{factory}/open-link', FactoryOpenLinkController::class);

@@ -53,6 +53,12 @@ class FactoryController extends Controller
         ])->values()->all();
     }
 
+    /** @return list<array<string, mixed>> */
+    public static function subagentsPayload(FactoryInstance $factory): array
+    {
+        return array_values(FactoryOperations::for($factory)->subagentList(20)->map(fn ($run) => $run->view(withCalls: true))->all());
+    }
+
     /** @return array<int, array<string, mixed>> */
     public static function cronPayload(FactoryInstance $factory): array
     {

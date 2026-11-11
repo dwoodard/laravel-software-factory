@@ -2,6 +2,7 @@
 
 namespace App\Tools;
 
+use App\Models\SubagentRun;
 use App\Models\ToolCall;
 use App\Operations\ApprovalRequired;
 use App\Services\Activity;
@@ -26,6 +27,10 @@ class ToolExecutor
         $started = microtime(true);
         $name = $tool::name();
 
+        if ($stop = $this->subagentStop($context)) {
+            return $this->finish($context, $name, 'denied', $input, null, $stop, $started);
+        }
+
         if (! $this->allowed($tool, $context)) {
             return $this->finish($context, $name, 'denied', $input, null, 'This tool is not enabled for this agent.', $started);
         }
@@ -48,8 +53,40 @@ class ToolExecutor
         }
     }
 
+    /** A subagent stops when it is cancelled, out of time or out of tool calls. Its limits are checked here, on the server, on every call. */
+    private function subagentStop(ToolContext $context): ?string
+    {
+        $run = $context->subagentRun?->fresh();
+        if (! $run) {
+            return null;
+        }
+
+        if ($run->status !== 'running') {
+            return 'This subagent run is no longer running. Stop and report what you have.';
+        }
+
+        $limit = match (true) {
+            $run->deadline_at !== null && $run->deadline_at->isPast() => 'time',
+            ToolCall::query()->where('subagent_run_id', $run->id)->count() >= $run->max_tool_calls => 'tool_calls',
+            default => null,
+        };
+
+        if ($limit) {
+            SubagentRun::query()->whereKey($run->id)->whereNull('limit')->update(['limit' => $limit]);
+
+            return $limit === 'time' ? 'The time limit for this subagent run is over. Stop and report what you have.' : 'The tool call limit for this subagent run is reached. Stop and report what you have.';
+        }
+
+        return null;
+    }
+
     public function allowed(FactoryTool $tool, ToolContext $context): bool
     {
+        // A subagent only gets the tools it was handed, even if its parent has more.
+        if ($context->subagentRun && ! in_array($tool::name(), $context->subagentRun->tools, true)) {
+            return false;
+        }
+
         return DB::table('lsf_agent_tool')
             ->join('lsf_tools', 'lsf_tools.id', '=', 'lsf_agent_tool.tool_id')
             ->where('lsf_agent_tool.agent_id', $context->agent->id)->where('lsf_agent_tool.enabled', true)
@@ -65,7 +102,7 @@ class ToolExecutor
     private function finish(ToolContext $context, string $name, string $status, array $input, ?array $output, ?string $error, float $started): array
     {
         ToolCall::query()->create([
-            'factory_id' => $context->factory->id, 'agent_id' => $context->agent->id, 'conversation_id' => $context->conversation?->id,
+            'factory_id' => $context->factory->id, 'agent_id' => $context->agent->id, 'subagent_run_id' => $context->subagentRun?->id, 'conversation_id' => $context->conversation?->id,
             'user_id' => $context->user?->id, 'tool' => $name, 'status' => $status, 'input' => $input ?: null, 'output' => $output, 'error' => $error,
             'duration_ms' => (int) round((microtime(true) - $started) * 1000),
         ]);

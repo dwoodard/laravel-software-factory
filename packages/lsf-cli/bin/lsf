@@ -398,6 +398,45 @@ if ($command === 'login') {
             echo sprintf("%-6s %-10s %s\n", $r['id'], statusLabel($r['status']), $r['work_item_title']);
         }
     }
+} elseif ($command === 'subagents') {
+    $project = currentProject($projectFile);
+    $factory = currentFactory($project, $argv, $configDir);
+    $sub = $argv[2] ?? 'list';
+    if ($sub === 'run') {
+        $prompt = $argv[3] ?? fail('Usage: lsf subagents run "task" [--tools=a,b] [--factory=slug]');
+        $tools = [];
+        foreach (array_slice($argv, 4) as $a) {
+            if (str_starts_with($a, '--tools=')) {
+                $tools = array_values(array_filter(explode(',', substr($a, 8))));
+            }
+        }
+        [, $r] = api('POST', "factories/{$factory['id']}/subagents", ['prompt' => $prompt, 'tools' => $tools]);
+        echo "Started subagent run {$r['data']['id']} ({$r['data']['status']}). Read it with: lsf subagents show {$r['data']['id']}\n";
+    } elseif ($sub === 'show') {
+        $id = $argv[3] ?? fail('Usage: lsf subagents show <run id>');
+        [, $r] = api('GET', 'subagents/'.(int) $id);
+        $run = $r['data'];
+        echo "Run {$run['id']}: {$run['status']}".($run['limit'] ? " ({$run['limit']} limit)" : '').($run['partial'] ? ', partial' : '')."\n";
+        echo "Calls: {$run['calls']} of {$run['max_tool_calls']}\n";
+        foreach ($run['tool_calls'] ?? [] as $call) {
+            echo sprintf("  %-20s %s\n", $call['tool'], $call['status']);
+        }
+        echo ($run['output'] ?: $run['error'] ?: '(no result yet)')."\n";
+    } elseif ($sub === 'cancel') {
+        $id = $argv[3] ?? fail('Usage: lsf subagents cancel <run id>');
+        [, $r] = api('POST', 'subagents/'.(int) $id.'/cancel');
+        echo "Run {$r['data']['id']} is {$r['data']['status']}.\n";
+    } else {
+        [, $list] = api('GET', "factories/{$factory['id']}/subagents");
+        if (! $list['data']) {
+            echo "No subagent runs yet. Start one with: lsf subagents run \"...\"\n";
+        } else {
+            echo sprintf("%-6s %-14s %-8s %s\n", 'RUN', 'STATUS', 'CALLS', 'TASK');
+            foreach ($list['data'] as $r) {
+                echo sprintf("%-6s %-14s %-8s %s\n", $r['id'], $r['status'], $r['calls'].'/'.$r['max_tool_calls'], mb_substr($r['prompt'], 0, 60));
+            }
+        }
+    }
 } elseif ($command === 'result') {
     $id = $argv[2] ?? fail('Usage: lsf result <run id>');
     [, $r] = api('GET', 'workflow-runs/'.(int) $id.'/result');
@@ -435,5 +474,5 @@ if ($command === 'login') {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: lsf login | init | status | factory list|presets|create|use|delete | workspace [--here|--source=...] | ask \"...\" | run \"...\" | runs | result <id> | open\n";
+    echo "Usage: lsf login | init | status | factory list|presets|create|use|delete | workspace [--here|--source=...] | ask \"...\" | run \"...\" | runs | subagents [list|run|show|cancel] | result <id> | open\n";
 }

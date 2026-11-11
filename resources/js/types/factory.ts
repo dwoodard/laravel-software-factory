@@ -168,3 +168,33 @@ export type CronView = {
     enabled: boolean;
     last_run_at: string | null;
 };
+
+export type SubagentToolCallView = {
+    tool: string;
+    status: string;
+    input: unknown;
+    output: unknown;
+    error: string | null;
+    duration_ms: number;
+};
+
+export type SubagentView = {
+    id: number;
+    status: string;
+    prompt: string;
+    spawned_by: string;
+    tools: string[];
+    max_tool_calls: number;
+    timeout_seconds: number;
+    limit: string | null;
+    partial: boolean;
+    output: string | null;
+    error: string | null;
+    calls: number;
+    created_at: string | null;
+    started_at: string | null;
+    finished_at: string | null;
+    tool_calls?: SubagentToolCallView[];
+};
+
+export type SubagentDefaults = { max_tool_calls: number; timeout_seconds: number; max_concurrent: number };

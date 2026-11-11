@@ -11,7 +11,7 @@ import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
-import type { ActivityView, ApprovalView, CronView, SettingsPayload } from '@/types/factory';
+import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
 const tab = defineModel<SettingsTab>('tab', { required: true });
@@ -25,6 +25,8 @@ const props = defineProps<{
     approvals?: ApprovalView[];
     activity?: ActivityView[];
     cron?: CronView[];
+    subagents?: SubagentView[];
+    subagentDefaults?: SubagentDefaults;
     errors: Record<string, string>;
 }>();
 const emit = defineEmits<{ refresh: [] }>();
@@ -33,10 +35,10 @@ const emit = defineEmits<{ refresh: [] }>();
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
     { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T']] },
-    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
+    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
 ];
 
-const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'approvals', 'activity'];
+const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents', 'approvals', 'activity'];
 // Without a factory only the personal tabs make sense.
 const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
 watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
@@ -160,6 +162,8 @@ const removeCron = async (job: CronView) => {
     const ok = await confirmAction({ title: `Delete "${job.name}"?`, description: 'The scheduled job stops running. This cannot be undone.', confirmLabel: 'Delete', destructive: true });
     if (ok) router.delete(`${props.base}/cron/${job.id}`, options);
 };
+const cancelSubagent = (run: SubagentView) => router.post(`${props.base}/subagents/${run.id}/cancel`, {}, options);
+const active = (run: SubagentView) => ['pending', 'running'].includes(run.status);
 const decide = (approval: ApprovalView, decision: 'approve' | 'deny') => router.post(`${props.base}/approvals/${approval.id}/decide`, { decision }, options);
 
 const at = (v: string | null) => (v ? new Date(v).toLocaleString() : 'never');
@@ -191,7 +195,7 @@ const err = (key: string) => props.errors[key];
                 </nav>
 
                 <div class="max-h-[calc(85vh-5rem)] overflow-y-auto p-6 text-sm">
-                    <p v-if="!canManage && ['agent', 'model', 'context', 'prompt', 'tools', 'cron'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
+                    <p v-if="!canManage && ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
                         Only a project owner can change these settings.
                     </p>
                     <p v-if="Object.keys(errors).length" class="mb-4 text-destructive">{{ Object.values(errors)[0] }}</p>
@@ -326,6 +330,40 @@ const err = (key: string) => props.errors[key];
                             <p v-if="err('schedule')" class="text-destructive">{{ err('schedule') }}</p>
                             <Button type="submit" :disabled="!canManage">Add</Button>
                         </form>
+                    </div>
+
+                    <!-- Subagents -->
+                    <div v-else-if="tab === 'subagents'" class="space-y-3">
+                        <p class="text-muted-foreground">
+                            One-off agents the main agent starts for a single task. Each runs with only the tools it was handed and stops at its limits:
+                            {{ subagentDefaults?.max_tool_calls ?? '?' }} tool calls, {{ subagentDefaults?.timeout_seconds ?? '?' }} seconds, {{ subagentDefaults?.max_concurrent ?? '?' }} at a time.
+                            The limits are set on the server.
+                        </p>
+                        <p v-if="!(subagents ?? []).length" class="text-muted-foreground">No subagent runs yet.</p>
+                        <article v-for="run in subagents ?? []" :key="run.id" class="rounded-md border p-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium">Run {{ run.id }} <span class="text-xs text-muted-foreground">by {{ run.spawned_by }}</span></span>
+                                <span class="flex items-center gap-2">
+                                    <Badge variant="secondary">{{ run.status }}{{ run.limit ? ` (${run.limit} limit)` : '' }}</Badge>
+                                    <Button v-if="active(run)" size="sm" variant="outline" :disabled="!canManage" @click="cancelSubagent(run)">Cancel</Button>
+                                </span>
+                            </div>
+                            <p class="mt-1 whitespace-pre-wrap">{{ run.prompt }}</p>
+                            <p class="mt-1 text-xs text-muted-foreground">Tools: {{ run.tools.length ? run.tools.join(', ') : 'none' }} · {{ run.calls }} of {{ run.max_tool_calls }} calls · started {{ at(run.started_at) }}</p>
+                            <details v-if="run.tool_calls?.length" class="mt-2">
+                                <summary class="cursor-pointer text-xs text-muted-foreground">Tool calls</summary>
+                                <div v-for="(call, i) in run.tool_calls" :key="i" class="mt-1 border-t pt-1 text-xs">
+                                    <span class="font-medium">{{ call.tool }}</span> · {{ call.status }} · {{ call.duration_ms }} ms
+                                    <pre v-if="call.input" class="whitespace-pre-wrap">{{ JSON.stringify(call.input, null, 2) }}</pre>
+                                    <pre v-if="call.output" class="whitespace-pre-wrap">{{ JSON.stringify(call.output, null, 2) }}</pre>
+                                    <p v-if="call.error" class="text-destructive">{{ call.error }}</p>
+                                </div>
+                            </details>
+                            <p v-if="run.partial" class="mt-2 text-xs text-muted-foreground">Stopped early. This result is partial.</p>
+                            <pre v-if="run.output" class="mt-2 text-xs whitespace-pre-wrap">{{ run.output }}</pre>
+                            <p v-if="run.error" class="mt-2 text-destructive">{{ run.error }}</p>
+                        </article>
+                        <p v-if="err('subagent')" class="text-destructive">{{ err('subagent') }}</p>
                     </div>
 
                     <!-- Approvals -->

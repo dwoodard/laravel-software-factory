@@ -71,6 +71,8 @@ class FactorySettingsController extends Controller
             'approvals' => FactoryController::approvalsPayload($factory),
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),
+            'subagents' => FactoryController::subagentsPayload($factory),
+            'subagent_defaults' => config('lsf.subagents'),
             'theme' => FactoryOperations::for($factory)->theme(),
             'can_manage' => Gate::allows('update', $factory),
         ]);

@@ -51,7 +51,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(18)->and(ToolDefinition::where('approved', true)->count())->toBe(18)
+    expect(ToolDefinition::count())->toBe(20)->and(ToolDefinition::where('approved', true)->count())->toBe(20)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });

@@ -98,6 +98,7 @@ return [
 
     'waits' => [
         'redis:default' => 60,
+        'redis:subagents' => 120,
     ],
 
     /*
@@ -210,6 +211,20 @@ return [
             'timeout' => 930,
             'nice' => 0,
         ],
+        // Subagents run here, so one never waits behind a parent turn and a parent turn never holds its worker.
+        // The job's own timeout (330) is what the supervisor allows. A fixed balance keeps the workers on this queue.
+        'supervisor-subagents' => [
+            'connection' => 'redis',
+            'queue' => ['subagents'],
+            'balance' => 'simple',
+            'maxProcesses' => 2,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 330,
+            'nice' => 0,
+        ],
     ],
 
     'environments' => [
@@ -219,11 +234,17 @@ return [
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
             ],
+            'supervisor-subagents' => [
+                'maxProcesses' => 4,
+            ],
         ],
 
         'local' => [
             'supervisor-1' => [
                 'maxProcesses' => 3,
+            ],
+            'supervisor-subagents' => [
+                'maxProcesses' => 2,
             ],
         ],
     ],

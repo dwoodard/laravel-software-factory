@@ -45,6 +45,10 @@ class FactoryAgent implements Agent, Conversational, HasTools
         }
 
         $names = $this->record->tools()->wherePivot('enabled', true)->where('approved', true)->pluck('name');
+        // A subagent is only offered the tools it was handed. The executor checks again on every call.
+        if ($run = $this->context->subagentRun) {
+            $names = $names->intersect($run->tools);
+        }
         $executor = app(ToolExecutor::class);
 
         return array_values($names->map(fn (string $name) => ToolRegistry::find($name))->filter()

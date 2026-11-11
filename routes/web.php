@@ -9,6 +9,7 @@ use App\Http\Controllers\Factories\ImageController;
 use App\Http\Controllers\Factories\ModelLoadController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
+use App\Http\Controllers\Factories\SubagentController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'Welcome')->name('home');
@@ -31,6 +32,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('model-load', [ModelLoadController::class, 'store'])->name('lsf.factories.model-load.store');
         Route::get('models', [FactorySettingsController::class, 'models'])->name('lsf.factories.models');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('lsf.factories.approvals.decide');
+        Route::post('subagents/{subagent_run}/cancel', [SubagentController::class, 'cancel'])->name('lsf.factories.subagents.cancel');
         Route::post('cron', [CronController::class, 'store'])->name('lsf.factories.cron.store');
         Route::patch('cron/{cron_job}', [CronController::class, 'update'])->name('lsf.factories.cron.update');
         Route::delete('cron/{cron_job}', [CronController::class, 'destroy'])->name('lsf.factories.cron.destroy');

@@ -4,8 +4,10 @@ namespace App\Services\AgentRuntimes;
 
 use App\Agents\FactoryAgent;
 use App\Contracts\AgentRuntime;
+use App\Contracts\SubagentRuntime;
 use App\Models\Agent;
 use App\Models\Conversation;
+use App\Models\SubagentRun;
 use App\Models\User;
 use App\Services\ImageUploads;
 use App\Services\ModelLoading\ModelLoaders;
@@ -20,7 +22,7 @@ use Throwable;
  * Single-shot execution through the Laravel AI SDK. It is not durable by itself:
  * durability comes from the workflow run and step rows the caller persists.
  */
-final class LaravelAiRuntime implements AgentRuntime
+final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
 {
     /** Load a local model first so its progress can be shown. If that cannot be done for any reason, the message still goes ahead. */
     private function ensureLoaded(string $provider, ?string $model): void
@@ -63,6 +65,33 @@ final class LaravelAiRuntime implements AgentRuntime
         // A run gets the same tools, through the same checks, as a conversation. It has no conversation or person attached.
         $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
             $input,
+            provider: $provider,
+            model: $agent->model ?: config('lsf.default_model'),
+        ), $agent);
+
+        return MessagePresenter::stripLeak((string) $response);
+    }
+
+    /**
+     * The subagent borrows its parent agent's record for the provider, model and tool permissions, with the run's own
+     * instructions and model laid over it in memory only. Nothing is saved to the agent.
+     */
+    public function runSubagent(SubagentRun $run): string
+    {
+        $agent = ($run->parentAgent ?? $run->factoryInstance->agents()->orderBy('id')->first()) ?? throw new RuntimeException('This factory has no agent to run the subagent as.');
+        $agent->instructions = $run->instructions ?: $agent->instructions;
+        $agent->model = $run->model ?: $agent->model;
+        $provider = $agent->provider ?: config('lsf.default_provider');
+
+        if (! $this->configured($provider)) {
+            throw new RuntimeException("AI provider [{$provider}] is not configured.");
+        }
+
+        $this->ensureLoaded($provider, $agent->model ?: config('lsf.default_model'));
+
+        $context = new ToolContext($run->factoryInstance, $agent, null, null, $run);
+        $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, $context))->prompt(
+            $run->prompt,
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),
         ), $agent);
