@@ -527,3 +527,16 @@ test('a member sees which tools a subagent ran, but not what they read or return
     Sanctum::actingAs($owner);
     $this->getJson("/api/v1/subagents/{$run->id}")->assertOk()->assertJsonPath('data.tool_calls.0.output.pages', []);
 });
+
+test('the backfill gives existing agents the subagent tools without changing a choice already made', function () {
+    [$one, $a] = subFactory(['list_pages']);
+    [$two, $b] = subFactory(['list_pages']);
+    $delegate = ToolDefinition::where('name', 'delegate_task')->value('id');
+    $b->tools()->attach($delegate, ['enabled' => false]);
+
+    (require base_path('database/migrations/2026_11_11_130000_enable_subagent_tools_for_existing_agents.php'))->up();
+
+    $enabled = fn (Agent $agent) => $agent->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+    expect($enabled($a))->toBe(['delegate_task', 'get_subagent_run', 'list_pages'])
+        ->and($enabled($b))->toBe(['get_subagent_run', 'list_pages']);
+});
