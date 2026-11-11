@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Conversation;
 use App\Models\User;
+use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -29,8 +30,10 @@ class ReplyToConversation implements ShouldQueue
             $runtimes->for($agent->runtime)->reply($agent, $conversation->id, User::query()->findOrFail($this->userId), $this->message);
 
             $conversation->update(['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]);
+            Activity::record($conversation->factoryInstance, 'conversation.replied', 'The agent replied', null, "conversation:{$conversation->id}");
         } catch (Throwable $e) {
             $conversation->update(['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => $e->getMessage()]);
+            Activity::record($conversation->factoryInstance, 'conversation.failed', 'The agent could not answer: '.$e->getMessage(), null, "conversation:{$conversation->id}");
         }
     }
 }

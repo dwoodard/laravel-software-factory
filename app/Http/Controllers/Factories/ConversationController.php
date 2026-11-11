@@ -8,6 +8,7 @@ use App\Jobs\ReplyToConversation;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\WorkItem;
+use App\Services\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -45,6 +46,7 @@ class ConversationController extends Controller
         }
 
         ReplyToConversation::dispatch($conversation->id, $request->user()->id, $data['message']);
+        Activity::record($factory, 'conversation.message', 'Message sent: '.Str::limit($data['message'], 80), $request->user(), "conversation:{$conversation->id}");
 
         return back();
     }
@@ -55,6 +57,7 @@ class ConversationController extends Controller
         $data = $request->validate(['title' => ['required', 'string', 'max:255'], 'description' => ['nullable', 'string', 'max:20000']]);
 
         $item = $factory->workItems()->create($data + ['conversation_id' => $conversation->id]);
+        Activity::record($factory, 'work-item.created', "Work item created: {$item->title}", $request->user(), "work-item:{$item->id}");
 
         return redirect()->route('lsf.factories.show', ['factory' => $factory->uuid, 'conversation' => $conversation->id, 'item' => $item->id]);
     }

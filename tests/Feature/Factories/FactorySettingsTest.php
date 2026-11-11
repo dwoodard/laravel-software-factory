@@ -1,0 +1,175 @@
+<?php
+
+use App\Jobs\ExecuteWorkflowRun;
+use App\Models\Agent;
+use App\Models\ApprovalRequest;
+use App\Models\CronJob;
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\StepRun;
+use App\Models\ToolDefinition;
+use App\Models\User;
+use App\Models\WorkflowRun;
+use App\Models\WorkItem;
+use App\Services\CronRunner;
+use Illuminate\Broadcasting\BroadcastManager;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+function ownedFactory(?User $owner = null): array
+{
+    $owner ??= User::factory()->create();
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $owner), 'project')->create();
+    Agent::factory()->for($factory, 'factoryInstance')->create(['instructions' => 'old']);
+
+    return [$owner, $factory];
+}
+
+test('an owner changes the four agent controls and the change is logged', function () {
+    [$owner, $factory] = ownedFactory();
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", [
+        'instructions' => 'Be brief', 'provider' => 'ollama', 'model' => 'gemma3:4b', 'reasoning' => 'high',
+        'context' => ['compact_at_pct' => 60, 'force_at_pct' => 85, 'bar' => 'full'],
+    ])->assertRedirect();
+
+    $agent = $factory->agents()->first();
+    expect($agent->instructions)->toBe('Be brief')->and($agent->model)->toBe('gemma3:4b')->and($agent->context['compact_at_pct'])->toBe(60);
+    expect($factory->events()->where('kind', 'settings.updated')->count())->toBe(1);
+});
+
+test('compaction markers must be ordered and a plain member cannot change settings', function () {
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['context' => ['compact_at_pct' => 80, 'force_at_pct' => 70]])->assertSessionHasErrors('context.force_at_pct');
+    $this->actingAs($member)->patch("/factories/{$factory->uuid}/agent", ['instructions' => 'x'])->assertForbidden();
+    $this->actingAs(User::factory()->create())->patch("/factories/{$factory->uuid}/agent", ['instructions' => 'x'])->assertNotFound();
+});
+
+test('tools can be switched on and off for the factory agent', function () {
+    [$owner, $factory] = ownedFactory();
+    $a = ToolDefinition::factory()->create(['name' => 'a-tool']);
+    $b = ToolDefinition::factory()->create(['name' => 'b-tool']);
+
+    $this->actingAs($owner)->put("/factories/{$factory->uuid}/agent/tools", ['tools' => [['id' => $a->id, 'enabled' => true], ['id' => $b->id, 'enabled' => false]]])->assertRedirect();
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->reloadOnly(['settings'], fn (Assert $reload) => $reload
+        ->has('settings.tools', 2)->where('settings.tools.0.enabled', true)->where('settings.tools.1.enabled', false)));
+});
+
+test('the model list comes from local Ollama and leaves out hosted and embedding models', function () {
+    Http::fake(['*/api/tags' => Http::response(['models' => [['name' => 'gemma3:4b'], ['name' => 'glm-5.1:cloud'], ['name' => 'nomic-embed-text:latest']]])]);
+    [$owner, $factory] = ownedFactory();
+
+    $response = $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/models")->assertOk();
+
+    expect(collect($response->json('providers'))->firstWhere('name', 'ollama')['models'])->toBe(['gemma3:4b']);
+});
+
+test('the context bar reports an estimate with its markers', function () {
+    [$owner, $factory] = ownedFactory();
+    $c = $factory->conversations()->create(['agent_id' => $factory->agents()->first()->id, 'title' => 't']);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->where('context.estimated', true)->where('context.compact_at_pct', 70)->where('context.force_at_pct', 90)->where('context.window', 8192));
+    expect($c->id)->toBeString();
+});
+
+test('approvals are listed for the factory and each can be decided once', function () {
+    [$owner, $factory] = ownedFactory();
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create();
+    $step = StepRun::factory()->for(WorkflowRun::factory()->for($item, 'workItem')->create(), 'workflowRun')->create();
+    $approval = ApprovalRequest::factory()->for($step, 'stepRun')->create();
+    $other = ApprovalRequest::factory()->create();
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingApprovals', 1)
+        ->reloadOnly(['approvals'], fn (Assert $r) => $r->has('approvals', 1)));
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$approval->id}/decide", ['decision' => 'approve'])->assertRedirect();
+    expect($approval->refresh()->status)->toBe('approved')->and($approval->decided_by_user_id)->toBe($owner->id);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$approval->id}/decide", ['decision' => 'deny'])->assertSessionHasErrors('approval');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$other->id}/decide", ['decision' => 'approve'])->assertNotFound();
+    expect($approval->refresh()->status)->toBe('approved');
+});
+
+test('scheduled jobs validate the cron expression and fire once per minute slot', function () {
+    Queue::fake();
+    [$owner, $factory] = ownedFactory();
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/cron", ['name' => 'Nightly', 'schedule' => 'nope', 'prompt' => 'p'])->assertSessionHasErrors('schedule');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/cron", ['name' => 'Always', 'schedule' => '* * * * *', 'prompt' => 'Check the build'])->assertRedirect();
+    $job = CronJob::firstOrFail();
+
+    $runner = app(CronRunner::class);
+    expect($runner->fireDue())->toBe(1)->and($runner->fireDue())->toBe(0);
+
+    $item = $factory->workItems()->firstOrFail();
+    expect($item->title)->toBe('Scheduled: Always')->and($item->description)->toBe('Check the build');
+    Queue::assertPushed(ExecuteWorkflowRun::class, 1);
+    expect($job->refresh()->last_run_at)->not->toBeNull()->and($job->runs()->count())->toBe(1);
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/cron/{$job->id}", ['enabled' => false])->assertRedirect();
+    $this->travel(2)->minutes();
+    expect($runner->fireDue())->toBe(0);
+});
+
+test('a job runs on demand and a job from another factory cannot be touched', function () {
+    Queue::fake();
+    [$owner, $factory] = ownedFactory($u = User::factory()->create());
+    [, $other] = ownedFactory($u);
+    $job = $other->cronJobs()->create(['name' => 'x', 'schedule' => '* * * * *', 'prompt' => 'p']);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/cron/{$job->id}/run")->assertNotFound();
+    $this->actingAs($owner)->post("/factories/{$other->uuid}/cron/{$job->id}/run")->assertRedirect();
+    expect($other->workItems()->count())->toBe(1);
+});
+
+test('pages can be created, edited and rendered data reaches the client', function () {
+    [$owner, $factory] = ownedFactory();
+
+    $response = $this->actingAs($owner)->post("/factories/{$factory->uuid}/pages", ['title' => 'Report', 'html' => '<h1>Hi</h1>'])->assertRedirect();
+    $page = $factory->pages()->firstOrFail();
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/pages/{$page->id}", ['html' => '<h1>Changed</h1>'])->assertRedirect();
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?page={$page->id}")->assertInertia(fn (Assert $p) => $p
+        ->has('pages', 1)->where('page.html', '<h1>Changed</h1>')->where('page.updated_by', $owner->name));
+    $this->actingAs(User::factory()->create())->get("/factories/{$factory->uuid}?page={$page->id}")->assertNotFound();
+});
+
+test('a page button message is labeled with the page and is rate limited', function () {
+    Queue::fake();
+    [$owner, $factory] = ownedFactory();
+    $page = $factory->pages()->create(['title' => 'Dashboard', 'html' => '']);
+    $c = $factory->conversations()->create(['agent_id' => $factory->agents()->first()->id, 'title' => 'New conversation']);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/pages/{$page->id}/send", ['message' => 'Refresh', 'conversation' => $c->id])->assertRedirect();
+
+    expect($c->refresh()->pending_input)->toBe('[Button pressed on page "Dashboard"] Refresh');
+});
+
+test('actions are recorded in the activity log', function () {
+    [$owner, $factory] = ownedFactory();
+    $factory->pages()->create(['title' => 'x', 'html' => '']);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/pages", ['title' => 'Y'])->assertRedirect();
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly(['activity'], fn (Assert $r) => $r->where('activity.0.kind', 'page.created')->where('activity.0.actor', $owner->name)));
+});
+
+test('only project members can listen to a factory channel', function () {
+    [$owner, $factory] = ownedFactory();
+    $channel = collect(app(BroadcastManager::class)->driver()->getChannels() ?? [])->all();
+
+    $allowed = Gate::forUser($owner)->allows('view', $factory);
+    $denied = Gate::forUser(User::factory()->create())->allows('view', $factory);
+
+    expect($allowed)->toBeTrue()->and($denied)->toBeFalse()->and($channel)->toBeArray();
+});

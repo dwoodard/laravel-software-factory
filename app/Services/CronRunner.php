@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Services;
+
+use App\Actions\StartWorkItemRun;
+use App\Models\CronJob;
+use Cron\CronExpression;
+use Illuminate\Database\UniqueConstraintViolationException;
+
+/** Fires a scheduled prompt as a work item. A (job, minute) slot fires once, however many schedulers run. */
+class CronRunner
+{
+    public function __construct(private StartWorkItemRun $start) {}
+
+    public function isValid(string $expression): bool
+    {
+        return CronExpression::isValidExpression($expression);
+    }
+
+    /** @return int number of jobs fired */
+    public function fireDue(): int
+    {
+        $slot = now()->format('Y-m-d H:i');
+        $fired = 0;
+
+        foreach (CronJob::query()->where('enabled', true)->get() as $job) {
+            if ($this->isValid($job->schedule) && (new CronExpression($job->schedule))->isDue(now())) {
+                $fired += $this->fire($job, $slot) ? 1 : 0;
+            }
+        }
+
+        return $fired;
+    }
+
+    public function fire(CronJob $job, string $slot): bool
+    {
+        try {
+            $run = $job->runs()->create(['slot' => $slot, 'status' => 'fired']);
+        } catch (UniqueConstraintViolationException) {
+            return false;
+        }
+
+        $factory = $job->factoryInstance;
+        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt]);
+        $started = $this->start->handle($item, null);
+        $run->update(['work_item_id' => $item->id, 'status' => $started ? 'fired' : 'no-agent']);
+        $job->update(['last_run_at' => now()]);
+        Activity::record($factory, 'cron.fired', "Scheduled job \"{$job->name}\" fired", null, "work-item:{$item->id}");
+
+        return true;
+    }
+}

@@ -5,7 +5,10 @@ namespace App\Providers;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
+use App\Models\CronJob;
+use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
+use App\Models\Page;
 use App\Models\Project;
 use App\Models\StepRun;
 use App\Models\ToolDefinition;
@@ -45,7 +48,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::before(fn (User $user) => $user->isLsfAdmin() ? true : null);
 
-        foreach ([Project::class, FactoryInstance::class, Conversation::class, Agent::class, WorkItem::class, WorkflowRun::class, StepRun::class, ApprovalRequest::class] as $model) {
+        foreach ([Project::class, FactoryInstance::class, Conversation::class, CronJob::class, Page::class, FactoryEvent::class, Agent::class, WorkItem::class, WorkflowRun::class, StepRun::class, ApprovalRequest::class] as $model) {
             Gate::policy($model, ProjectScopedPolicy::class);
         }
 

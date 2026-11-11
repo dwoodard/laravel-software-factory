@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('lsf:reconcile')->everyMinute()->withoutOverlapping();
+Schedule::command('lsf:cron')->everyMinute()->withoutOverlapping();

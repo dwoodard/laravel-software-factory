@@ -85,6 +85,7 @@ class Recovery
         }
 
         $run->workItem()->where('status', 'running')->update(['status' => $outcome]);
+        Activity::record($run->workItem->factoryInstance, 'run.recovered', "Run {$id} {$outcome} by recovery", null, "work-item:{$run->work_item_id}");
 
         return $outcome;
     }

@@ -67,4 +67,22 @@ final class FactoryInstance extends Model implements ProjectScoped
     {
         return $this->agents()->create(config('lsf.default_agent'));
     }
+
+    /** @return HasMany<FactoryEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(FactoryEvent::class, 'factory_id');
+    }
+
+    /** @return HasMany<CronJob, $this> */
+    public function cronJobs(): HasMany
+    {
+        return $this->hasMany(CronJob::class, 'factory_id');
+    }
+
+    /** @return HasMany<Page, $this> */
+    public function pages(): HasMany
+    {
+        return $this->hasMany(Page::class, 'factory_id');
+    }
 }

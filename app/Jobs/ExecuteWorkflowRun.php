@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\StepRun;
 use App\Models\WorkflowRun;
+use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -43,9 +44,11 @@ class ExecuteWorkflowRun implements ShouldQueue
 
             $run->update(['status' => 'completed', 'finished_at' => now()]);
             $run->workItem->update(['status' => 'completed']);
+            Activity::record($run->workItem->factoryInstance, 'run.completed', "Run {$run->id} completed", null, "work-item:{$run->work_item_id}");
         } catch (Throwable $e) {
             $run->update(['status' => 'failed', 'finished_at' => now()]);
             $run->workItem->update(['status' => 'failed']);
+            Activity::record($run->workItem->factoryInstance, 'run.failed', "Run {$run->id} failed: ".$e->getMessage(), null, "work-item:{$run->work_item_id}");
         }
     }
 

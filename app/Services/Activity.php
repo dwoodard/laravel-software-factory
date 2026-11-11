@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Services;
+
+use App\Events\FactoryUpdated;
+use App\Models\FactoryEvent;
+use App\Models\FactoryInstance;
+use App\Models\User;
+
+/** The factory's activity log. Recording an event also tells open clients to refresh. */
+class Activity
+{
+    /** @param  array<string, mixed>  $payload */
+    public static function record(FactoryInstance $factory, string $kind, string $summary, ?User $user = null, ?string $subject = null, array $payload = []): FactoryEvent
+    {
+        $event = $factory->events()->create([
+            'user_id' => $user?->id,
+            'actor' => $user ? $user->name : 'system',
+            'kind' => $kind,
+            'subject' => $subject,
+            'summary' => $summary,
+            'payload' => $payload ?: null,
+        ]);
+
+        try {
+            FactoryUpdated::dispatch($factory->uuid, $kind, $event->id);
+        } catch (\Throwable) {
+            // The log is authoritative. A broadcast failure must never fail the action.
+        }
+
+        return $event;
+    }
+}
