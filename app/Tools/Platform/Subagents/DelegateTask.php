@@ -28,7 +28,7 @@ final class DelegateTask implements FactoryTool
 
     public function description(): string
     {
-        return 'Start a one-off subagent for one self-contained task. It returns a run id at once and does not wait: finish your turn, and the result arrives later as a message, or read it with get_subagent_run. Give the subagent only the tools it needs, from the tools you have. It has a limit on tool calls and time, so give it a narrow task. It cannot start subagents of its own.';
+        return 'Start a one-off subagent for one self-contained task. It returns a run id at once and does not wait: finish your turn, and the result arrives later as a message, or read it with get_subagent_run. Give the subagent at least one tool, and only the tools it needs, from the tools you have. It has a limit on tool calls and time, so give it a narrow task. It cannot start subagents of its own.';
     }
 
     public function readOnly(): bool
@@ -41,7 +41,7 @@ final class DelegateTask implements FactoryTool
     {
         return [
             'prompt' => $schema->string()->description('The task, written so it makes sense with no other context.')->required(),
-            'tools' => $schema->array()->items($schema->string())->description('Names of the tools the subagent may use, from the tools you have. Leave empty for none.'),
+            'tools' => $schema->array()->items($schema->string())->description('Names of the tools the subagent may use, from the tools you have. At least one is required.')->required(),
             'instructions' => $schema->string()->description('Optional instructions that replace yours for this subagent.'),
             'max_tool_calls' => $schema->integer()->description('Optional lower limit on its tool calls.'),
             'timeout_seconds' => $schema->integer()->description('Optional lower limit on its running time, in seconds.'),
@@ -53,7 +53,7 @@ final class DelegateTask implements FactoryTool
     {
         return [
             'prompt' => ['required', 'string', 'max:8000'],
-            'tools' => ['nullable', 'array', 'max:30'],
+            'tools' => ['required', 'array', 'min:1', 'max:30'],
             'tools.*' => ['string', 'max:100'],
             'instructions' => ['nullable', 'string', 'max:8000'],
             'max_tool_calls' => ['nullable', 'integer', 'min:1', 'max:100'],

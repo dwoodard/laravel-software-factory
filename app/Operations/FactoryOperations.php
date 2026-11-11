@@ -404,6 +404,10 @@ final class FactoryOperations
     {
         $limits = config('lsf.subagents');
         $tools = array_values(array_unique($data['tools'] ?? []));
+        // With no tools a subagent can only talk, and a model asked to do something it has no tool for can invent the result.
+        if ($tools === []) {
+            throw new OperationException('invalid', 'A subagent needs at least one tool, otherwise it cannot do real work and may make up an answer.');
+        }
         $allowed = $this->spawnableTools($actor);
         if (in_array('delegate_task', $tools, true)) {
             throw new OperationException('invalid', 'A subagent cannot spawn subagents.');

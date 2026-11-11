@@ -27,7 +27,7 @@ class SubagentRunController extends Controller
     {
         Gate::authorize('view', $factory);
         $data = $request->validate([
-            'prompt' => 'required|string|max:8000', 'tools' => 'sometimes|array|max:30', 'tools.*' => 'string|max:100',
+            'prompt' => 'required|string|max:8000', 'tools' => 'required|array|min:1|max:30', 'tools.*' => 'string|max:100',
             'instructions' => 'sometimes|nullable|string|max:8000', 'model' => 'sometimes|nullable|string|max:255',
             'max_tool_calls' => 'sometimes|integer|min:1|max:100', 'timeout_seconds' => 'sometimes|integer|min:5|max:3600',
         ]);

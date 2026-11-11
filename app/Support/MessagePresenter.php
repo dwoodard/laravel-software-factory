@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Conversation;
+use App\Models\SubagentRun;
 use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
 use Illuminate\Support\Str;
@@ -55,6 +56,7 @@ final class MessagePresenter
             $content = self::stripLeak($content);
         }
 
+        $subagent = $message->role === 'user' ? $this->subagentResult($message, $content) : null;
         $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {
             return null;
@@ -63,13 +65,34 @@ final class MessagePresenter
         return [
             'id' => $message->id,
             'role' => $message->role,
-            'content' => $content,
-            'author' => $message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : 'Agent',
+            'content' => $subagent['content'] ?? $content,
+            'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : 'Agent'),
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
             'images' => $this->images($message),
             'tools' => $tools,
             'citations' => $message->role === 'assistant' ? $this->citations($content) : [],
         ];
+    }
+
+    /**
+     * The automatic message that hands a finished subagent's result to the conversation is stored as a user message.
+     * It is shown as coming from the subagent, but only if that run really belongs to this conversation, so a person
+     * cannot make their own text look like a subagent's by typing the same words.
+     *
+     * @return array{author: string, content: string}|null
+     */
+    private function subagentResult(ConversationMessage $message, string $content): ?array
+    {
+        if (! preg_match('/\A\[Automatic message: subagent (\d+) (\w+)\..*?\]\n<subagent_result>\n(.*)\n<\/subagent_result>\z/s', $content, $m)) {
+            return null;
+        }
+
+        $run = SubagentRun::query()->whereKey((int) $m[1])->where('conversation_id', $message->getAttribute('conversation_id'))->first();
+        if (! $run) {
+            return null;
+        }
+
+        return ['author' => "Subagent {$run->id}".($run->status === 'completed' ? '' : " ({$run->status})"), 'content' => $m[3]];
     }
 
     /**

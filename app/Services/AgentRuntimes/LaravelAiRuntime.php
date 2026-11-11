@@ -24,6 +24,9 @@ use Throwable;
  */
 final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
 {
+    /** Added to a subagent's instructions. A model asked for something its tools cannot do tends to make the answer up. */
+    private const SUBAGENT_RULES = 'You are a subagent doing one task. Use your tools to do it. Report only what your tools actually returned, and never invent results, command output or data. If your tools cannot do the task, say exactly that and stop.';
+
     /** Load a local model first so its progress can be shown. If that cannot be done for any reason, the message still goes ahead. */
     private function ensureLoaded(string $provider, ?string $model): void
     {
@@ -83,7 +86,7 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
             throw new RuntimeException('The agent that started this subagent no longer exists.');
         }
         $agent = ($run->parentAgent ?? $run->factoryInstance->agents()->orderBy('id')->first()) ?? throw new RuntimeException('This factory has no agent to run the subagent as.');
-        $agent->instructions = $run->instructions ?: $agent->instructions;
+        $agent->instructions = trim(($run->instructions ?: $agent->instructions)."\n\n".self::SUBAGENT_RULES);
         $agent->model = $run->model ?: $agent->model;
         $provider = $agent->provider ?: config('lsf.default_provider');
 
