@@ -217,7 +217,7 @@ const err = (key: string) => props.errors[key];
                     <!-- Model -->
                     <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ runtime: form.runtime, provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
                         <label class="block">Runtime
-                            <select v-model="form.runtime" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                            <select v-model="form.runtime" class="mt-1 w-full rounded-md border bg-background px-2 py-1" @change="form.model = ''">
                                 <option value="laravel-ai">Factory agent (API keys and local models)</option>
                                 <option value="codex-cli">Codex CLI (signed-in ChatGPT account)</option>
                                 <option value="claude-cli">Claude CLI (signed-in Claude account)</option>

@@ -375,6 +375,11 @@ final class FactoryOperations
             throw new OperationException('invalid', 'The force threshold must be higher than the compact threshold.');
         }
 
+        // A model name belongs to one runtime. Without a new one, the old name must not follow the agent to the other runtime.
+        if (isset($data['runtime']) && $data['runtime'] !== $agent->runtime && empty($data['model'])) {
+            $data['model'] = null;
+        }
+
         $context = (array) $agent->context;
         foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar'] as $from => $to) {
             if (array_key_exists($from, $data)) {

@@ -233,3 +233,19 @@ test('a session saved by another runtime is not resumed', function () {
     Process::assertRan(fn (PendingProcess $process) => ! in_array('--resume', $process->command, true));
     expect($conversation->fresh()->external_session_id)->toBe('claude-cli:c-2');
 });
+
+test('switching runtime clears the old model unless a new one is given', function () {
+    [$agent, , $owner] = codexSetup();
+    $agent->update(['runtime' => 'laravel-ai', 'model' => 'openai/gpt-oss-20b']);
+    $ops = FactoryOperations::for($agent->factoryInstance);
+    $person = Actor::human($owner);
+
+    $ops->agentSettingsUpdate($person, $agent, ['runtime' => 'codex-cli', 'model' => '']);
+    expect($agent->fresh()->runtime)->toBe('codex-cli')->and($agent->fresh()->model)->toBeNull();
+
+    $ops->agentSettingsUpdate($person, $agent->fresh(), ['runtime' => 'claude-cli', 'model' => 'claude-sonnet-5-5']);
+    expect($agent->fresh()->model)->toBe('claude-sonnet-5-5');
+
+    $ops->agentSettingsUpdate($person, $agent->fresh(), ['name' => 'Same runtime']);
+    expect($agent->fresh()->model)->toBe('claude-sonnet-5-5');
+});
