@@ -52,6 +52,7 @@ class FactoryController extends Controller
             'conversation' => $conversation ? $this->conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
+            'can' => ['manage' => Gate::allows('update', $factory)],
             'pages' => $factory->pages()->orderBy('kind')->orderBy('title')->get(['id', 'parent_id', 'kind', 'title', 'updated_by', 'updated_at'])->values(),
             'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),

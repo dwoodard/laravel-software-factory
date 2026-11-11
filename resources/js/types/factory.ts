@@ -68,3 +68,77 @@ export type SelectedItem = {
     conversation_id: string | null;
     runs: RunView[];
 };
+
+export type PageNode = {
+    id: number;
+    parent_id: number | null;
+    kind: 'page' | 'folder';
+    title: string;
+    updated_by: string;
+    updated_at: string;
+};
+
+export type PageView = {
+    id: number;
+    title: string;
+    kind: 'page' | 'folder';
+    html: string;
+    updated_by: string;
+};
+
+export type ContextInfo = {
+    tokens: number;
+    window: number;
+    pct: number;
+    compact_at_pct: number;
+    force_at_pct: number;
+    bar: 'inline' | 'full' | 'hidden';
+    estimated: boolean;
+};
+
+export type AgentSettings = {
+    name: string;
+    instructions: string | null;
+    provider: string | null;
+    model: string | null;
+    reasoning: string | null;
+    defaults: { provider: string | null; model: string | null };
+    context: { window: number; compact_at_pct: number; force_at_pct: number; bar: 'inline' | 'full' | 'hidden' };
+};
+
+export type ToolSetting = {
+    id: number;
+    name: string;
+    version: string;
+    approved: boolean;
+    description: string | null;
+    enabled: boolean;
+};
+
+export type SettingsPayload = { agent: AgentSettings | null; tools: ToolSetting[] };
+
+export type ApprovalView = {
+    id: number;
+    status: string;
+    action: Record<string, unknown>;
+    work_item: string;
+    created_at: string | null;
+};
+
+export type ActivityView = {
+    id: number;
+    actor: string;
+    kind: string;
+    subject: string | null;
+    summary: string;
+    at: string | null;
+};
+
+export type CronView = {
+    id: number;
+    name: string;
+    schedule: string;
+    prompt: string;
+    enabled: boolean;
+    last_run_at: string | null;
+};

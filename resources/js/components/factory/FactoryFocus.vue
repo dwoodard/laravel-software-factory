@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { AgentSummary, FactorySummary, SelectedItem, WorkItemSummary } from '@/types/factory';
+import { buildFrameHtml, parseFrameMessage } from '@/lib/frame';
+import type { AgentSummary, FactorySummary, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -10,10 +12,45 @@ const props = defineProps<{
     agent: AgentSummary | null;
     workItems: WorkItemSummary[];
     item: SelectedItem | null;
+    page: PageView | null;
 }>();
+
+const emit = defineEmits<{ 'page-send': [message: string, pageId: number] }>();
 
 const run = () => {
     if (props.item) router.post(`${props.base}/work-items/${props.item.id}/run`, {}, { preserveScroll: true });
+};
+
+const frame = ref<HTMLIFrameElement>();
+const editing = ref(false);
+const draft = ref({ title: '', html: '' });
+
+const doc = computed(() => {
+    if (!props.page || props.page.kind !== 'page') return null;
+    const style = getComputedStyle(document.body);
+    return buildFrameHtml(props.page.html, { fg: style.color, accent: style.color });
+});
+
+// Only the sandboxed frame's own window can send. What it says is untrusted input to the agent.
+function onMessage(e: MessageEvent) {
+    if (!props.page || e.source !== frame.value?.contentWindow) return;
+    const message = parseFrameMessage(e.data);
+    if (message) emit('page-send', message, props.page.id);
+}
+onMounted(() => window.addEventListener('message', onMessage));
+onBeforeUnmount(() => window.removeEventListener('message', onMessage));
+
+const edit = () => {
+    if (!props.page) return;
+    draft.value = { title: props.page.title, html: props.page.html };
+    editing.value = true;
+};
+const save = () => {
+    if (!props.page) return;
+    router.patch(`${props.base}/pages/${props.page.id}`, draft.value, { preserveScroll: true, onSuccess: () => (editing.value = false) });
+};
+const remove = () => {
+    if (props.page && confirm(`Delete "${props.page.title}"?`)) router.delete(`${props.base}/pages/${props.page.id}`);
 };
 
 const time = (value: string | null) => (value ? new Date(value).toLocaleString() : '');
@@ -21,7 +58,23 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
 
 <template>
     <section class="flex min-h-0 flex-col" aria-label="Focus">
-        <div v-if="item" class="min-h-0 flex-1 overflow-y-auto p-6">
+        <template v-if="page">
+            <header class="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm">
+                <span><strong>{{ page.title }}</strong> <span class="text-xs text-muted-foreground">edited by {{ page.updated_by }}</span></span>
+                <span class="flex gap-2">
+                    <Button size="sm" variant="outline" @click="editing ? (editing = false) : edit()">{{ editing ? 'Preview' : 'Edit' }}</Button>
+                    <Button size="sm" variant="ghost" @click="remove">Delete</Button>
+                </span>
+            </header>
+            <form v-if="editing" class="flex min-h-0 flex-1 flex-col gap-2 p-4" @submit.prevent="save">
+                <input v-model="draft.title" class="rounded-md border bg-background px-2 py-1 text-sm" aria-label="Page title" />
+                <textarea v-model="draft.html" class="min-h-0 flex-1 rounded-md border bg-background p-2 font-mono text-xs" aria-label="Page HTML" />
+                <div><Button type="submit" size="sm">Save</Button></div>
+            </form>
+            <iframe v-else-if="doc" ref="frame" :key="page.id + page.html.length" sandbox="allow-scripts" :srcdoc="doc" title="Page" class="min-h-0 w-full flex-1 border-0" />
+            <p v-else class="p-6 text-sm text-muted-foreground">This is a folder. Open a page inside it.</p>
+        </template>
+        <div v-else-if="item" class="min-h-0 flex-1 overflow-y-auto p-6">
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <h2 class="text-lg font-semibold">{{ item.title }}</h2>

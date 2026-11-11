@@ -2,7 +2,8 @@
 import { router } from '@inertiajs/vue3';
 import { nextTick, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
-import type { AgentSummary, ChatMessage, Conversation, ConversationSummary } from '@/types/factory';
+import ContextBar from '@/components/factory/ContextBar.vue';
+import type { AgentSummary, ChatMessage, ContextInfo, Conversation, ConversationSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -10,6 +11,7 @@ const props = defineProps<{
     conversations: ConversationSummary[];
     conversation: Conversation | null;
     errors: Record<string, string>;
+    context: ContextInfo | null;
 }>();
 
 const text = ref('');
@@ -72,6 +74,8 @@ watch(
             </div>
         </header>
 
+        <ContextBar v-if="context && context.bar === 'inline'" :context="context" class="border-b" />
+
         <div ref="list" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             <p v-if="!conversation" class="text-sm text-muted-foreground">
                 Start a conversation to talk to this factory's agent.
@@ -121,6 +125,7 @@ watch(
                 rows="3"
                 class="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 placeholder="Message the agent (Cmd+Enter to send)"
+                id="message-box"
                 aria-label="Message"
                 @keydown.meta.enter.prevent="send"
                 @keydown.ctrl.enter.prevent="send"
