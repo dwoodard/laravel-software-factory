@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
 use Database\Factories\FactoryInstanceFactory;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 final class FactoryInstance extends Model implements ProjectScoped
 {
     /** @use HasFactory<FactoryInstanceFactory> */
-    use HasFactory;
+    use HasFactory, HasUuids;
 
     protected $table = 'lsf_factories';
 
@@ -47,5 +48,23 @@ final class FactoryInstance extends Model implements ProjectScoped
     public function owningProject(): Project
     {
         return $this->project;
+    }
+
+    /** @return list<string> */
+    public function uniqueIds(): array
+    {
+        return ['uuid'];
+    }
+
+    /** @return HasMany<Conversation, $this> */
+    public function conversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class, 'factory_id');
+    }
+
+    /** Give a new factory an agent built from the configured defaults. */
+    public function createDefaultAgent(): Agent
+    {
+        return $this->agents()->create(config('lsf.default_agent'));
     }
 }

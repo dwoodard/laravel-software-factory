@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AgentController;
 use App\Http\Controllers\Api\AgentToolController;
 use App\Http\Controllers\Api\ApprovalRequestController;
 use App\Http\Controllers\Api\FactoryInstanceController;
+use App\Http\Controllers\Api\FactoryOpenLinkController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectRegistrationController;
 use App\Http\Controllers\Api\StepRunController;
@@ -27,6 +28,7 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::apiResource('work-items.workflow-runs', WorkflowRunController::class)->shallow()->parameters(['work-items' => 'work_item', 'workflow-runs' => 'workflow_run']);
     Route::apiResource('workflow-runs.step-runs', StepRunController::class)->shallow()->parameters(['workflow-runs' => 'workflow_run', 'step-runs' => 'step_run']);
     Route::apiResource('step-runs.approval-requests', ApprovalRequestController::class)->shallow()->parameters(['step-runs' => 'step_run', 'approval-requests' => 'approval_request']);
+    Route::post('factories/{factory}/open-link', FactoryOpenLinkController::class);
     Route::post('work-items/{work_item}/execute', WorkItemExecutionController::class);
     Route::put('agents/{agent}/tools', AgentToolController::class);
     Route::apiResource('tools', ToolDefinitionController::class);

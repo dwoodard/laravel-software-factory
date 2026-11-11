@@ -41,6 +41,8 @@ final class WorkflowRun extends Model implements ProjectScoped
     {
         return [
             'definition' => 'array',
+            'started_at' => 'datetime',
+            'finished_at' => 'datetime',
         ];
     }
 

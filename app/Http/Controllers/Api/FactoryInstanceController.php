@@ -27,7 +27,10 @@ class FactoryInstanceController extends Controller
         Gate::authorize('view', $project);
         $data = $request->validate($this->rules());
 
-        return (new FactoryInstanceResource($project->factories()->create($data)->refresh()))->response()->setStatusCode(201);
+        $factory = $project->factories()->create($data);
+        $factory->createDefaultAgent();
+
+        return (new FactoryInstanceResource($factory->refresh()))->response()->setStatusCode(201);
     }
 
     public function show(FactoryInstance $factory): JsonResource

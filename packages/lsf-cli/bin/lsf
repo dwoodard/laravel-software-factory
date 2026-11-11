@@ -61,12 +61,45 @@ function projectId(string $file): ?string
     return preg_match('/^\s*id:\s*([0-9a-f-]{36})\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
 }
 
+function localFactory(string $file): ?string
+{
+    return is_file($file) && preg_match('/^\s*factory:\s*(\S+)\s*$/mi', (string) file_get_contents($file), $m) ? $m[1] : null;
+}
+
+function findFactory(array $project, string $slug): array
+{
+    [, $list] = api('GET', "projects/{$project['id']}/factories");
+    foreach ($list['data'] as $f) {
+        if ($f['slug'] === $slug) {
+            return $f;
+        }
+    }
+    fail("No factory \"{$slug}\" in this project. Run: lsf factory list");
+}
+
 $command = $argv[1] ?? 'help';
 $root = getcwd();
 $configDir = $root.'/.lsf';
 $projectFile = $configDir.'/project.yaml';
 
-if ($command === 'init') {
+if ($command === 'login') {
+    $opts = [];
+    foreach (array_slice($argv, 2) as $a) {
+        if (preg_match('/^--(url|token)=(.+)$/', $a, $m)) {
+            $opts[$m[1]] = $m[2];
+        }
+    }
+    if (empty($opts['url']) || empty($opts['token'])) {
+        fail('Usage: lsf login --url=https://your-server --token=<token>  (issue a token with: php artisan lsf:token <email>)');
+    }
+    $dir = (getenv('HOME') ?: '').'/.lsf';
+    if (! is_dir($dir)) {
+        mkdir($dir, 0700, true);
+    }
+    file_put_contents($dir.'/config.json', json_encode(['url' => rtrim($opts['url'], '/'), 'token' => $opts['token']], JSON_PRETTY_PRINT));
+    chmod($dir.'/config.json', 0600);
+    echo "Saved to {$dir}/config.json\n";
+} elseif ($command === 'init') {
     if (! is_dir($root.'/.git')) {
         fail("Not a Git project root: {$root}");
     }
@@ -140,9 +173,46 @@ if ($command === 'init') {
             'lifecycle' => in_array('--temporary', $opts, true) ? 'temporary' : 'persistent',
         ]));
         echo "Created factory \"{$created['data']['name']}\" ({$created['data']['lifecycle']}).\n";
+    } elseif ($sub === 'use') {
+        $slug = $argv[3] ?? fail('Usage: lsf factory use <slug>');
+        $factory = findFactory($project, $slug);
+        file_put_contents($configDir.'/local.yaml', "factory: {$factory['slug']}\n");
+        file_put_contents($configDir.'/.gitignore', "local.yaml\n");
+        echo "Using factory \"{$factory['name']}\". Open it with: lsf open\n";
     } else {
-        fail('Usage: lsf factory list | lsf factory create <name> [--mission=...] [--temporary]');
+        fail('Usage: lsf factory list | create <name> | use <slug>');
+    }
+} elseif ($command === 'open') {
+    $id = projectId($projectFile);
+    if (! $id) {
+        fail('No .lsf/project.yaml with a project id. Run lsf init.');
+    }
+    [, $json] = api('GET', 'projects?uuid='.$id);
+    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run lsf init.');
+
+    $slug = null;
+    foreach (array_slice($argv, 2) as $a) {
+        if (str_starts_with($a, '--factory=')) {
+            $slug = substr($a, 10);
+        }
+    }
+    $slug ??= localFactory($configDir.'/local.yaml');
+    if (! $slug) {
+        [, $list] = api('GET', "projects/{$project['id']}/factories");
+        if (count($list['data']) !== 1) {
+            fail('Choose a factory first: lsf factory use <slug>  (see: lsf factory list)');
+        }
+        $slug = $list['data'][0]['slug'];
+    }
+
+    $factory = findFactory($project, $slug);
+    [, $link] = api('POST', "factories/{$factory['id']}/open-link");
+    echo "Opening \"{$factory['name']}\" (link works once, for {$link['expires_in']} seconds)\n{$link['url']}\n";
+
+    $opener = PHP_OS_FAMILY === 'Darwin' ? 'open' : 'xdg-open';
+    if (! in_array('--no-browser', $argv, true)) {
+        @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: lsf init | lsf status | lsf factory list|create\n";
+    echo "Usage: lsf login | init | status | factory list|create|use | open\n";
 }

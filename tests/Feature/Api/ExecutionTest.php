@@ -27,6 +27,11 @@ function fakeRuntime(?string $text, ?string $error = null): void
             return true;
         }
 
+        public function reply(Agent $agent, string $conversationId, User $user, string $message): string
+        {
+            return $this->run($agent, $message);
+        }
+
         public function run(Agent $agent, string $input): string
         {
             return $this->error ? throw new RuntimeException($this->error) : $this->text.' <- '.$input;

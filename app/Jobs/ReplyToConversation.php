@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Conversation;
+use App\Models\User;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
+
+/** One turn of a conversation. The SDK stores the messages, this job tracks the turn state. */
+class ReplyToConversation implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 1;
+
+    public int $timeout = 300;
+
+    public function __construct(public string $conversationId, public int $userId, public string $message) {}
+
+    public function handle(AgentRuntimeRegistry $runtimes): void
+    {
+        $conversation = Conversation::query()->with('agent')->findOrFail($this->conversationId);
+
+        try {
+            $agent = $conversation->agent ?? throw new \RuntimeException('The conversation has no agent.');
+            $runtimes->for($agent->runtime)->reply($agent, $conversation->id, User::query()->findOrFail($this->userId), $this->message);
+
+            $conversation->update(['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]);
+        } catch (Throwable $e) {
+            $conversation->update(['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => $e->getMessage()]);
+        }
+    }
+}

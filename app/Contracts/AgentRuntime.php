@@ -3,6 +3,7 @@
 namespace App\Contracts;
 
 use App\Models\Agent;
+use App\Models\User;
 
 interface AgentRuntime
 {
@@ -14,4 +15,7 @@ interface AgentRuntime
 
     /** Run one prompt for the agent and return the text answer. Throws when unavailable. */
     public function run(Agent $agent, string $input): string;
+
+    /** Continue a stored conversation with one message and return the reply text. The SDK stores the messages. */
+    public function reply(Agent $agent, string $conversationId, User $user, string $message): string;
 }

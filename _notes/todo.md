@@ -8,21 +8,28 @@ Open any project, run `lsf`, connect to a persistent factory, give it work, clos
 ## Minimum viable factory (acceptance checklist)
 - [x] Register a project through the CLI
 - [x] Create more than one factory within a project
-- [ ] Submit a work item to a selected factory from the CLI (`lsf run`)
+- [ ] Submit a work item to a selected factory from the CLI (`lsf run`; the browser client can do it)
 - [x] Execute work through the Laravel AI runtime
 - [ ] Persist the result and execution history (result is stored; event history is not)
 - [ ] Recover or safely reconcile interrupted execution
-- [ ] Reconnect and retrieve results after closing the client (`lsf runs`, `lsf result`)
-- [ ] Enforce project and factory authorization
+- [x] Reconnect and retrieve results after closing the client (browser via `lsf open`; CLI `lsf runs` and `lsf result` still missing)
+- [x] Enforce project and factory authorization
 
 ## Build order (do not skip ahead)
-1. [ ] Project-scoped authorization and ownership (design awaiting approval)
+1. [x] Project-scoped authorization and ownership
 2. [ ] Durable execution recovery
 3. [ ] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
 4. [ ] Authorized tools, starting with a small read-only project inspection tool
-5. [ ] Minimum client: factory state, conversation, active work, results (Reverb for updates, API for state)
+5. [x] Minimum client: three-pane Vue/Inertia page with conversations, work items and results (polling; Reverb later)
 
 Deferred until the slice above works: Pages, themes, draggable panes, workflow designer, tool builder, Pi Durable.
+
+---
+## Next
+- [ ] Durable recovery for stuck `running` runs and `thinking` conversations
+- [ ] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
+- [ ] Authorized tools, starting with a read-only project inspection tool
+- [ ] Reverb updates instead of polling
 
 ---
 ## Status by area (details)
@@ -42,7 +49,8 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 - [x] Agents with provider, model, reasoning, context, instructions and tools
 - [x] Work items, workflow runs, step runs, approval requests and tools tables
 - [ ] Workspaces
-- [ ] Agent sessions linked to runs
+- [x] Conversations (own table, SDK messages) with factory UUIDs and default agents
+- [ ] Link conversation messages to the runs they cause
 - [ ] Event history table
 - [ ] Artifacts
 - [ ] Pages model (folders, HTML, updated by whom)
@@ -55,7 +63,7 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 - [x] `POST /work-items/{id}/execute`
 - [x] `PUT /agents/{id}/tools`
 - [ ] `lsf run` and a CLI command to see run results
-- [ ] Per-user authorization (any valid token can change any record)
+- [x] Per-user authorization (project membership, 404 for non-members, `lsf:grant`)
 - [ ] Claude Code `/lsf` command
 - [ ] Single factory state endpoint (busy flag, last-activity cursor)
 
@@ -79,11 +87,12 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 
 ## Client (reference: `apps/client`)
 Layout and core
-- [ ] Three panes: pages tree, open page, agent chat, with draggable resizers that remember their sizes
+- [x] Three fixed panes: work items, focus, agent conversation (no resizers yet)
+- [ ] Draggable resizers that remember their sizes
 - [ ] Pages as agent-written HTML in a sandboxed iframe with a CSP that blocks network access
 - [ ] Page-to-agent messages (`data-send`, `lsf.send()`), labeled with the page, rate-limited, treated as untrusted input
 - [ ] Hotkeys (`[` `\` `]` for panes, `/` for the message box, `,` for settings)
-- [ ] Token auth stored in the browser (Sanctum covers the server side)
+- [x] Browser sign-in by one-time link (no token in the browser)
 
 Settings and controls
 - [ ] Settings dialog: agent, context, model, prompt, tools, cron, approvals, activity, harness, theme
@@ -104,6 +113,6 @@ Live updates
 - [ ] This repo's own `.lsf/` registered with `lsf init`
 
 ## Open decisions
-- [ ] Client location: Inertia pages in this app, or a separate `apps/client` Vite app talking to the API
-- [ ] Where the four controls (context, model, tools, prompt) live: factory, agent, or both
+- [x] Client location: Inertia pages in this app (decided)
+- [ ] Where the four controls (context, model, tools, prompt) live: factory, agent, or both (agent for now)
 - [ ] Server workspace strategy (server-owned Git checkouts first, local runner later)

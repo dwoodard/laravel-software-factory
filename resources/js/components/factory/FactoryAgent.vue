@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import { router } from '@inertiajs/vue3';
+import { nextTick, ref, watch } from 'vue';
+import { Button } from '@/components/ui/button';
+import type { AgentSummary, ChatMessage, Conversation, ConversationSummary } from '@/types/factory';
+
+const props = defineProps<{
+    base: string;
+    agent: AgentSummary | null;
+    conversations: ConversationSummary[];
+    conversation: Conversation | null;
+    errors: Record<string, string>;
+}>();
+
+const text = ref('');
+const draft = ref<{ title: string; description: string } | null>(null);
+const list = ref<HTMLElement>();
+
+const open = (id: string) => router.get(props.base, { conversation: id }, { preserveScroll: true });
+const start = () => router.post(`${props.base}/conversations`);
+
+const send = () => {
+    const message = text.value.trim();
+    if (!message || !props.conversation || props.conversation.turn_status === 'thinking') return;
+    router.post(
+        `${props.base}/conversations/${props.conversation.id}/messages`,
+        { message },
+        { preserveScroll: true, onSuccess: () => (text.value = '') },
+    );
+};
+
+const startDraft = (m: ChatMessage) => {
+    draft.value = { title: m.content.split('\n')[0].slice(0, 120), description: m.content };
+};
+
+const createWorkItem = () => {
+    if (!draft.value || !props.conversation) return;
+    router.post(`${props.base}/conversations/${props.conversation.id}/work-items`, draft.value, {
+        onSuccess: () => (draft.value = null),
+    });
+};
+
+watch(
+    () => [props.conversation?.messages.length, props.conversation?.turn_status],
+    () => nextTick(() => list.value?.scrollTo({ top: list.value.scrollHeight })),
+    { immediate: true },
+);
+</script>
+
+<template>
+    <section class="flex min-h-0 flex-col border-l" aria-label="Agent">
+        <header class="flex flex-col gap-2 border-b px-4 py-3">
+            <div class="flex items-center justify-between text-sm">
+                <span class="font-semibold">{{ agent?.name ?? 'No agent' }}</span>
+                <span class="text-xs text-muted-foreground">
+                    <template v-if="conversation?.turn_status === 'thinking'">working…</template>
+                    <template v-else-if="conversation?.turn_status === 'failed'">failed</template>
+                    <template v-else>idle</template>
+                </span>
+            </div>
+            <div class="flex gap-2">
+                <select
+                    v-if="conversations.length"
+                    class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-sm"
+                    :value="conversation?.id"
+                    aria-label="Conversation"
+                    @change="open(($event.target as HTMLSelectElement).value)"
+                >
+                    <option v-for="c in conversations" :key="c.id" :value="c.id">{{ c.title }}</option>
+                </select>
+                <Button size="sm" variant="outline" :disabled="!agent" @click="start">New</Button>
+            </div>
+        </header>
+
+        <div ref="list" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+            <p v-if="!conversation" class="text-sm text-muted-foreground">
+                Start a conversation to talk to this factory's agent.
+            </p>
+
+            <div v-for="m in conversation?.messages ?? []" :key="m.id" class="text-sm">
+                <div class="mb-1 text-xs text-muted-foreground">{{ m.author }}</div>
+                <div
+                    class="rounded-lg px-3 py-2 whitespace-pre-wrap"
+                    :class="m.role === 'user' ? 'bg-primary/10' : 'bg-muted'"
+                >{{ m.content }}</div>
+                <button
+                    v-if="m.role === 'assistant'"
+                    class="mt-1 text-xs text-muted-foreground underline"
+                    @click="startDraft(m)"
+                >
+                    Create work item
+                </button>
+            </div>
+
+            <div v-if="conversation?.turn_status === 'thinking'" class="text-sm">
+                <template v-if="conversation.pending_input">
+                    <div class="mb-1 text-xs text-muted-foreground">You</div>
+                    <div class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ conversation.pending_input }}</div>
+                </template>
+                <div class="mt-2 text-xs text-muted-foreground">Agent is thinking…</div>
+            </div>
+
+            <p v-if="conversation?.turn_status === 'failed'" class="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
+                The agent could not answer: {{ conversation.turn_error }}
+            </p>
+        </div>
+
+        <form v-if="draft" class="space-y-2 border-t p-4 text-sm" @submit.prevent="createWorkItem">
+            <input v-model="draft.title" class="w-full rounded-md border bg-background px-2 py-1" aria-label="Work item title" required />
+            <textarea v-model="draft.description" rows="4" class="w-full rounded-md border bg-background px-2 py-1" aria-label="Work item description" />
+            <div class="flex gap-2">
+                <Button type="submit" size="sm">Create work item</Button>
+                <Button type="button" size="sm" variant="ghost" @click="draft = null">Cancel</Button>
+            </div>
+        </form>
+
+        <form v-if="conversation" class="border-t p-4" @submit.prevent="send">
+            <p v-if="errors.message" class="mb-2 text-xs text-destructive">{{ errors.message }}</p>
+            <textarea
+                v-model="text"
+                rows="3"
+                class="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                placeholder="Message the agent (Cmd+Enter to send)"
+                aria-label="Message"
+                @keydown.meta.enter.prevent="send"
+                @keydown.ctrl.enter.prevent="send"
+            />
+            <div class="mt-2 flex justify-end">
+                <Button type="submit" size="sm" :disabled="!text.trim() || conversation.turn_status === 'thinking'">Send</Button>
+            </div>
+        </form>
+        <p v-if="errors.conversation || errors.run" class="border-t p-3 text-xs text-destructive">
+            {{ errors.conversation || errors.run }}
+        </p>
+    </section>
+</template>

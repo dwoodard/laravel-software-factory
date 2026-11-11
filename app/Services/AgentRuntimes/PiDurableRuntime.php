@@ -4,6 +4,7 @@ namespace App\Services\AgentRuntimes;
 
 use App\Contracts\AgentRuntime;
 use App\Models\Agent;
+use App\Models\User;
 use RuntimeException;
 
 final class PiDurableRuntime implements AgentRuntime
@@ -20,6 +21,11 @@ final class PiDurableRuntime implements AgentRuntime
     }
 
     public function run(Agent $agent, string $input): string
+    {
+        throw new RuntimeException('The pi-durable runtime is not implemented.');
+    }
+
+    public function reply(Agent $agent, string $conversationId, User $user, string $message): string
     {
         throw new RuntimeException('The pi-durable runtime is not implemented.');
     }
