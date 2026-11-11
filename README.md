@@ -16,3 +16,5 @@ lsf open                                     # opens the three-pane client (link
 ```
 
 Project access follows membership. Add someone with `php artisan lsf:grant <email> <project-uuid> --role=member`.
+
+Recovery runs through the scheduler (`lsf:reconcile`, every minute). Run `php artisan schedule:work` in development, or `composer run dev` if it includes the scheduler. Without it, interrupted runs stay in `running`.

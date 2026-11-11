@@ -11,13 +11,13 @@ Open any project, run `lsf`, connect to a persistent factory, give it work, clos
 - [ ] Submit a work item to a selected factory from the CLI (`lsf run`; the browser client can do it)
 - [x] Execute work through the Laravel AI runtime
 - [ ] Persist the result and execution history (result is stored; event history is not)
-- [ ] Recover or safely reconcile interrupted execution
+- [x] Recover or safely reconcile interrupted execution (`lsf:reconcile`, scheduled every minute)
 - [x] Reconnect and retrieve results after closing the client (browser via `lsf open`; CLI `lsf runs` and `lsf result` still missing)
 - [x] Enforce project and factory authorization
 
 ## Build order (do not skip ahead)
 1. [x] Project-scoped authorization and ownership
-2. [ ] Durable execution recovery
+2. [x] Durable execution recovery
 3. [ ] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
 4. [ ] Authorized tools, starting with a small read-only project inspection tool
 5. [x] Minimum client: three-pane Vue/Inertia page with conversations, work items and results (polling; Reverb later)
@@ -26,7 +26,6 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 
 ---
 ## Next
-- [ ] Durable recovery for stuck `running` runs and `thinking` conversations
 - [ ] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
 - [ ] Authorized tools, starting with a read-only project inspection tool
 - [ ] Reverb updates instead of polling
@@ -71,7 +70,7 @@ Deferred until the slice above works: Pages, themes, draggable panes, workflow d
 - [x] Queued job runs an AI step and records results, with failures recorded
 - [x] Laravel AI runtime working (verified live on local Ollama)
 - [x] Redis retry and job timeout set for long runs
-- [ ] Recovery for stuck `running` runs
+- [x] Recovery for stuck `running` runs and `thinking` conversations (needs the scheduler running)
 - [ ] Tools passed to the model, and a tool executor
 - [ ] Context from the agent's context field used in prompts
 - [ ] Compaction settings (start and force thresholds) on the agent's context

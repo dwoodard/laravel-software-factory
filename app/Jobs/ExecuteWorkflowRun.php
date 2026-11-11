@@ -25,13 +25,15 @@ class ExecuteWorkflowRun implements ShouldQueue
 
     public function handle(AgentRuntimeRegistry $runtimes): void
     {
-        $run = WorkflowRun::query()->with(['agent', 'workItem', 'steps'])->findOrFail($this->workflowRunId);
+        // Claim the run atomically so a re-queued duplicate does nothing.
+        $claimed = WorkflowRun::query()->whereKey($this->workflowRunId)->where('status', 'pending')
+            ->update(['status' => 'running', 'started_at' => now()]);
 
-        if ($run->status !== 'pending') {
+        if ($claimed !== 1) {
             return;
         }
 
-        $run->update(['status' => 'running', 'started_at' => now()]);
+        $run = WorkflowRun::query()->with(['agent', 'workItem', 'steps'])->findOrFail($this->workflowRunId);
         $run->workItem->update(['status' => 'running']);
 
         try {

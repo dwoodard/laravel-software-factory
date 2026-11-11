@@ -12,6 +12,9 @@ return [
         'model' => env('LSF_AGENT_MODEL'),
         'instructions' => env('LSF_AGENT_INSTRUCTIONS', 'You are the agent of a software factory. Help the developer understand and improve the project. Be concise and say when you are unsure.'),
     ],
+    // Longer than the job timeout (300s). A run or turn older than this with no progress is treated as interrupted.
+    'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 600),
+    'requeue_pending_after_seconds' => (int) env('LSF_REQUEUE_PENDING_AFTER', 300),
     'allow_generated_tools' => false,
     'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
     'workflow_engine_enabled' => false,
