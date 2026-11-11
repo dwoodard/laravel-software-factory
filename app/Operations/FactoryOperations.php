@@ -3,10 +3,12 @@
 namespace App\Operations;
 
 use App\Models\ApprovalRequest;
+use App\Models\CronJob;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\WorkItem;
 use App\Services\Activity;
+use App\Services\CronRunner;
 
 /**
  * The shared operations layer for one factory. The browser controllers (people) and the agent tools call
@@ -17,6 +19,9 @@ use App\Services\Activity;
 final class FactoryOperations
 {
     public const APPROVAL_TTL_HOURS = 24;
+
+    /** How many scheduled jobs an agent may create per hour. People are not limited. */
+    public const AGENT_CRON_CREATES_PER_HOUR = 3;
 
     private function __construct(private readonly FactoryInstance $factory) {}
 
@@ -152,6 +157,67 @@ final class FactoryOperations
         $this->record($actor, 'work-item.created', "Work item created: {$item->title}", "work-item:{$item->id}");
 
         return $item;
+    }
+
+    // --- scheduled jobs ------------------------------------------------------------------------------------
+
+    /** @param array<string, mixed> $data  name, schedule, prompt, optional enabled */
+    public function cronCreate(Actor $actor, array $data): CronJob
+    {
+        $this->assertSchedule($data['schedule']);
+
+        if ($actor->isAgent()) {
+            $recent = $this->factory->events()->where('kind', 'cron.created')->where('actor', $actor->label())->where('created_at', '>', now()->subHour())->count();
+            if ($recent >= self::AGENT_CRON_CREATES_PER_HOUR) {
+                throw new OperationException('denied', 'Agents may create '.self::AGENT_CRON_CREATES_PER_HOUR.' scheduled jobs per hour. Try again later.');
+            }
+        }
+
+        $job = $this->factory->cronJobs()->create($data);
+        $this->record($actor, 'cron.created', "Scheduled job \"{$job->name}\" created", "cron:{$job->id}");
+
+        return $job;
+    }
+
+    /** @param array{name?: string, schedule?: string, prompt?: string, enabled?: bool} $data */
+    public function cronUpdate(Actor $actor, CronJob $job, array $data): CronJob
+    {
+        $this->ownCron($job);
+        isset($data['schedule']) && $this->assertSchedule($data['schedule']);
+
+        $job->update($data);
+        $this->record($actor, 'cron.updated', "Scheduled job \"{$job->name}\" updated", "cron:{$job->id}");
+
+        return $job;
+    }
+
+    /** An agent needs approval to delete a scheduled job, since a person set it up. */
+    public function cronDelete(Actor $actor, CronJob $job): void
+    {
+        $this->ownCron($job);
+        $this->requireApproval($actor, "cron.delete {$job->id}", "Delete scheduled job \"{$job->name}\"");
+
+        $job->delete();
+        $this->record($actor, 'cron.deleted', "Scheduled job \"{$job->name}\" deleted", "cron:{$job->id}");
+    }
+
+    public function cronFind(int $id): CronJob
+    {
+        return $this->factory->cronJobs()->find($id) ?? throw new OperationException('not_found', 'No such scheduled job in this factory.');
+    }
+
+    private function ownCron(CronJob $job): void
+    {
+        if ($job->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such scheduled job in this factory.');
+        }
+    }
+
+    private function assertSchedule(string $expression): void
+    {
+        if (! app(CronRunner::class)->isValid($expression)) {
+            throw new OperationException('invalid', 'Use a cron expression such as "*/15 * * * *".');
+        }
     }
 
     private function own(Page $page): void

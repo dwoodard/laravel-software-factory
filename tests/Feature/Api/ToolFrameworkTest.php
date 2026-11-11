@@ -13,7 +13,9 @@ use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
+use App\Tools\Platform\CreateCronJob;
 use App\Tools\Platform\CreateWorkItem;
+use App\Tools\Platform\DeleteCronJob;
 use App\Tools\Platform\DeletePage;
 use App\Tools\Platform\ListWorkItems;
 use App\Tools\Platform\ReadPage;
@@ -43,7 +45,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(6)->and(ToolDefinition::where('approved', true)->count())->toBe(6)
+    expect(ToolDefinition::count())->toBe(9)->and(ToolDefinition::where('approved', true)->count())->toBe(9)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -247,4 +249,39 @@ test('an unreachable model server counts as no tool support and hosted providers
     Http::fake(fn () => throw new ConnectionException('down'));
 
     expect($capabilities->supportsTools('ollama', 'anything'))->toBeFalse()->and($capabilities->supportsTools('gemini', 'any'))->toBeTrue();
+});
+
+test('an agent can schedule jobs, but only a few per hour, and with a valid schedule', function () {
+    $context = toolContext(['create_cron_job']);
+    $executor = app(ToolExecutor::class);
+    $create = app(CreateCronJob::class);
+
+    $bad = $executor->execute($create, $context, ['name' => 'x', 'schedule' => 'nope', 'prompt' => 'p']);
+    expect($bad['error'] ?? null)->not->toBeNull()->and($context->factory->cronJobs()->count())->toBe(0);
+
+    foreach (range(1, FactoryOperations::AGENT_CRON_CREATES_PER_HOUR) as $i) {
+        expect($executor->execute($create, $context, ['name' => "j{$i}", 'schedule' => '*/15 * * * *', 'prompt' => 'p'])['id'])->toBeInt();
+    }
+    $over = $executor->execute($create, $context, ['name' => 'extra', 'schedule' => '*/15 * * * *', 'prompt' => 'p']);
+
+    expect($over['error'] ?? null)->not->toBeNull()->and($context->factory->cronJobs()->count())->toBe(FactoryOperations::AGENT_CRON_CREATES_PER_HOUR);
+
+    // People are not limited.
+    FactoryOperations::for($context->factory)->cronCreate(Actor::human(User::factory()->create()), ['name' => 'h', 'schedule' => '0 * * * *', 'prompt' => 'p']);
+    expect($context->factory->cronJobs()->count())->toBe(FactoryOperations::AGENT_CRON_CREATES_PER_HOUR + 1);
+});
+
+test('an agent needs approval to delete a scheduled job and cannot reach another factory\'s job', function () {
+    $context = toolContext(['delete_cron_job']);
+    $executor = app(ToolExecutor::class);
+    $delete = app(DeleteCronJob::class);
+    $job = $context->factory->cronJobs()->create(['name' => 'nightly', 'schedule' => '0 2 * * *', 'prompt' => 'p']);
+    $foreign = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create()->cronJobs()->create(['name' => 'theirs', 'schedule' => '0 2 * * *', 'prompt' => 'p']);
+
+    expect($executor->execute($delete, $context, ['id' => $job->id])['approval_required'])->toBeTrue()->and($job->fresh())->not->toBeNull();
+
+    FactoryOperations::for($context->factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true);
+    expect($executor->execute($delete, $context, ['id' => $job->id])['deleted'])->toBeTrue()->and($job->fresh())->toBeNull();
+
+    expect($executor->execute($delete, $context, ['id' => $foreign->id])['error'] ?? null)->not->toBeNull()->and($foreign->fresh())->not->toBeNull();
 });

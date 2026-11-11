@@ -3,8 +3,11 @@
 namespace App\Tools;
 
 use App\Models\ToolDefinition;
+use App\Tools\Platform\CreateCronJob;
 use App\Tools\Platform\CreateWorkItem;
+use App\Tools\Platform\DeleteCronJob;
 use App\Tools\Platform\DeletePage;
+use App\Tools\Platform\ListCronJobs;
 use App\Tools\Platform\ListPages;
 use App\Tools\Platform\ListWorkItems;
 use App\Tools\Platform\ReadPage;
@@ -16,7 +19,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array

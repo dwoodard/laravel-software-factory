@@ -5,7 +5,8 @@ namespace App\Http\Controllers\Factories;
 use App\Http\Controllers\Controller;
 use App\Models\CronJob;
 use App\Models\FactoryInstance;
-use App\Services\Activity;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Services\CronRunner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,8 +19,7 @@ class CronController extends Controller
     {
         Gate::authorize('update', $factory);
         $data = $this->validated($request, $runner);
-        $job = $factory->cronJobs()->create($data);
-        Activity::record($factory, 'cron.created', "Scheduled job \"{$job->name}\" created", $request->user());
+        FactoryOperations::for($factory)->cronCreate(Actor::human($request->user()), $data);
 
         return back();
     }
@@ -27,8 +27,7 @@ class CronController extends Controller
     public function update(Request $request, FactoryInstance $factory, CronJob $cronJob, CronRunner $runner): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $cronJob->update($this->validated($request, $runner, partial: true));
-        Activity::record($factory, 'cron.updated', "Scheduled job \"{$cronJob->name}\" updated", $request->user());
+        FactoryOperations::for($factory)->cronUpdate(Actor::human($request->user()), $cronJob, $this->validated($request, $runner, partial: true));
 
         return back();
     }
@@ -36,8 +35,7 @@ class CronController extends Controller
     public function destroy(Request $request, FactoryInstance $factory, CronJob $cronJob): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $cronJob->delete();
-        Activity::record($factory, 'cron.deleted', "Scheduled job \"{$cronJob->name}\" deleted", $request->user());
+        FactoryOperations::for($factory)->cronDelete(Actor::human($request->user()), $cronJob);
 
         return back();
     }
