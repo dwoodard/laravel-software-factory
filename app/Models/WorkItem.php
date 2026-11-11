@@ -2,16 +2,30 @@
 
 namespace App\Models;
 
+use Database\Factories\WorkItemFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class WorkItem extends Model
 {
+    /** @use HasFactory<WorkItemFactory> */
+    use HasFactory;
+
     protected $table = 'tsf_work_items';
 
     protected $guarded = ['id'];
 
-    public function factory(): BelongsTo { return $this->belongsTo(FactoryInstance::class, 'factory_id'); }
-    public function runs(): HasMany { return $this->hasMany(WorkflowRun::class, 'work_item_id'); }
+    /** @return BelongsTo<FactoryInstance, $this> */
+    public function factoryInstance(): BelongsTo
+    {
+        return $this->belongsTo(FactoryInstance::class, 'factory_id');
+    }
+
+    /** @return HasMany<WorkflowRun, $this> */
+    public function runs(): HasMany
+    {
+        return $this->hasMany(WorkflowRun::class, 'work_item_id');
+    }
 }

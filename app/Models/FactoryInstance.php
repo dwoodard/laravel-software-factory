@@ -2,17 +2,44 @@
 
 namespace App\Models;
 
+use Database\Factories\FactoryInstanceFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class FactoryInstance extends Model
 {
+    /** @use HasFactory<FactoryInstanceFactory> */
+    use HasFactory;
+
     protected $table = 'tsf_factories';
 
     protected $guarded = ['id'];
 
-    public function agents(): \Illuminate\Database\Eloquent\Relations\HasMany { return $this->hasMany(Agent::class, 'factory_id'); }
+    /** @return HasMany<Agent, $this> */
+    public function agents(): HasMany
+    {
+        return $this->hasMany(Agent::class, 'factory_id');
+    }
 
-    public function workItems(): \Illuminate\Database\Eloquent\Relations\HasMany { return $this->hasMany(WorkItem::class, 'factory_id'); }
+    /** @return HasMany<WorkItem, $this> */
+    public function workItems(): HasMany
+    {
+        return $this->hasMany(WorkItem::class, 'factory_id');
+    }
 
-    public function project(): \Illuminate\Database\Eloquent\Relations\BelongsTo { return $this->belongsTo(Project::class); }
+    /** @return BelongsTo<Project, $this> */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'settings' => 'array',
+        ];
+    }
 }

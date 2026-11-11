@@ -11,6 +11,6 @@ test('factory step types are declared', function () {
 });
 
 test('runtime adapters clearly report unavailable until implemented', function () {
-    expect((new LaravelAiRuntime())->available())->toBeFalse()
-        ->and((new PiDurableRuntime())->available())->toBeFalse();
+    expect((new LaravelAiRuntime)->available())->toBeFalse()
+        ->and((new PiDurableRuntime)->available())->toBeFalse();
 });

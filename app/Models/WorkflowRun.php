@@ -2,16 +2,38 @@
 
 namespace App\Models;
 
+use Database\Factories\WorkflowRunFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class WorkflowRun extends Model
 {
+    /** @use HasFactory<WorkflowRunFactory> */
+    use HasFactory;
+
     protected $table = 'tsf_workflow_runs';
 
     protected $guarded = ['id'];
 
-    public function workItem(): BelongsTo { return $this->belongsTo(WorkItem::class); }
-    public function steps(): HasMany { return $this->hasMany(StepRun::class, 'workflow_run_id'); }
+    /** @return BelongsTo<WorkItem, $this> */
+    public function workItem(): BelongsTo
+    {
+        return $this->belongsTo(WorkItem::class);
+    }
+
+    /** @return HasMany<StepRun, $this> */
+    public function steps(): HasMany
+    {
+        return $this->hasMany(StepRun::class, 'workflow_run_id');
+    }
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'definition' => 'array',
+        ];
+    }
 }
