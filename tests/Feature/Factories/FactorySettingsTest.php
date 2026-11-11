@@ -280,3 +280,35 @@ test('pages and folders can be moved, renamed and duplicated like files, but nev
     $this->actingAs(User::factory()->create())->patch("{$base}/{$page->id}/move", ['parent_id' => null])->assertNotFound();
     expect($factory->events()->where('kind', 'page.moved')->count())->toBe(2);
 });
+
+test('several pages can be moved or deleted in one request, all or nothing', function () {
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $make = fn (string $title, string $kind = 'page', ?int $parent = null) => $factory->pages()->create(['title' => $title, 'kind' => $kind, 'parent_id' => $parent]);
+    $inbox = $make('Inbox', 'folder');
+    $a = $make('A');
+    $b = $make('B');
+    $sub = $make('Sub', 'folder');
+    $inSub = $make('In sub', 'page', $sub->id);
+    [, $other] = ownedFactory();
+    $foreign = $other->pages()->create(['title' => 'Theirs', 'kind' => 'page']);
+
+    $move = fn ($as, array $ids, ?int $to) => $this->actingAs($as)->patch("/factories/{$factory->uuid}/page-batch/move", ['ids' => $ids, 'parent_id' => $to]);
+
+    // A folder and a page inside it can be selected together, and everyone with access can move.
+    $move($member, [$a->id, $b->id, $sub->id, $inSub->id], $inbox->id)->assertRedirect();
+    expect($a->refresh()->parent_id)->toBe($inbox->id)->and($b->refresh()->parent_id)->toBe($inbox->id)->and($sub->refresh()->parent_id)->toBe($inbox->id)
+        ->and($inSub->refresh()->parent_id)->toBe($inbox->id);
+
+    // One refused move means nothing moves: another factory's page, a page as the target, a folder into itself.
+    $move($owner, [$a->id, $foreign->id], null)->assertSessionHasErrors('parent_id');
+    $move($owner, [$a->id], $b->id)->assertSessionHasErrors('parent_id');
+    $move($owner, [$b->id, $inbox->id], $inbox->id)->assertSessionHasErrors('parent_id');
+    expect($a->refresh()->parent_id)->toBe($inbox->id)->and($b->refresh()->parent_id)->toBe($inbox->id)->and($inbox->refresh()->parent_id)->toBeNull();
+
+    // Delete: owners only, and a folder takes what is inside it, even when that is listed too.
+    $this->actingAs($member)->delete("/factories/{$factory->uuid}/page-batch", ['ids' => [$a->id]])->assertForbidden();
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}/page-batch", ['ids' => [$inbox->id, $a->id]])->assertRedirect();
+    expect($factory->pages()->count())->toBe(0);
+});

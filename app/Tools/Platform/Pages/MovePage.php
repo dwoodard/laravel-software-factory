@@ -28,7 +28,7 @@ final class MovePage implements FactoryTool
 
     public function description(): string
     {
-        return 'Move a page or folder into a folder, or to the top level. A folder cannot go inside itself.';
+        return 'Move pages or folders into a folder, or to the top level. Give id for one, or ids for several in one call. A folder cannot go inside itself, and if any move is refused none happen.';
     }
 
     public function readOnly(): bool
@@ -40,7 +40,8 @@ final class MovePage implements FactoryTool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'id' => $schema->integer()->description('The page or folder to move.')->required(),
+            'id' => $schema->integer()->description('One page or folder to move.'),
+            'ids' => $schema->array()->items($schema->integer())->description('Several pages or folders to move together.'),
             'parent_id' => $schema->integer()->description('The folder to move it into. Leave out to move it to the top level.'),
         ];
     }
@@ -49,7 +50,9 @@ final class MovePage implements FactoryTool
     public function rules(): array
     {
         return [
-            'id' => ['required', 'integer'],
+            'id' => ['required_without:ids', 'nullable', 'integer'],
+            'ids' => ['required_without:id', 'nullable', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer'],
             'parent_id' => ['sometimes', 'nullable', 'integer'],
         ];
     }
@@ -63,7 +66,13 @@ final class MovePage implements FactoryTool
         $ops = FactoryOperations::for($context->factory);
         $actor = Actor::agent($context->agent);
 
-        $page = $ops->pageMove($actor, $ops->pageFind((int) $input['id']), isset($input['parent_id']) ? (int) $input['parent_id'] : null);
+        $parentId = isset($input['parent_id']) ? (int) $input['parent_id'] : null;
+
+        if (! empty($input['ids'])) {
+            return ['moved' => $ops->pagesMove($actor, array_values(array_map('intval', $input['ids'])), $parentId), 'parent_id' => $parentId];
+        }
+
+        $page = $ops->pageMove($actor, $ops->pageFind((int) $input['id']), $parentId);
 
         return ['id' => $page->id, 'parent_id' => $page->parent_id];
     }

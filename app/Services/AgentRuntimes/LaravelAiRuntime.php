@@ -44,7 +44,7 @@ final class LaravelAiRuntime implements AgentRuntime
         }
 
         // A run gets the same tools, through the same checks, as a conversation. It has no conversation or person attached.
-        $response = (new RetriesToolParseErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
+        $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
             $input,
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),
@@ -63,7 +63,7 @@ final class LaravelAiRuntime implements AgentRuntime
 
         $context = new ToolContext($agent->factoryInstance, $agent, Conversation::query()->find($conversationId), $user);
 
-        $response = (new RetriesToolParseErrors)->run(fn () => (new FactoryAgent($agent, $context))->continue($conversationId, as: $user)->prompt(
+        $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, $context))->continue($conversationId, as: $user)->prompt(
             $message,
             provider: $provider,
             model: $agent->model ?: config('lsf.default_model'),

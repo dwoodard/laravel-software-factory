@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { confirmAction } from '@/composables/useConfirm';
 import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import type { ActivityView, ApprovalView, CronView, SettingsPayload } from '@/types/factory';
@@ -102,16 +104,28 @@ const toolGroups = computed(() => {
     return [...groups].map(([group, tools]) => ({ group, tools, on: tools.filter((t) => t.enabled).length }));
 });
 const options = { preserveScroll: true, preserveState: true, onSuccess: () => emit('refresh') };
+// Same, and it says so: a saved change shows a message, and a refused one shows why.
+const saved = (message: string) => ({
+    ...options,
+    onSuccess: () => {
+        emit('refresh');
+        toast.success(message);
+    },
+    onError: (errors: Record<string, string>) => toast.error(String(Object.values(errors)[0] ?? 'That could not be saved.')),
+});
 
-const saveAgent = (data: Parameters<typeof router.patch>[1]) => router.patch(`${props.base}/agent`, data, options);
-const saveTools = (tools: { id: number; enabled: boolean }[]) => router.put(`${props.base}/agent/tools`, { tools }, options);
+const saveAgent = (data: Parameters<typeof router.patch>[1], message = 'Saved. It applies from the next message.') => router.patch(`${props.base}/agent`, data, saved(message));
+const saveTools = (tools: { id: number; enabled: boolean }[]) => router.put(`${props.base}/agent/tools`, { tools }, saved('Tools updated.'));
 const toggleTool = (id: number, enabled: boolean) =>
     saveTools((props.settings?.tools ?? []).map((t) => ({ id: t.id, enabled: t.id === id ? enabled : t.enabled })));
 
 const addCron = () => router.post(`${props.base}/cron`, cronForm.value, { ...options, onSuccess: () => { cronForm.value.name = ''; cronForm.value.prompt = ''; emit('refresh'); } });
 const toggleCron = (job: CronView) => router.patch(`${props.base}/cron/${job.id}`, { enabled: !job.enabled }, options);
 const runCron = (job: CronView) => router.post(`${props.base}/cron/${job.id}/run`, {}, options);
-const removeCron = (job: CronView) => confirm(`Delete "${job.name}"?`) && router.delete(`${props.base}/cron/${job.id}`, options);
+const removeCron = async (job: CronView) => {
+    const ok = await confirmAction({ title: `Delete "${job.name}"?`, description: 'The scheduled job stops running. This cannot be undone.', confirmLabel: 'Delete', destructive: true });
+    if (ok) router.delete(`${props.base}/cron/${job.id}`, options);
+};
 const decide = (approval: ApprovalView, decision: 'approve' | 'deny') => router.post(`${props.base}/approvals/${approval.id}/decide`, { decision }, options);
 
 const at = (v: string | null) => (v ? new Date(v).toLocaleString() : 'never');
@@ -308,7 +322,7 @@ const err = (key: string) => props.errors[key];
                             <h3 class="font-medium">Factory theme</h3>
                             <p class="text-muted-foreground">The palette of this factory's workspace. It applies for everyone who opens it.</p>
                             <div class="flex gap-2">
-                                <Button v-for="t in ['default', 'midnight', 'deep-ocean']" :key="t" size="sm" :variant="theme === t ? 'default' : 'outline'" :disabled="!canManage" @click="router.patch(`${base}/theme`, { theme: t }, options)">{{ t }}</Button>
+                                <Button v-for="t in ['default', 'midnight', 'deep-ocean']" :key="t" size="sm" :variant="theme === t ? 'default' : 'outline'" :disabled="!canManage" @click="router.patch(`${base}/theme`, { theme: t }, saved('Theme changed.'))">{{ t }}</Button>
                             </div>
                         </div>
                     </div>

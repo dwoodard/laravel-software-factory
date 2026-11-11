@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import GlobalCommandPalette from '@/components/GlobalCommandPalette.vue';
 import GlobalSettings from '@/components/GlobalSettings.vue';
 import AppLayout from '@/layouts/app/AppSidebarLayout.vue';
@@ -15,4 +16,5 @@ const { breadcrumbs = [] } = defineProps<{
     </AppLayout>
     <GlobalCommandPalette />
     <GlobalSettings />
+    <ConfirmDialog />
 </template>

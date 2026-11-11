@@ -5,15 +5,18 @@ namespace App\Services\AgentRuntimes;
 use App\Models\Agent;
 use App\Models\ToolCall;
 use App\Tools\ToolRegistry;
+use Illuminate\Support\Sleep;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Models\ConversationMessage;
 use Throwable;
 
 /**
- * Now and then a local model writes a tool call its server cannot read ("Failed to parse tool call"). Asking again
- * usually works, so the turn is retried. It is retried only when that is safe: the failed attempt must not have
- * changed anything, and whatever it left in the conversation is removed first.
+ * Two kinds of failure are usually gone a moment later, so the turn is tried again: a local model writing a tool call
+ * its server cannot read ("Failed to parse tool call"), and a hosted provider saying it is overloaded. A turn is
+ * retried only when that is safe: the failed attempt must not have changed anything, and whatever it left in the
+ * conversation is removed first. Overload waits a few seconds longer each time.
  */
-final class RetriesToolParseErrors
+final class RetriesTransientErrors
 {
     public const ATTEMPTS = 3;
 
@@ -29,7 +32,8 @@ final class RetriesToolParseErrors
             try {
                 return $attempt();
             } catch (Throwable $e) {
-                if ($try >= self::ATTEMPTS || ! str_contains($e->getMessage(), 'Failed to parse tool call') || $this->changedSomething($agent, $lastCall)) {
+                $wait = $this->waitFor($e);
+                if ($try >= self::ATTEMPTS || $wait === null || $this->changedSomething($agent, $lastCall)) {
                     throw $e;
                 }
 
@@ -37,8 +41,20 @@ final class RetriesToolParseErrors
                 if ($conversationId) {
                     ConversationMessage::query()->where('conversation_id', $conversationId)->whereNotIn('id', $known)->delete();
                 }
+
+                $wait > 0 && Sleep::for($wait * $try)->seconds();
             }
         }
+    }
+
+    /** Seconds to wait before trying again (times the attempt number), or null when this failure is not worth retrying. */
+    private function waitFor(Throwable $e): ?int
+    {
+        return match (true) {
+            str_contains($e->getMessage(), 'Failed to parse tool call') => 0,
+            $e instanceof ProviderOverloadedException => 3,
+            default => null,
+        };
     }
 
     /** True when the failed attempt ran a tool that changes things. Replaying that could do it twice. */

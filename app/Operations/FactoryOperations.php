@@ -145,6 +145,56 @@ final class FactoryOperations
         return $page;
     }
 
+    /**
+     * Move several pages or folders at once. All or none: if one move is refused, nothing moves.
+     *
+     * @param  list<int>  $ids
+     * @return int how many were moved
+     */
+    public function pagesMove(Actor $actor, array $ids, ?int $parentId): int
+    {
+        $ids = array_values(array_unique($ids));
+        if (count($ids) > 200) {
+            throw new OperationException('invalid', 'Move at most 200 items at once.');
+        }
+
+        return DB::transaction(function () use ($actor, $ids, $parentId) {
+            $moved = 0;
+            foreach ($ids as $id) {
+                $page = $this->pageFind($id);
+                $before = $page->parent_id;
+                $this->pageMove($actor, $page, $parentId);
+                $moved += $before === $page->parent_id ? 0 : 1;
+            }
+
+            return $moved;
+        });
+    }
+
+    /**
+     * Delete several pages or folders. Something inside a folder that is also listed goes with that folder.
+     *
+     * @param  list<int>  $ids
+     * @return int how many pages and folders were deleted in all
+     */
+    public function pagesDelete(Actor $actor, array $ids): int
+    {
+        $ids = array_values(array_unique($ids));
+        if (count($ids) > 200) {
+            throw new OperationException('invalid', 'Delete at most 200 items at once.');
+        }
+
+        return DB::transaction(function () use ($actor, $ids) {
+            $deleted = 0;
+            foreach ($ids as $id) {
+                $page = $this->factory->pages()->whereKey($id)->first();
+                $deleted += $page ? $this->pageDelete($actor, $page) : 0;
+            }
+
+            return $deleted;
+        });
+    }
+
     /** A copy of a page next to the original. Folders are not copied. */
     public function pageDuplicate(Actor $actor, Page $page): Page
     {

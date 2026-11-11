@@ -49,6 +49,29 @@ class PageController extends Controller
         return back();
     }
 
+    public function moveMany(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+        $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['integer'], 'parent_id' => ['present', 'nullable', 'integer']]);
+
+        try {
+            $this->operations($factory)->pagesMove($this->actor($request), $data['ids'], $data['parent_id']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['parent_id' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    public function destroyMany(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['integer']]);
+        $this->operations($factory)->pagesDelete($this->actor($request), $data['ids']);
+
+        return redirect()->route('lsf.factories.show', $factory->uuid);
+    }
+
     public function duplicate(Request $request, FactoryInstance $factory, Page $page): RedirectResponse
     {
         Gate::authorize('view', $factory);

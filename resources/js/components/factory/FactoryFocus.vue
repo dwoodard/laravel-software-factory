@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/composables/useConfirm';
 import { buildFrameHtml, parseFrameMessage } from '@/lib/frame';
 import { plainTitle } from '@/lib/markdown';
 import type { AgentSummary, FactorySummary, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
@@ -51,8 +52,10 @@ const save = () => {
     if (!props.page) return;
     router.patch(`${props.base}/pages/${props.page.id}`, draft.value, { preserveScroll: true, onSuccess: () => (editing.value = false) });
 };
-const remove = () => {
-    if (props.page && confirm(`Delete "${props.page.title}"?`)) router.delete(`${props.base}/pages/${props.page.id}`);
+const remove = async () => {
+    if (!props.page) return;
+    const ok = await confirmAction({ title: `Delete "${props.page.title}"?`, description: 'This cannot be undone.', confirmLabel: 'Delete', destructive: true });
+    if (ok) router.delete(`${props.base}/pages/${props.page.id}`);
 };
 
 const time = (value: string | null) => (value ? new Date(value).toLocaleString() : '');

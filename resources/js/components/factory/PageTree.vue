@@ -3,6 +3,8 @@ import { router } from '@inertiajs/vue3';
 import { useEventListener, useStorage } from '@vueuse/core';
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
+import { confirmAction } from '@/composables/useConfirm';
 import type { PageNode } from '@/types/factory';
 
 const props = defineProps<{ base: string; pages: PageNode[]; selectedPageId: number | null; conversationId: string | null }>();
@@ -14,9 +16,12 @@ const creating = ref<{ kind: 'page' | 'folder'; parentId: number | null } | null
 const newTitle = ref('');
 const renamingId = ref<number | null>(null);
 const renameText = ref('');
-const dragging = ref<number | null>(null);
+const dragIds = ref<number[]>([]);
+const dragging = computed(() => dragIds.value.length > 0);
+const selected = ref<number[]>([]);
+const anchor = ref<number | null>(null);
 const dropTarget = ref<number | 'root' | null>(null);
-const menu = ref<{ x: number; y: number; node: PageNode | null } | null>(null);
+const menu = ref<{ x: number; y: number; node: PageNode | null; many: boolean } | null>(null);
 const tree = ref<HTMLElement>();
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -38,6 +43,15 @@ const inside = (id: number, seen = new Set<number>()): Set<number> => {
 };
 const countInside = (id: number) => inside(id).size;
 
+const isSelected = (id: number) => selected.value.includes(id);
+
+/** Selected items minus any whose folder is also selected, because the folder carries them. */
+const topLevel = (ids: number[]) => ids.filter((id) => {
+    for (let parent = byId.value.get(id)?.parent_id; parent; parent = byId.value.get(parent)?.parent_id ?? null) if (ids.includes(parent)) return false;
+
+    return true;
+});
+
 // The rows on screen, top to bottom: open folders show their children, and a new item gets an input row.
 const rows = computed<Row[]>(() => {
     const out: Row[] = [];
@@ -53,6 +67,11 @@ const rows = computed<Row[]>(() => {
     return out;
 });
 
+const visibleIds = computed(() => rows.value.flatMap((r) => (r.node ? [r.node.id] : [])));
+
+// Forget anything that no longer exists.
+watch(() => props.pages, () => (selected.value = selected.value.filter((id) => byId.value.has(id))));
+
 // Keep the open page visible: open every folder above it.
 watch(() => [props.selectedPageId, props.pages.length], () => {
     for (let id = byId.value.get(props.selectedPageId ?? -1)?.parent_id; id; id = byId.value.get(id)?.parent_id ?? null) expanded.value[id] = true;
@@ -67,6 +86,28 @@ const href = (page: number) => {
 const open = (node: PageNode) => {
     if (node.kind === 'folder') expanded.value[node.id] = !isOpen(node.id);
     else router.get(href(node.id), {}, { preserveScroll: true });
+};
+
+// Click selects one. Shift-click selects everything from the last click to here. Cmd or Ctrl-click adds or removes one.
+const onRowClick = (event: MouseEvent, node: PageNode) => {
+    if (event.shiftKey && anchor.value !== null) {
+        const from = visibleIds.value.indexOf(anchor.value);
+        const to = visibleIds.value.indexOf(node.id);
+        if (from !== -1 && to !== -1) {
+            selected.value = visibleIds.value.slice(Math.min(from, to), Math.max(from, to) + 1);
+
+            return;
+        }
+    }
+    if (event.metaKey || event.ctrlKey) {
+        selected.value = isSelected(node.id) ? selected.value.filter((id) => id !== node.id) : [...selected.value, node.id];
+        anchor.value = node.id;
+
+        return;
+    }
+    selected.value = [node.id];
+    anchor.value = node.id;
+    open(node);
 };
 
 // --- create ---------------------------------------------------------------------------------------------
@@ -107,29 +148,54 @@ const duplicate = (node: PageNode) => {
     closeMenu();
     router.post(`${props.base}/pages/${node.id}/duplicate`, {}, { preserveScroll: true });
 };
-const remove = (node: PageNode) => {
+const remove = async (node: PageNode) => {
     closeMenu();
     const n = countInside(node.id);
-    if (!confirm(`Delete "${node.title}"${n ? ` and the ${n} item${n === 1 ? '' : 's'} inside it` : ''}?`)) return;
+    const ok = await confirmAction({
+        title: `Delete "${node.title}"?`,
+        description: n ? `This also deletes the ${n} item${n === 1 ? '' : 's'} inside it.` : 'This cannot be undone.',
+        confirmLabel: 'Delete',
+        destructive: true,
+    });
+    if (!ok) return;
     router.delete(`${props.base}/pages/${node.id}`, { preserveScroll: true });
+};
+
+const removeSelected = async () => {
+    closeMenu();
+    const ids = topLevel(selected.value);
+    const total = ids.reduce((sum, id) => sum + 1 + countInside(id), 0);
+    if (!ids.length) return;
+    const ok = await confirmAction({
+        title: `Delete ${total} item${total === 1 ? '' : 's'}?`,
+        description: total > ids.length ? 'Folders are deleted with everything inside them.' : 'This cannot be undone.',
+        confirmLabel: 'Delete',
+        destructive: true,
+    });
+    if (!ok) return;
+    router.delete(`${props.base}/page-batch`, { data: { ids }, preserveScroll: true, onSuccess: () => (selected.value = []) });
 };
 
 // --- drag and drop ----------------------------------------------------------------------------------------
 const canDrop = (target: PageNode | 'root') => {
-    const id = dragging.value;
-    if (id === null) return false;
-    if (target === 'root') return byId.value.get(id)?.parent_id !== null;
-    if (target.kind !== 'folder' || target.id === id || inside(id).has(target.id)) return false;
+    if (!dragIds.value.length) return false;
+    if (target === 'root') return dragIds.value.some((id) => byId.value.get(id)?.parent_id !== null);
+    if (target.kind !== 'folder' || dragIds.value.includes(target.id) || dragIds.value.some((id) => inside(id).has(target.id))) return false;
 
-    return byId.value.get(id)?.parent_id !== target.id;
+    return dragIds.value.some((id) => byId.value.get(id)?.parent_id !== target.id);
 };
 const onDragStart = (event: DragEvent, node: PageNode) => {
-    dragging.value = node.id;
-    event.dataTransfer?.setData('text/plain', String(node.id));
+    // Dragging something that is not selected selects just it. Dragging a selected item takes the whole selection.
+    if (!isSelected(node.id)) {
+        selected.value = [node.id];
+        anchor.value = node.id;
+    }
+    dragIds.value = topLevel(selected.value);
+    event.dataTransfer?.setData('text/plain', dragIds.value.join(','));
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 };
 const onDragEnd = () => {
-    dragging.value = null;
+    dragIds.value = [];
     dropTarget.value = null;
     clearTimeout(hoverTimer);
 };
@@ -145,14 +211,14 @@ const onDragOver = (event: DragEvent, target: PageNode | 'root') => {
 };
 const onDrop = (event: DragEvent, target: PageNode | 'root') => {
     event.preventDefault();
-    const id = dragging.value;
+    const ids = dragIds.value;
     const allowed = canDrop(target);
     onDragEnd();
-    if (id === null || !allowed) return;
+    if (!ids.length || !allowed) return;
     if (target !== 'root') expanded.value[target.id] = true;
-    router.patch(`${props.base}/pages/${id}/move`, { parent_id: target === 'root' ? null : target.id }, {
+    router.patch(`${props.base}/page-batch/move`, { ids, parent_id: target === 'root' ? null : target.id }, {
         preserveScroll: true,
-        onError: (errors) => alert(Object.values(errors)[0]),
+        onError: (errors) => toast.error(String(Object.values(errors)[0])),
     });
 };
 
@@ -162,8 +228,14 @@ const onContext = (event: MouseEvent) => {
     event.preventDefault();
     const id = Number((event.target as HTMLElement).closest('[data-page-id]')?.getAttribute('data-page-id'));
     const node = id ? byId.value.get(id) ?? null : null;
+    // Right-clicking something outside the selection selects just it. Inside a selection, the menu is for all of it.
+    if (node && !isSelected(node.id)) {
+        selected.value = [node.id];
+        anchor.value = node.id;
+    }
+    const many = !!node && selected.value.length > 1;
     // Keep the menu inside the window.
-    menu.value = { x: Math.min(event.clientX, window.innerWidth - 200), y: Math.min(event.clientY, window.innerHeight - 220), node };
+    menu.value = { x: Math.min(event.clientX, window.innerWidth - 200), y: Math.min(event.clientY, window.innerHeight - 220), node, many };
 };
 useEventListener(document, 'pointerdown', (event: PointerEvent) => {
     if (menu.value && !(event.target as HTMLElement).closest('[data-page-menu]')) closeMenu();
@@ -177,9 +249,22 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
     const index = rowEls.findIndex((el) => el.getAttribute('data-page-id') === String(node.id));
     const move = (to: number) => rowEls[Math.max(0, Math.min(rowEls.length - 1, to))]?.focus();
 
+    // Shift with the arrows grows the selection from where you started.
+    const extend = (to: number) => {
+        const target = rowEls[Math.max(0, Math.min(rowEls.length - 1, to))];
+        if (!target) return;
+        target.focus();
+        const from = visibleIds.value.indexOf(anchor.value ?? node.id);
+        const end = visibleIds.value.indexOf(Number(target.getAttribute('data-page-id')));
+        if (from !== -1 && end !== -1) selected.value = visibleIds.value.slice(Math.min(from, end), Math.max(from, end) + 1);
+    };
+
     if (event.key === 'Enter') open(node);
     else if (event.key === 'F2') startRename(node);
-    else if (event.key === 'Delete' || event.key === 'Backspace') remove(node);
+    else if (event.key === 'Escape') selected.value = [node.id];
+    else if (event.key === 'Delete' || event.key === 'Backspace') selected.value.length > 1 && isSelected(node.id) ? removeSelected() : remove(node);
+    else if (event.key === 'ArrowDown' && event.shiftKey) extend(index + 1);
+    else if (event.key === 'ArrowUp' && event.shiftKey) extend(index - 1);
     else if (event.key === 'ArrowDown') move(index + 1);
     else if (event.key === 'ArrowUp') move(index - 1);
     else if (event.key === 'ArrowRight' && node.kind === 'folder') expanded.value[node.id] = true;
@@ -192,7 +277,7 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
 </script>
 
 <template>
-    <div ref="tree" class="flex min-h-24 flex-col" role="tree" aria-label="Pages" @contextmenu="onContext">
+    <div ref="tree" class="flex min-h-24 flex-col" role="tree" aria-label="Pages" aria-multiselectable="true" @contextmenu="onContext">
         <header
             class="flex items-center justify-between border-b px-4 py-2 text-sm font-semibold"
             :class="{ 'bg-primary/10': dropTarget === 'root' }"
@@ -228,15 +313,17 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
                 tabindex="0"
                 draggable="true"
                 :aria-expanded="row.node.kind === 'folder' ? isOpen(row.node.id) : undefined"
-                :aria-selected="row.node.id === selectedPageId"
+                :aria-selected="isSelected(row.node.id)"
+                aria-multiselectable="true"
                 class="flex cursor-pointer items-center gap-1.5 border-b py-1.5 pr-3 text-sm outline-none select-none hover:bg-muted focus-visible:bg-muted"
                 :class="{
                     'bg-muted': row.node.id === selectedPageId,
-                    'bg-primary/15 ring-1 ring-primary/40 ring-inset': dropTarget === row.node.id,
-                    'opacity-50': dragging === row.node.id,
+                    'bg-primary/10': isSelected(row.node.id) && dropTarget !== row.node.id,
+                    'bg-primary/20 ring-1 ring-primary/50 ring-inset': dropTarget === row.node.id,
+                    'opacity-50': dragIds.includes(row.node.id),
                 }"
                 :style="{ paddingLeft: `${row.depth * 16 + 8}px` }"
-                @click="open(row.node)"
+                @click="onRowClick($event, row.node)"
                 @keydown="onRowKey($event, row.node)"
                 @dragstart="onDragStart($event, row.node)"
                 @dragend="onDragEnd"
@@ -270,16 +357,23 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
         <div
             class="min-h-10 flex-1 px-4 py-2 text-xs text-muted-foreground"
             :class="{ 'bg-primary/10': dropTarget === 'root' }"
+            @click="selected = []"
             @dragover="onDragOver($event, 'root')"
             @drop="onDrop($event, 'root')"
         >
-            <span v-if="dragging !== null">Drop here to move to the top level</span>
+            <span v-if="dragging">Drop here to move to the top level</span>
         </div>
 
         <div v-if="menu" data-page-menu role="menu" class="fixed z-50 min-w-44 rounded-md border bg-popover py-1 text-sm text-popover-foreground shadow-md" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
             <template v-if="!menu.node">
                 <button role="menuitem" class="block w-full px-3 py-1.5 text-left hover:bg-muted" @click="startCreate('page', null)">New page</button>
                 <button role="menuitem" class="block w-full px-3 py-1.5 text-left hover:bg-muted" @click="startCreate('folder', null)">New folder</button>
+            </template>
+            <template v-else-if="menu.many">
+                <p class="px-3 py-1 text-xs text-muted-foreground">{{ selected.length }} selected. Drag them onto a folder to move them.</p>
+                <button role="menuitem" class="block w-full px-3 py-1.5 text-left hover:bg-muted" @click="selected = [menu.node.id]; closeMenu()">Select only this one</button>
+                <div class="my-1 border-t" />
+                <button role="menuitem" class="block w-full px-3 py-1.5 text-left text-destructive hover:bg-muted" @click="removeSelected">Delete {{ selected.length }} items…</button>
             </template>
             <template v-else>
                 <button v-if="menu.node.kind === 'page'" role="menuitem" class="block w-full px-3 py-1.5 text-left hover:bg-muted" @click="open(menu.node); closeMenu()">Open</button>

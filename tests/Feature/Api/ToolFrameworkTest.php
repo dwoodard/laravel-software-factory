@@ -386,3 +386,19 @@ test('an agent organizes pages: creates folders, places pages in them and moves 
     expect($executor->execute($move, $context, ['id' => $page['id'], 'parent_id' => $foreign->id])['error'] ?? null)->not->toBeNull()
         ->and($executor->execute($move, $context, ['id' => $foreign->id])['error'] ?? null)->not->toBeNull();
 });
+
+test('an agent moves several pages in one call, and a bad one stops them all', function () {
+    $context = toolContext(['move_page']);
+    $executor = app(ToolExecutor::class);
+    $folder = $context->factory->pages()->create(['title' => 'F', 'kind' => 'folder']);
+    $one = $context->factory->pages()->create(['title' => '1', 'kind' => 'page']);
+    $two = $context->factory->pages()->create(['title' => '2', 'kind' => 'page']);
+    $move = app(MovePage::class);
+
+    expect($executor->execute($move, $context, ['ids' => [$one->id, $two->id, 999999], 'parent_id' => $folder->id])['error'] ?? null)->not->toBeNull();
+    expect($one->refresh()->parent_id)->toBeNull();
+
+    expect($executor->execute($move, $context, ['ids' => [$one->id, $two->id], 'parent_id' => $folder->id])['moved'])->toBe(2)
+        ->and($one->refresh()->parent_id)->toBe($folder->id)->and($two->refresh()->parent_id)->toBe($folder->id);
+    expect($executor->execute($move, $context, [])['error'] ?? null)->not->toBeNull();
+});

@@ -5,10 +5,12 @@ use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolCall;
 use App\Models\User;
-use App\Services\AgentRuntimes\RetriesToolParseErrors;
+use App\Services\AgentRuntimes\RetriesTransientErrors;
 use App\Tools\ToolRegistry;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
 
 function retryFixture(): array
 {
@@ -34,7 +36,7 @@ test('a turn that failed on an unreadable tool call is tried again and leaves no
     $message('earlier');
     $calls = 0;
 
-    $result = (new RetriesToolParseErrors)->run(function () use (&$calls, $message) {
+    $result = (new RetriesTransientErrors)->run(function () use (&$calls, $message) {
         $message('hey');
         if (++$calls === 1) {
             throw new RuntimeException(PARSE_ERROR);
@@ -53,7 +55,7 @@ function failingTurn(Agent $agent, string $message, ?string $conversationId = nu
     $calls = 0;
 
     try {
-        (new RetriesToolParseErrors)->run(function () use (&$calls, $message, $inside) {
+        (new RetriesTransientErrors)->run(function () use (&$calls, $message, $inside) {
             $calls++;
             $inside && $inside();
             throw new RuntimeException($message);
@@ -72,7 +74,7 @@ test('other errors are not retried, and retries stop after three attempts', func
     expect($error)->toContain('Could not connect')->and($calls)->toBe(1);
 
     [$error, $calls] = failingTurn($agent, PARSE_ERROR);
-    expect($error)->toContain('Failed to parse tool call')->and($calls)->toBe(RetriesToolParseErrors::ATTEMPTS);
+    expect($error)->toContain('Failed to parse tool call')->and($calls)->toBe(RetriesTransientErrors::ATTEMPTS);
 });
 
 test('a failed attempt that already changed something is not replayed, but one that only read is', function () {
@@ -82,7 +84,7 @@ test('a failed attempt that already changed something is not replayed, but one t
     expect($error)->toContain('Failed to parse tool call')->and($calls)->toBe(1);
 
     $attempts = 0;
-    $result = (new RetriesToolParseErrors)->run(function () use (&$attempts, $toolCall) {
+    $result = (new RetriesTransientErrors)->run(function () use (&$attempts, $toolCall) {
         if (++$attempts === 1) {
             $toolCall('read_file');
             throw new RuntimeException(PARSE_ERROR);
@@ -91,4 +93,35 @@ test('a failed attempt that already changed something is not replayed, but one t
         return 'ok';
     }, $agent, $conversation->id);
     expect($result)->toBe('ok')->and($attempts)->toBe(2);
+});
+
+test('an overloaded provider is retried after a short wait, but rate limits and other errors are not', function () {
+    Sleep::fake();
+    [$agent, $conversation] = retryFixture();
+
+    $attempts = 0;
+    $result = (new RetriesTransientErrors)->run(function () use (&$attempts) {
+        if (++$attempts < 3) {
+            throw ProviderOverloadedException::forProvider('gemini');
+        }
+
+        return 'answer';
+    }, $agent, $conversation->id);
+    expect($result)->toBe('answer')->and($attempts)->toBe(3);
+    Sleep::assertSleptTimes(2);
+    Sleep::assertSequence([Sleep::for(3)->seconds(), Sleep::for(6)->seconds()]);
+
+    // Still failing after the last attempt: the error reaches the person.
+    $calls = 0;
+    expect(function () use ($agent, &$calls) {
+        (new RetriesTransientErrors)->run(function () use (&$calls) {
+            $calls++;
+            throw ProviderOverloadedException::forProvider('gemini');
+        }, $agent);
+    })->toThrow(ProviderOverloadedException::class);
+    expect($calls)->toBe(RetriesTransientErrors::ATTEMPTS);
+
+    // A rate limit means the quota is used up, so waiting a few seconds would not help.
+    [$error, $tries] = failingTurn($agent, 'Application rate limited by AI provider [groq].');
+    expect($tries)->toBe(1);
 });

@@ -31,6 +31,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('cron/{cron_job}', [CronController::class, 'update'])->name('lsf.factories.cron.update');
         Route::delete('cron/{cron_job}', [CronController::class, 'destroy'])->name('lsf.factories.cron.destroy');
         Route::post('cron/{cron_job}/run', [CronController::class, 'run'])->name('lsf.factories.cron.run');
+        Route::patch('page-batch/move', [PageController::class, 'moveMany'])->name('lsf.factories.pages.move-many');
+        Route::delete('page-batch', [PageController::class, 'destroyMany'])->name('lsf.factories.pages.destroy-many');
         Route::post('pages', [PageController::class, 'store'])->name('lsf.factories.pages.store');
         Route::patch('pages/{page}', [PageController::class, 'update'])->name('lsf.factories.pages.update');
         Route::patch('pages/{page}/move', [PageController::class, 'move'])->name('lsf.factories.pages.move');
