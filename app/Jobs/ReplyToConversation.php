@@ -17,7 +17,7 @@ class ReplyToConversation implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 300;
+    public int $timeout = 900;
 
     public function __construct(public string $conversationId, public int $userId, public string $message) {}
 

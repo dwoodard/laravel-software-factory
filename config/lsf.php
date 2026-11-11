@@ -14,8 +14,8 @@ return [
         'model' => env('LSF_AGENT_MODEL'),
         'instructions' => env('LSF_AGENT_INSTRUCTIONS') ?: AgentPresets::general(),
     ],
-    // Longer than the job timeout (300s). A run or turn older than this with no progress is treated as interrupted.
-    'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 600),
+    // Longer than the job timeout (900s). A run or turn older than this with no progress is treated as interrupted.
+    'stale_after_seconds' => (int) env('LSF_STALE_AFTER', 1200),
     'requeue_pending_after_seconds' => (int) env('LSF_REQUEUE_PENDING_AFTER', 300),
     'default_context_window' => (int) env('LSF_CONTEXT_WINDOW', 8192),
     // Tools a new factory's agent may use from the start. Tools that change things are opt-in.

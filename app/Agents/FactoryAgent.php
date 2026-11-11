@@ -8,6 +8,7 @@ use App\Tools\AgentToolAdapter;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
+use Laravel\Ai\Attributes\Timeout;
 use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\Conversational;
@@ -18,6 +19,8 @@ use Laravel\Ai\Promptable;
  * The SDK agent behind a factory conversation. It is built from the stored agent record
  * (instructions, provider, model) and remembers its messages through the SDK's conversation store.
  */
+// Local models can take longer than the SDK's 60 second default on later steps of a tool loop.
+#[Timeout(240)]
 class FactoryAgent implements Agent, Conversational, HasTools
 {
     use Promptable, RemembersConversations;

@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Laravel\Ai\Models\ConversationMessage;
 
+// The fixtures below are aged against a 10 minute limit.
+beforeEach(fn () => config(['lsf.stale_after_seconds' => 600]));
+
 function runInState(string $status, ?string $startedAgo = null): WorkflowRun
 {
     $item = WorkItem::factory()->create(['status' => 'running']);
