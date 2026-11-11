@@ -1,6 +1,31 @@
 # Laravel Software Factory: Todo
 
-Reference client (an unfinished example of what we want): `/Users/dustin/projects/software-factory/apps/client`
+Reference client (unfinished example, not the build order): `/Users/dustin/projects/software-factory/apps/client`
+
+## Goal
+Open any project, run `lsf`, connect to a persistent factory, give it work, close the editor, and come back later to find the work and its history intact.
+
+## Minimum viable factory (acceptance checklist)
+- [x] Register a project through the CLI
+- [x] Create more than one factory within a project
+- [ ] Submit a work item to a selected factory from the CLI (`lsf run`)
+- [x] Execute work through the Laravel AI runtime
+- [ ] Persist the result and execution history (result is stored; event history is not)
+- [ ] Recover or safely reconcile interrupted execution
+- [ ] Reconnect and retrieve results after closing the client (`lsf runs`, `lsf result`)
+- [ ] Enforce project and factory authorization
+
+## Build order (do not skip ahead)
+1. [ ] Project-scoped authorization and ownership (design awaiting approval)
+2. [ ] Durable execution recovery
+3. [ ] CLI work lifecycle: `lsf run`, `lsf runs`, `lsf result`
+4. [ ] Authorized tools, starting with a small read-only project inspection tool
+5. [ ] Minimum client: factory state, conversation, active work, results (Reverb for updates, API for state)
+
+Deferred until the slice above works: Pages, themes, draggable panes, workflow designer, tool builder, Pi Durable.
+
+---
+## Status by area (details)
 
 ## Foundation
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
