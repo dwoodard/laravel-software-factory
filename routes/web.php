@@ -22,6 +22,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations/{conversation}/messages', [ConversationController::class, 'message'])->name('lsf.factories.conversations.message');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('lsf.factories.conversations.work-item');
         Route::patch('agent', [FactorySettingsController::class, 'agent'])->name('lsf.factories.agent');
+        Route::get('settings', [FactorySettingsController::class, 'bundle'])->name('lsf.factories.settings');
         Route::patch('theme', [FactorySettingsController::class, 'theme'])->name('lsf.factories.theme');
         Route::put('agent/tools', [FactorySettingsController::class, 'tools'])->name('lsf.factories.tools');
         Route::get('models', [FactorySettingsController::class, 'models'])->name('lsf.factories.models');

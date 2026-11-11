@@ -49,6 +49,21 @@ class FactorySettingsController extends Controller
         return back();
     }
 
+    /** Everything the settings popup shows, as JSON, so the popup can open on any page of the app. */
+    public function bundle(FactoryInstance $factory): JsonResponse
+    {
+        Gate::authorize('view', $factory);
+
+        return response()->json([
+            'settings' => self::payload($factory),
+            'approvals' => FactoryController::approvalsPayload($factory),
+            'activity' => FactoryController::activityPayload($factory),
+            'cron' => FactoryController::cronPayload($factory),
+            'theme' => FactoryOperations::for($factory)->theme(),
+            'can_manage' => Gate::allows('update', $factory),
+        ]);
+    }
+
     public function theme(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('update', $factory);

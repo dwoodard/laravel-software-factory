@@ -33,6 +33,30 @@ class FactoryController extends Controller
         ]);
     }
 
+    /** @return list<array<string, mixed>> */
+    public static function approvalsPayload(FactoryInstance $factory): array
+    {
+        return ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
+            'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
+        ])->values()->all();
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function activityPayload(FactoryInstance $factory): array
+    {
+        return $factory->events()->orderByDesc('id')->limit(100)->get()->map(fn (FactoryEvent $e) => [
+            'id' => $e->id, 'actor' => $e->actor, 'kind' => $e->kind, 'subject' => $e->subject, 'summary' => $e->summary, 'at' => $e->getAttribute('created_at')?->toIso8601String(),
+        ])->values()->all();
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function cronPayload(FactoryInstance $factory): array
+    {
+        return $factory->cronJobs()->orderBy('id')->get()->map(fn ($j) => [
+            'id' => $j->id, 'name' => $j->name, 'schedule' => $j->schedule, 'prompt' => $j->prompt, 'enabled' => $j->enabled, 'last_run_at' => $j->getAttribute('last_run_at')?->toIso8601String(),
+        ])->values()->all();
+    }
+
     public function show(Request $request, FactoryInstance $factory): Response
     {
         Gate::authorize('view', $factory);
@@ -59,16 +83,6 @@ class FactoryController extends Controller
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme(),
-            'settings' => Inertia::optional(fn () => FactorySettingsController::payload($factory)),
-            'approvals' => Inertia::optional(fn () => ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
-                'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
-            ])->values()),
-            'activity' => Inertia::optional(fn () => $factory->events()->orderByDesc('id')->limit(100)->get()->map(fn (FactoryEvent $e) => [
-                'id' => $e->id, 'actor' => $e->actor, 'kind' => $e->kind, 'subject' => $e->subject, 'summary' => $e->summary, 'at' => $e->getAttribute('created_at')?->toIso8601String(),
-            ])->values()),
-            'cron' => Inertia::optional(fn () => $factory->cronJobs()->orderBy('id')->get()->map(fn ($j) => [
-                'id' => $j->id, 'name' => $j->name, 'schedule' => $j->schedule, 'prompt' => $j->prompt, 'enabled' => $j->enabled, 'last_run_at' => $j->getAttribute('last_run_at')?->toIso8601String(),
-            ])->values()),
             'active' => $conversations->contains('turn_status', 'thinking')
                 || $items->contains(fn (WorkItem $w) => $w->runs->contains(fn ($r) => in_array($r->status, ['pending', 'running'], true))),
         ]);
