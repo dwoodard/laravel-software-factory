@@ -115,7 +115,7 @@ were run. No work item was created: a draft exists and is waiting on a decision.
   [ApprovalController.php:28](../app/Http/Controllers/Factories/ApprovalController.php#L28).
   [ProjectScopedPolicy.php:15-17](../app/Policies/ProjectScopedPolicy.php#L15-L17) gives `view` to every member, and
   `update` (lines 20-23) is owner-only. `FactoryOperations::decideApproval` checks only that the actor is human
-  ([FactoryOperations.php:84-100](../app/Services/FactoryOperations.php#L84-L100)), so the controller gate is the only check.
+  ([FactoryOperations.php:84-100](../app/Operations/FactoryOperations.php#L84-L100)), so the controller gate is the only check.
   The only test is owner-only ([FactorySettingsTest.php:107-121](../tests/Feature/Factories/FactorySettingsTest.php#L107-L121)).
   Open question: the policy comment says members "run", so whether members may approve is a product decision. Nothing in
   the repo says they should.
@@ -126,10 +126,10 @@ were run. No work item was created: a draft exists and is waiting on a decision.
   built-in tools, and only an admin can revoke.
 - **F3, Cron-started runs have no human gate.** [CronRunner.php:44-45](../app/Services/CronRunner.php#L44-L45) creates a
   WorkItem from the job prompt and starts it with no user. Agents can create cron jobs
-  ([FactoryOperations.php:394-410](../app/Services/FactoryOperations.php#L394-L410)), limited only by a rate limit.
+  ([FactoryOperations.php:394-410](../app/Operations/FactoryOperations.php#L394-L410)), limited only by a rate limit.
 - **F4, The approval system is mostly unenforced and inconsistent.** `lsf.require_approval_for`
   ([config/lsf.php:32](../config/lsf.php#L32)) is read nowhere, and the only `requireApproval` call is deleting a non-empty
-  folder ([FactoryOperations.php:243](../app/Services/FactoryOperations.php#L243)). The API accepts `rejected`
+  folder ([FactoryOperations.php:243](../app/Operations/FactoryOperations.php#L243)). The API accepts `rejected`
   ([ApprovalRequestController.php:60](../app/Http/Controllers/Api/ApprovalRequestController.php#L60)), the operations
   layer writes `denied` and `consumed`. A member can create an approval record with `status: approved` through the API
   `store` ([ApprovalRequestController.php:23-27](../app/Http/Controllers/Api/ApprovalRequestController.php#L23-L27)),
