@@ -6,6 +6,7 @@ use Database\Factories\StepRunFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class StepRun extends Model
 {
@@ -15,6 +16,12 @@ final class StepRun extends Model
     protected $table = 'tsf_step_runs';
 
     protected $guarded = ['id'];
+
+    /** @return HasMany<ApprovalRequest, $this> */
+    public function approvalRequests(): HasMany
+    {
+        return $this->hasMany(ApprovalRequest::class, 'step_run_id');
+    }
 
     /** @return BelongsTo<WorkflowRun, $this> */
     public function workflowRun(): BelongsTo

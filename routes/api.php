@@ -1,8 +1,27 @@
 <?php
 
+use App\Http\Controllers\Api\AgentController;
+use App\Http\Controllers\Api\ApprovalRequestController;
+use App\Http\Controllers\Api\FactoryInstanceController;
+use App\Http\Controllers\Api\ProjectController;
+use App\Http\Controllers\Api\StepRunController;
+use App\Http\Controllers\Api\ToolDefinitionController;
+use App\Http\Controllers\Api\WorkflowRunController;
+use App\Http\Controllers\Api\WorkItemController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
+
+Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
+    Route::apiResource('projects', ProjectController::class);
+    Route::apiResource('projects.factories', FactoryInstanceController::class)->shallow();
+    Route::apiResource('factories.agents', AgentController::class)->shallow();
+    Route::apiResource('factories.work-items', WorkItemController::class)->shallow()->parameters(['work-items' => 'work_item']);
+    Route::apiResource('work-items.workflow-runs', WorkflowRunController::class)->shallow()->parameters(['work-items' => 'work_item', 'workflow-runs' => 'workflow_run']);
+    Route::apiResource('workflow-runs.step-runs', StepRunController::class)->shallow()->parameters(['workflow-runs' => 'workflow_run', 'step-runs' => 'step_run']);
+    Route::apiResource('step-runs.approval-requests', ApprovalRequestController::class)->shallow()->parameters(['step-runs' => 'step_run', 'approval-requests' => 'approval_request']);
+    Route::apiResource('tools', ToolDefinitionController::class);
+});

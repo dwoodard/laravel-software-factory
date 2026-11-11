@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\AgentResource;
+use App\Models\Agent;
+use App\Models\FactoryInstance;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class AgentController extends Controller
+{
+    public function index(FactoryInstance $factory): JsonResource
+    {
+        return AgentResource::collection($factory->agents()->paginate());
+    }
+
+    public function store(Request $request, FactoryInstance $factory): JsonResponse
+    {
+        $data = $request->validate($this->rules());
+
+        return (new AgentResource($factory->agents()->create($data)->refresh()))->response()->setStatusCode(201);
+    }
+
+    public function show(Agent $agent): JsonResource
+    {
+        return new AgentResource($agent);
+    }
+
+    public function update(Request $request, Agent $agent): JsonResource
+    {
+        $data = $request->validate($this->rules($agent));
+        $agent->update($data);
+
+        return new AgentResource($agent);
+    }
+
+    public function destroy(Agent $agent): JsonResponse
+    {
+        $agent->delete();
+
+        return response()->json(null, 204);
+    }
+
+    /** @return array<string, string|list<mixed>> */
+    private function rules(?Agent $current = null): array
+    {
+        $rules = [
+            'name' => 'required|string|max:255',
+            'runtime' => 'required|in:laravel-ai,pi-durable',
+            'model' => 'nullable|string',
+            'instructions' => 'nullable|string',
+            'settings' => 'nullable|array',
+        ];
+
+        return $current ? $this->forUpdate($rules) : $rules;
+    }
+}
