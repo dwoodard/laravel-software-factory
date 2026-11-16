@@ -8,6 +8,7 @@ use App\Jobs\RunSubagent;
 use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\ToolCall;
 use App\Models\ToolDefinition;
@@ -63,7 +64,7 @@ function fakeSubagentRuntime(Closure $run): void
             return true;
         }
 
-        public function run(Agent $agent, string $input): string
+        public function run(Agent $agent, string $input, ?StepRun $step = null): string
         {
             return '';
         }

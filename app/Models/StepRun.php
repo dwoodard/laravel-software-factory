@@ -24,6 +24,12 @@ final class StepRun extends Model implements ProjectScoped
         return $this->hasMany(ApprovalRequest::class, 'step_run_id');
     }
 
+    /** @return HasMany<ToolCall, $this> */
+    public function toolCalls(): HasMany
+    {
+        return $this->hasMany(ToolCall::class, 'step_run_id');
+    }
+
     /** @return BelongsTo<WorkflowRun, $this> */
     public function workflowRun(): BelongsTo
     {

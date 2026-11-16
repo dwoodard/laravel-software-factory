@@ -4,6 +4,7 @@ namespace App\Services\AgentRuntimes;
 
 use App\Contracts\AgentRuntime;
 use App\Models\Agent;
+use App\Models\StepRun;
 use App\Models\User;
 use RuntimeException;
 
@@ -20,7 +21,7 @@ final class PiDurableRuntime implements AgentRuntime
         return false;
     }
 
-    public function run(Agent $agent, string $input): string
+    public function run(Agent $agent, string $input, ?StepRun $step = null): string
     {
         throw new RuntimeException('The pi-durable runtime is not implemented.');
     }

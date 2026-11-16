@@ -13,6 +13,7 @@ use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
+use App\Tools\FactoryTool;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Pages\CreateFolder;
@@ -30,6 +31,7 @@ use App\Tools\Platform\WorkItems\ListWorkItems;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\Http;
@@ -481,4 +483,81 @@ test('deleting a folder with content in a batch still asks a person, and the req
 
     FactoryOperations::for($factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true);
     expect($executor->execute($delete, $context, ['ids' => [$plain->id, $folder->id]])['deleted'])->toBe(3)->and($factory->pages()->count())->toBe(0);
+});
+
+/** A tool that is not shipped with the platform, enabled and approved for a fresh agent, running $handle. */
+function probeTool(Closure $handle): array
+{
+    $context = toolContext();
+    $tool = new class($handle) implements FactoryTool
+    {
+        public function __construct(private Closure $handle) {}
+
+        public static function name(): string
+        {
+            return 'probe';
+        }
+
+        public function version(): string
+        {
+            return '1';
+        }
+
+        public function group(): string
+        {
+            return 'Test';
+        }
+
+        public function description(): string
+        {
+            return 'Test tool.';
+        }
+
+        public function readOnly(): bool
+        {
+            return true;
+        }
+
+        public function schema(JsonSchema $schema): array
+        {
+            return [];
+        }
+
+        public function rules(): array
+        {
+            return [];
+        }
+
+        public function handle(ToolContext $context, array $input): array
+        {
+            return ($this->handle)();
+        }
+    };
+    $definition = ToolDefinition::query()->create(['name' => 'probe', 'version' => '1', 'contract' => [], 'approved' => true]);
+    $context->agent->tools()->attach($definition->id, ['enabled' => true]);
+
+    return [$tool, $context];
+}
+
+test('a call is recorded as running before the tool starts and settled when it ends', function () {
+    $seen = null;
+    [$tool, $context] = probeTool(function () use (&$seen) {
+        $seen = ToolCall::query()->pluck('status')->all();
+
+        return ['ok' => true];
+    });
+
+    app(ToolExecutor::class)->execute($tool, $context, []);
+
+    expect($seen)->toBe(['running'])->and(ToolCall::count())->toBe(1)
+        ->and(ToolCall::first()->status)->toBe('completed')->and(ToolCall::first()->output)->toBe(['ok' => true]);
+});
+
+test('a tool that throws leaves one failed call and the model sees the error', function () {
+    [$tool, $context] = probeTool(fn () => throw new RuntimeException('disk full'));
+
+    $result = app(ToolExecutor::class)->execute($tool, $context, []);
+
+    expect($result)->toBe(['error' => 'disk full'])->and(ToolCall::count())->toBe(1)
+        ->and(ToolCall::first()->status)->toBe('failed')->and(ToolCall::first()->error)->toBe('disk full');
 });

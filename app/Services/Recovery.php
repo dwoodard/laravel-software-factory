@@ -7,6 +7,7 @@ use App\Jobs\RunSubagent;
 use App\Models\Conversation;
 use App\Models\StepRun;
 use App\Models\SubagentRun;
+use App\Models\ToolCall;
 use App\Models\WorkflowRun;
 use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Models\ConversationMessage;
@@ -25,10 +26,10 @@ class Recovery
 {
     public const MESSAGE = 'Interrupted: the worker stopped before this finished.';
 
-    /** @return array{completed: int, failed: int, requeued: int, turns_recovered: int, turns_failed: int, subagents_failed: int} */
+    /** @return array{completed: int, failed: int, requeued: int, turns_recovered: int, turns_failed: int, subagents_failed: int, tool_calls_failed: int} */
     public function run(): array
     {
-        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0, 'subagents_failed' => 0];
+        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0, 'subagents_failed' => 0, 'tool_calls_failed' => 0];
 
         $staleRuns = WorkflowRun::query()->where('status', 'running')
             ->where('started_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))->pluck('id');
@@ -58,6 +59,7 @@ class Recovery
         }
 
         $result['subagents_failed'] = $this->settleSubagents();
+        $result['tool_calls_failed'] = $this->settleToolCalls();
 
         return $result;
     }
@@ -81,6 +83,27 @@ class Recovery
             if ($claimed === 1) {
                 $failed++;
                 RunSubagent::announce($run->fresh());
+            }
+        }
+
+        return $failed;
+    }
+
+    /**
+     * A tool call still running long after it began belongs to a worker that stopped. It is never run again, because it
+     * may have changed something before it stopped. It is marked failed so a person can see it and decide.
+     */
+    public function settleToolCalls(): int
+    {
+        $stuck = ToolCall::query()->where('status', 'running')
+            ->where('created_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))->get();
+
+        $failed = 0;
+        foreach ($stuck as $call) {
+            $claimed = ToolCall::query()->whereKey($call->id)->where('status', 'running')->update(['status' => 'failed', 'error' => self::MESSAGE]);
+            if ($claimed === 1) {
+                $failed++;
+                Activity::record($call->factoryInstance, 'tool.interrupted', "Tool call {$call->id} ({$call->tool}) was interrupted", null, $call->conversation_id ? "conversation:{$call->conversation_id}" : null);
             }
         }
 

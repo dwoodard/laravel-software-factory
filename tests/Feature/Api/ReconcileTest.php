@@ -5,6 +5,7 @@ use App\Jobs\ExecuteWorkflowRun;
 use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\StepRun;
+use App\Models\ToolCall;
 use App\Models\User;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
@@ -80,7 +81,7 @@ test('a step records the runtime and model it ran with', function () {
             return true;
         }
 
-        public function run(Agent $agent, string $input): string
+        public function run(Agent $agent, string $input, ?StepRun $step = null): string
         {
             return 'ok';
         }
@@ -205,4 +206,22 @@ test('a failed turn keeps its stored messages', function () {
     app(Recovery::class)->settleTurn($c->id);
 
     expect($c->refresh()->turn_status)->toBe('failed')->and(ConversationMessage::where('conversation_id', $c->id)->count())->toBe(1);
+});
+
+test('a tool call a stopped worker left running is failed, never run again, and recovery can be repeated', function () {
+    $factory = FactoryInstance::factory()->create();
+    $agent = Agent::factory()->for($factory, 'factoryInstance')->create();
+    $call = fn (string $status, string $age) => tap(ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $agent->id, 'tool' => 'create_work_item', 'status' => $status]),
+        fn (ToolCall $c) => $c->forceFill(['created_at' => now()->sub($age)])->save());
+    $stuck = $call('running', '11 minutes');
+    $fresh = $call('running', '1 minute');
+    $done = $call('completed', '11 minutes');
+
+    $this->artisan('factory:reconcile')->assertSuccessful();
+    $this->artisan('factory:reconcile')->assertSuccessful();
+
+    expect($stuck->refresh()->status)->toBe('failed')->and($stuck->error)->toContain('Interrupted')
+        ->and($fresh->refresh()->status)->toBe('running')->and($done->refresh()->status)->toBe('completed')
+        ->and($factory->workItems()->count())->toBe(0)
+        ->and($factory->events()->where('kind', 'tool.interrupted')->count())->toBe(1);
 });

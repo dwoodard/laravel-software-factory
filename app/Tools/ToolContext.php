@@ -5,6 +5,7 @@ namespace App\Tools;
 use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
+use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\User;
 
@@ -20,5 +21,6 @@ final readonly class ToolContext
         public ?Conversation $conversation = null,
         public ?User $user = null,
         public ?SubagentRun $subagentRun = null,
+        public ?StepRun $stepRun = null,
     ) {}
 }

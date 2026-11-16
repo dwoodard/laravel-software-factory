@@ -35,21 +35,24 @@ class ToolExecutor
             return $this->finish($context, $name, 'denied', $input, null, 'This tool is not enabled for this agent.', $started);
         }
 
+        // Written before the tool starts, so a worker that dies mid-call leaves a record that recovery can settle.
+        $call = $this->begin($context, $name, $input);
+
         try {
             $result = $tool->handle($context, ToolRegistry::validate($tool, $input));
 
-            return $this->finish($context, $name, 'completed', $input, $result, null, $started);
+            return $this->finish($context, $name, 'completed', $input, $result, null, $started, $call);
         } catch (ApprovalRequired $e) {
-            $this->finish($context, $name, 'approval_required', $input, null, $e->summary, $started);
+            $this->finish($context, $name, 'approval_required', $input, null, $e->summary, $started, $call);
 
             return [
                 'approval_required' => true, 'approval_id' => $e->approvalId, 'summary' => $e->summary,
                 'message' => 'A person must approve this in the factory settings before it can happen. Tell them, and try again after they approve.',
             ];
         } catch (ValidationException $e) {
-            return $this->finish($context, $name, 'failed', $input, null, 'Invalid arguments: '.collect($e->errors())->flatten()->implode(' '), $started);
+            return $this->finish($context, $name, 'failed', $input, null, 'Invalid arguments: '.collect($e->errors())->flatten()->implode(' '), $started, $call);
         } catch (Throwable $e) {
-            return $this->finish($context, $name, 'failed', $input, null, $e->getMessage(), $started);
+            return $this->finish($context, $name, 'failed', $input, null, $e->getMessage(), $started, $call);
         }
     }
 
@@ -97,18 +100,35 @@ class ToolExecutor
             ->exists();
     }
 
+    /** @param  array<string, mixed>  $input */
+    private function begin(ToolContext $context, string $name, array $input): ToolCall
+    {
+        return ToolCall::query()->create($this->attributes($context, $name, 'running', $input));
+    }
+
     /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function attributes(ToolContext $context, string $name, string $status, array $input): array
+    {
+        return [
+            'factory_id' => $context->factory->id, 'agent_id' => $context->agent->id, 'subagent_run_id' => $context->subagentRun?->id, 'step_run_id' => $context->stepRun?->id, 'conversation_id' => $context->conversation?->id,
+            'user_id' => $context->user?->id, 'tool' => $name, 'status' => $status, 'input' => $input ?: null,
+        ];
+    }
+
+    /**
+     * Settles the call that began() wrote, or writes one for a call that never began (a refusal).
+     *
      * @param  array<string, mixed>  $input
      * @param  array<string, mixed>|null  $output
      * @return array<string, mixed>
      */
-    private function finish(ToolContext $context, string $name, string $status, array $input, ?array $output, ?string $error, float $started): array
+    private function finish(ToolContext $context, string $name, string $status, array $input, ?array $output, ?string $error, float $started, ?ToolCall $call = null): array
     {
-        ToolCall::query()->create([
-            'factory_id' => $context->factory->id, 'agent_id' => $context->agent->id, 'subagent_run_id' => $context->subagentRun?->id, 'conversation_id' => $context->conversation?->id,
-            'user_id' => $context->user?->id, 'tool' => $name, 'status' => $status, 'input' => $input ?: null, 'output' => $output, 'error' => $error,
-            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
-        ]);
+        $outcome = ['status' => $status, 'output' => $output, 'error' => $error, 'duration_ms' => (int) round((microtime(true) - $started) * 1000)];
+        $call ? $call->update($outcome) : ToolCall::query()->create($this->attributes($context, $name, $status, $input) + $outcome);
 
         Activity::record($context->factory, "tool.{$status}", "{$context->agent->name} called {$name}: {$status}".($error ? " ({$error})" : ''), $context->user, $context->conversation ? "conversation:{$context->conversation->id}" : null);
 

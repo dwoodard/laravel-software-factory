@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** One execution of a tool by an agent. Kept as the permanent record of what the agent did. */
 final class ToolCall extends Model
@@ -12,6 +13,12 @@ final class ToolCall extends Model
     protected $table = 'factory_tool_calls';
 
     protected $guarded = ['id'];
+
+    /** @return BelongsTo<FactoryInstance, $this> */
+    public function factoryInstance(): BelongsTo
+    {
+        return $this->belongsTo(FactoryInstance::class, 'factory_id');
+    }
 
     protected function casts(): array
     {

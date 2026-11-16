@@ -5,6 +5,7 @@ namespace App\Services\AgentRuntimes;
 use App\Contracts\AgentRuntime;
 use App\Models\Agent;
 use App\Models\Conversation;
+use App\Models\StepRun;
 use App\Models\User;
 use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
@@ -93,7 +94,7 @@ abstract class CliRuntime implements AgentRuntime
         return $name;
     }
 
-    final public function run(Agent $agent, string $input): string
+    final public function run(Agent $agent, string $input, ?StepRun $step = null): string
     {
         return $this->execute($agent, $input, null, [], persist: false)['text'];
     }

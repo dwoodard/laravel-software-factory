@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\StepRunResource;
 use App\Http\Resources\WorkflowRunResource;
 use App\Models\FactoryEvent;
+use App\Models\StepRun;
 use App\Models\WorkflowRun;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -26,7 +27,9 @@ class WorkflowRunResultController extends Controller
             'run' => (new WorkflowRunResource($workflowRun))->resolve(),
             'work_item' => ['id' => $item->id, 'title' => $item->title, 'description' => $item->description, 'status' => $item->status],
             'factory' => ['name' => $item->factoryInstance->name, 'uuid' => $item->factoryInstance->uuid],
-            'steps' => StepRunResource::collection($workflowRun->steps)->resolve(),
+            'steps' => $workflowRun->steps->map(fn (StepRun $step) => (new StepRunResource($step))->resolve() + [
+                'tool_calls' => $step->toolCalls()->orderBy('id')->limit(100)->get(['tool', 'status', 'input', 'output', 'error', 'duration_ms'])->toArray(),
+            ])->all(),
             'history' => $history,
         ]);
     }

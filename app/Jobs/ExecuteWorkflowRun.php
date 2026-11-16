@@ -60,7 +60,7 @@ class ExecuteWorkflowRun implements ShouldQueue
             $agent = $run->agent ?? throw new \RuntimeException('The workflow run has no agent.');
             // What the step ran with, kept on the step so the page can always show it. A CLI with no model picked uses its own default.
             $step->update(['input' => [...(array) $step->input, 'started_at' => now()->toIso8601String(), 'runtime' => $agent->runtime, 'model' => $agent->model ?: ($agent->runtime === 'laravel-ai' ? config('factory.default_model') : null)]]);
-            $text = $runtimes->for($agent->runtime)->run($agent, (string) data_get($step->input, 'prompt', ''));
+            $text = $runtimes->for($agent->runtime)->run($agent, (string) data_get($step->input, 'prompt', ''), $step);
 
             $step->update(['status' => 'completed', 'output' => ['text' => $text], 'error' => null]);
         } catch (Throwable $e) {

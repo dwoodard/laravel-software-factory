@@ -7,6 +7,7 @@ use App\Contracts\AgentRuntime;
 use App\Contracts\SubagentRuntime;
 use App\Models\Agent;
 use App\Models\Conversation;
+use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\User;
 use App\Services\ImageUploads;
@@ -56,7 +57,7 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
             : filled(config("ai.providers.{$provider}.key"));
     }
 
-    public function run(Agent $agent, string $input): string
+    public function run(Agent $agent, string $input, ?StepRun $step = null): string
     {
         $provider = $agent->provider ?: config('factory.default_provider');
 
@@ -67,7 +68,7 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
         $this->ensureLoaded($provider, $agent->model ?: config('factory.default_model'));
 
         // A run gets the same tools, through the same checks, as a conversation. It has no conversation or person attached.
-        $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent)))->prompt(
+        $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, new ToolContext($agent->factoryInstance, $agent, stepRun: $step)))->prompt(
             $input,
             provider: $provider,
             model: $agent->model ?: config('factory.default_model'),
