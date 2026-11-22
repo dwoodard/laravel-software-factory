@@ -41,6 +41,11 @@ return [
         // Local models serve one request at a time, so this stays small.
         'max_concurrent' => (int) env('FACTORY_SUBAGENT_MAX_CONCURRENT', 2),
     ],
+    // Scheduled jobs start work with no person involved, each time they fire. So an agent may create only a few per hour.
+    // The count is of jobs created, not jobs that exist, and people are not limited.
+    'cron' => [
+        'agent_creates_per_hour' => (int) env('FACTORY_CRON_AGENT_CREATES_PER_HOUR', 3),
+    ],
     // A factory's team: one lead and its members. Handoffs are counted per factory, so a lead and a member cannot message each other without end.
     'team' => [
         'max_members' => (int) env('FACTORY_TEAM_MAX_MEMBERS', 8),

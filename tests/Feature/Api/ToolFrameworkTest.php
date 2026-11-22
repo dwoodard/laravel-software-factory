@@ -293,16 +293,16 @@ test('an agent can schedule jobs, but only a few per hour, and with a valid sche
     $bad = $executor->execute($create, $context, ['name' => 'x', 'schedule' => 'nope', 'prompt' => 'p']);
     expect($bad['error'] ?? null)->not->toBeNull()->and($context->factory->cronJobs()->count())->toBe(0);
 
-    foreach (range(1, FactoryOperations::AGENT_CRON_CREATES_PER_HOUR) as $i) {
+    foreach (range(1, config('factory.cron.agent_creates_per_hour')) as $i) {
         expect($executor->execute($create, $context, ['name' => "j{$i}", 'schedule' => '*/15 * * * *', 'prompt' => 'p'])['id'])->toBeInt();
     }
     $over = $executor->execute($create, $context, ['name' => 'extra', 'schedule' => '*/15 * * * *', 'prompt' => 'p']);
 
-    expect($over['error'] ?? null)->not->toBeNull()->and($context->factory->cronJobs()->count())->toBe(FactoryOperations::AGENT_CRON_CREATES_PER_HOUR);
+    expect($over['error'] ?? null)->not->toBeNull()->and($context->factory->cronJobs()->count())->toBe(config('factory.cron.agent_creates_per_hour'));
 
     // People are not limited.
     FactoryOperations::for($context->factory)->cronCreate(Actor::human(User::factory()->create()), ['name' => 'h', 'schedule' => '0 * * * *', 'prompt' => 'p']);
-    expect($context->factory->cronJobs()->count())->toBe(FactoryOperations::AGENT_CRON_CREATES_PER_HOUR + 1);
+    expect($context->factory->cronJobs()->count())->toBe(config('factory.cron.agent_creates_per_hour') + 1);
 });
 
 test('an agent at the hourly limit is told when the next job can be created, and that a delete frees no place', function () {
@@ -332,6 +332,11 @@ test('an agent at the hourly limit is told when the next job can be created, and
     $this->travelTo('2026-11-22 22:16:00');
     expect($create('two again')['id'])->toBeInt()
         ->and($create('five')['error'])->toContain('22:26 UTC');
+
+    // The limit is a setting.
+    config(['factory.cron.agent_creates_per_hour' => 5]);
+    expect($create('five')['id'])->toBeInt()->and($create('six')['id'])->toBeInt()
+        ->and($create('seven')['error'])->toContain('5 scheduled jobs per hour');
 });
 
 test('an agent deletes a scheduled job with the tool, but cannot reach another factory\'s job', function () {

@@ -36,9 +36,6 @@ final class FactoryOperations
 {
     public const APPROVAL_TTL_HOURS = 24;
 
-    /** How many scheduled jobs an agent may create per hour. People are not limited. */
-    public const AGENT_CRON_CREATES_PER_HOUR = 3;
-
     private function __construct(private readonly FactoryInstance $factory) {}
 
     public static function for(FactoryInstance $factory): self
@@ -813,7 +810,7 @@ final class FactoryOperations
         $this->assertSchedule($data['schedule']);
 
         if ($opens = $this->cronCreateOpensAt($actor)) {
-            throw new OperationException('denied', 'Agents may create '.self::AGENT_CRON_CREATES_PER_HOUR." scheduled jobs per hour and you have used them all. The next one can be created at {$opens->format('H:i')} UTC. Deleting a job does not free a place. Do not try again before then: tell the person the time.");
+            throw new OperationException('denied', 'Agents may create '.max(1, (int) config('factory.cron.agent_creates_per_hour'))." scheduled jobs per hour and you have used them all. The next one can be created at {$opens->format('H:i')} UTC. Deleting a job does not free a place. Do not try again before then: tell the person the time.");
         }
 
         $job = $this->factory->cronJobs()->create($data);
@@ -834,7 +831,7 @@ final class FactoryOperations
         }
 
         $oldest = $this->factory->events()->where('kind', 'cron.created')->where('actor', $actor->label())->where('created_at', '>', now()->subHour())
-            ->orderByDesc('created_at')->orderByDesc('id')->skip(self::AGENT_CRON_CREATES_PER_HOUR - 1)->value('created_at');
+            ->orderByDesc('created_at')->orderByDesc('id')->skip(max(1, (int) config('factory.cron.agent_creates_per_hour')) - 1)->value('created_at');
 
         return $oldest ? Carbon::parse($oldest)->utc()->addHour()->addMinute()->startOfMinute() : null;
     }
