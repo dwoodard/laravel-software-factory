@@ -12,6 +12,7 @@ import { useModelLoad } from '@/composables/useModelLoad';
 import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { describeCron } from '@/lib/cron';
+import { ago } from '@/lib/time';
 import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
@@ -221,6 +222,8 @@ const active = (run: SubagentView) => ['pending', 'running'].includes(run.status
 const decide = (approval: ApprovalView, decision: 'approve' | 'deny') => router.post(`${props.base}/approvals/${approval.id}/decide`, { decision }, options);
 
 const at = (v: string | null) => (v ? new Date(v).toLocaleString() : 'never');
+// Schedules are in UTC, so a job's last run is shown in UTC too, with how long ago it was.
+const atUtc = (v: string | null) => (v ? `${new Date(v).toISOString().slice(0, 16).replace('T', ' ')} UTC (${ago(v) === 'now' ? 'just now' : `${ago(v)} ago`})` : 'never');
 const err = (key: string) => props.errors[key];
 </script>
 
@@ -413,7 +416,7 @@ const err = (key: string) => props.errors[key];
                                 </span>
                             </div>
                             <p class="mt-1 text-muted-foreground">{{ job.prompt }}</p>
-                            <p class="mt-1 text-xs text-muted-foreground">Last run: {{ at(job.last_run_at) }}</p>
+                            <p class="mt-1 text-xs text-muted-foreground">Last run: {{ atUtc(job.last_run_at) }}</p>
                         </article>
                         <p v-if="!(cron ?? []).length" class="text-muted-foreground">No scheduled jobs.</p>
                         <form class="space-y-2 border-t pt-4" @submit.prevent="addCron">

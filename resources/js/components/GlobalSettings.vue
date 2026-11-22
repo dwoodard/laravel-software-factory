@@ -32,6 +32,19 @@ const load = async () => {
 };
 watch([open, base], ([isOpen]) => isOpen && load());
 
+// A factory page refetches its props whenever the factory reports activity. While the popup is open its lists follow:
+// a scheduled job's last run, a new approval, the activity log. The settings being edited are left as they are, so a
+// change that has not been saved is never overwritten.
+const follow = async () => {
+    const [from, editing] = [base.value, bundle.value];
+    if (!open.value || !from || !editing) return;
+    const response = await fetch(`${from}/settings`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (response.ok && open.value && base.value === from && bundle.value === editing) {
+        bundle.value = { ...(await response.json()), settings: editing.settings };
+    }
+};
+watch(() => page.props, follow);
+
 const errors = computed(() => (page.props.errors ?? {}) as Record<string, string>);
 
 const COMMANDS: [SettingsTab, string, string][] = [
