@@ -29,7 +29,7 @@ final class DeleteCronJob implements FactoryTool
 
     public function description(): string
     {
-        return 'Delete scheduled jobs. Give id for one, or ids (up to 50) for several in one call. If any id does not exist, nothing is deleted.';
+        return 'Delete scheduled jobs. Give id for one, or ids (up to 50) for several in one call. If any id does not exist, nothing is deleted. Deleting does not let you create more: the hourly limit counts jobs you created, not jobs that exist. A job you delete in order to create it again cannot come back until the limit allows it.';
     }
 
     public function readOnly(): bool
@@ -72,6 +72,9 @@ final class DeleteCronJob implements FactoryTool
             }
         });
 
-        return ['deleted' => count($ids)];
+        // An agent that deletes a job to make room, or to create it again, is told at once that this will not work yet.
+        $opens = $ops->cronCreateOpensAt($actor);
+
+        return ['deleted' => count($ids)] + ($opens ? ['note' => "Deleting does not free a place in your hourly limit for new scheduled jobs. You cannot create one, or create this one again, until {$opens->format('H:i')} UTC."] : []);
     }
 }

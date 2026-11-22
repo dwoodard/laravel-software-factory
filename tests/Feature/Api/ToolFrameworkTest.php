@@ -305,6 +305,35 @@ test('an agent can schedule jobs, but only a few per hour, and with a valid sche
     expect($context->factory->cronJobs()->count())->toBe(FactoryOperations::AGENT_CRON_CREATES_PER_HOUR + 1);
 });
 
+test('an agent at the hourly limit is told when the next job can be created, and that a delete frees no place', function () {
+    $this->travelTo('2026-11-22 21:15:08');
+    $context = toolContext(['create_cron_job', 'delete_cron_job']);
+    $executor = app(ToolExecutor::class);
+    $create = fn (string $name) => $executor->execute(app(CreateCronJob::class), $context, ['name' => $name, 'schedule' => '0 2 * * *', 'prompt' => 'p']);
+    $delete = fn (int $id) => $executor->execute(app(DeleteCronJob::class), $context, ['id' => $id]);
+
+    // Below the limit a delete says nothing more.
+    $first = $create('one');
+    expect($delete($first['id']))->toBe(['deleted' => 1]);
+
+    $this->travel(10)->minutes();
+    $second = $create('two');
+    $create('three');
+
+    // The place that opens first belongs to the oldest create, an hour after it, rounded up to the minute.
+    $this->travel(2)->minutes();
+    expect($create('four')['error'])->toContain('3 scheduled jobs per hour', 'next one can be created at 22:16 UTC', 'Deleting a job does not free a place', 'Do not try again before then');
+
+    $deleted = $delete($second['id']);
+    expect($deleted['deleted'])->toBe(1)->and($deleted['note'])->toContain('does not free a place', '22:16 UTC')
+        ->and($create('two again')['error'])->toContain('22:16 UTC');
+
+    // Once the oldest create is an hour old there is a place again.
+    $this->travelTo('2026-11-22 22:16:00');
+    expect($create('two again')['id'])->toBeInt()
+        ->and($create('five')['error'])->toContain('22:26 UTC');
+});
+
 test('an agent deletes a scheduled job with the tool, but cannot reach another factory\'s job', function () {
     $context = toolContext(['delete_cron_job']);
     $executor = app(ToolExecutor::class);

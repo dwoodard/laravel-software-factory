@@ -29,7 +29,7 @@ final class CreateCronJob implements FactoryTool
 
     public function description(): string
     {
-        return 'Schedule prompts to run on a cron expression. Give name, schedule and prompt for one, or jobs (up to 5) for several in one call. All are created or none. You may create only a few scheduled jobs per hour.';
+        return 'Schedule prompts to run on a cron expression. Give name, schedule and prompt for one, or jobs (up to 5) for several in one call. All are created or none. You may create only a few scheduled jobs per hour. When you are refused, the error says the time the next one can be created: tell the person that time and do not call this again before it.';
     }
 
     public function readOnly(): bool

@@ -20,6 +20,7 @@ use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
 use App\Tools\ToolRegistry;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
@@ -811,11 +812,8 @@ final class FactoryOperations
     {
         $this->assertSchedule($data['schedule']);
 
-        if ($actor->isAgent()) {
-            $recent = $this->factory->events()->where('kind', 'cron.created')->where('actor', $actor->label())->where('created_at', '>', now()->subHour())->count();
-            if ($recent >= self::AGENT_CRON_CREATES_PER_HOUR) {
-                throw new OperationException('denied', 'Agents may create '.self::AGENT_CRON_CREATES_PER_HOUR.' scheduled jobs per hour. Try again later.');
-            }
+        if ($opens = $this->cronCreateOpensAt($actor)) {
+            throw new OperationException('denied', 'Agents may create '.self::AGENT_CRON_CREATES_PER_HOUR." scheduled jobs per hour and you have used them all. The next one can be created at {$opens->format('H:i')} UTC. Deleting a job does not free a place. Do not try again before then: tell the person the time.");
         }
 
         $job = $this->factory->cronJobs()->create($data);
@@ -825,6 +823,23 @@ final class FactoryOperations
     }
 
     /** @param array{name?: string, schedule?: string, prompt?: string, enabled?: bool} $data */
+    /**
+     * When an agent that has used its creates for the hour may create a scheduled job again, or null when it may now.
+     * The limit counts jobs created, not jobs that exist, so the place that opens first is the one taken by the oldest
+     * of its latest creates, an hour after it. The time is rounded up to the minute, so that minute is always safe.
+     */
+    public function cronCreateOpensAt(Actor $actor): ?Carbon
+    {
+        if (! $actor->isAgent()) {
+            return null;
+        }
+
+        $oldest = $this->factory->events()->where('kind', 'cron.created')->where('actor', $actor->label())->where('created_at', '>', now()->subHour())
+            ->orderByDesc('created_at')->orderByDesc('id')->skip(self::AGENT_CRON_CREATES_PER_HOUR - 1)->value('created_at');
+
+        return $oldest ? Carbon::parse($oldest)->utc()->addHour()->addMinute()->startOfMinute() : null;
+    }
+
     public function cronUpdate(Actor $actor, CronJob $job, array $data): CronJob
     {
         $this->ownCron($job);
