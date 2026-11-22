@@ -87,7 +87,7 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
         if ($run->parent_agent_id === null && str_starts_with($run->spawned_by, 'agent:')) {
             throw new RuntimeException('The agent that started this subagent no longer exists.');
         }
-        $agent = ($run->parentAgent ?? $run->factoryInstance->agents()->orderBy('id')->first()) ?? throw new RuntimeException('This factory has no agent to run the subagent as.');
+        $agent = ($run->parentAgent ?? $run->factoryInstance->lead()) ?? throw new RuntimeException('This factory has no agent to run the subagent as.');
         $agent->instructions = trim(($run->instructions ?: $agent->instructions)."\n\n".self::SUBAGENT_RULES);
         $agent->model = $run->model ?: $agent->model;
         $provider = $agent->provider ?: config('factory.default_provider');

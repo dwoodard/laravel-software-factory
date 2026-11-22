@@ -19,8 +19,11 @@ class ReplyToConversation implements ShouldQueue
 
     public int $timeout = 900;
 
-    /** @param  list<string>  $images  paths of attached pictures on the private disk */
-    public function __construct(public string $conversationId, public int $userId, public string $message, public array $images = []) {}
+    /**
+     * @param  list<string>  $images  paths of attached pictures on the private disk
+     * @param  bool  $handoff  true when the team lead sent this message, so the answer is reported to the lead's conversation
+     */
+    public function __construct(public string $conversationId, public int $userId, public string $message, public array $images = [], public bool $handoff = false) {}
 
     public function handle(AgentRuntimeRegistry $runtimes): void
     {
@@ -35,6 +38,11 @@ class ReplyToConversation implements ShouldQueue
         } catch (Throwable $e) {
             $conversation->update(['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => $e->getMessage()]);
             Activity::record($conversation->factoryInstance, 'conversation.failed', 'The agent could not answer: '.$e->getMessage(), null, "conversation:{$conversation->id}");
+        }
+
+        // Either way the lead hears back, so a failed member never leaves the lead waiting.
+        if ($this->handoff && $conversation->parent_conversation_id) {
+            ReportToLead::dispatch($conversation->id, $this->userId);
         }
     }
 }

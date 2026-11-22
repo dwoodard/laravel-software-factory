@@ -40,7 +40,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 ## Foundation
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
-- [x] Pest, Pint, build and `vue-tsc` working; 176 tests pass
+- [x] Pest, Pint, build and `vue-tsc` working; 277 tests pass
 - [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
 - [x] Renamed `tsf` to `factory` in the project
 - [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`FACTORY_AI_PROVIDER`, `FACTORY_AI_MODEL`, `FACTORY_CONTEXT_WINDOW`), Ollama also available, no paid tokens
@@ -84,7 +84,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Retries: unreadable tool calls and provider overload (with backoff), never after a change was made; rate limits are not retried
 - [x] Recovery for stuck `running` runs and `thinking` conversations (needs the scheduler running)
 - [x] Tool framework: registry, executor (enabled + approved + validated + recorded), context-bound tools; the tool's exact version is matched
-- [x] Tools (18): pages (list, read, write, delete, move, create folder), work items (list, create), scheduled jobs (list, create, delete), settings (get, update, set theme, list models), workspace (list, read, search files)
+- [x] Tools (24, including subagents and team): pages (list, read, write, delete, move, create folder), work items (list, create), scheduled jobs (list, create, delete), settings (get, update, set theme, list models), workspace (list, read, search files)
 - [x] Batch mode on the tools that can take a list (`ids`, `items`, `pages`, `jobs`, `files`, `paths`, `patterns`): all or nothing for changes, per-item errors for reads, shared size budget for reads
 - [x] Tools for one-shot work-item runs (same checks as conversations)
 - [x] Shared operations layer for pages, work items, cron, settings, theme, conversations (people and agents call the same code, with an actor)
@@ -103,6 +103,20 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [ ] Pi Durable runtime
 - [x] Cron jobs per factory (scheduled prompts become work items; needs the scheduler running)
 - [ ] Event-driven triggers
+
+## Agent team (2026-11-22, branch `feature/agent-team`)
+- [x] Each factory's agents are a team: one lead (the first agent) and numbered or named members, each with a handle and a lane
+- [x] Team switcher at the top left of a factory page: backtick opens it, arrows and Enter or 1 to 9 pick an agent, owners add a member; `?m=<handle>` and the session remember the open agent
+- [x] Conversations, settings, tools and the model picker act on the open agent
+- [x] Lead tools: `list_team`, `add_team_member`, `message_team_member` (handoff to a member; the answer is reported back to the lead's conversation)
+- [x] Limits: 8 members per team, 30 handoffs per hour per factory (`config/factory.php`, `team`)
+- [ ] Seen with a real model: a full handoff (lead asks, member answers, lead reports). Checked by tests with a faked model only
+- [ ] Remove or rename a member's handle from the client
+- [ ] Shared chat rooms: several members in one conversation, answering only when addressed
+- [ ] Lead control: the lead tunes a member's settings, interrupts or steers it
+- [ ] Pages per agent (pages are still shared by the whole factory)
+- [ ] Handoffs from scheduled or work-item runs (a handoff needs a conversation with a person today)
+- [ ] Recovery: a member turn that recovery fails is not reported to the lead
 
 ## Admin and realtime
 - [x] Filament resources for all 8 models; panel and Horizon limited to admin emails

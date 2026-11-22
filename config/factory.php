@@ -41,6 +41,11 @@ return [
         // Local models serve one request at a time, so this stays small.
         'max_concurrent' => (int) env('FACTORY_SUBAGENT_MAX_CONCURRENT', 2),
     ],
+    // A factory's team: one lead and its members. Handoffs are counted per factory, so a lead and a member cannot message each other without end.
+    'team' => [
+        'max_members' => (int) env('FACTORY_TEAM_MAX_MEMBERS', 8),
+        'max_handoffs_per_hour' => (int) env('FACTORY_TEAM_MAX_HANDOFFS', 30),
+    ],
     // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
     'codex' => [
         'binary' => env('FACTORY_CODEX_BINARY', 'codex'),

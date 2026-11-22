@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Factories;
 
 use App\Http\Controllers\Controller;
+use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\ToolDefinition;
 use App\Operations\Actor;
@@ -15,6 +16,7 @@ use App\Services\ModelCapabilities;
 use App\Services\ModelCatalog;
 use App\Services\TraceReport;
 use App\Services\UsageReport;
+use App\Support\SelectedAgent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,16 +26,17 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** The four agent controls (context, model, tools, prompt) for a factory's agent. Owners only. */
+/** The four agent controls (context, model, tools, prompt) for the agent a person is looking at: the lead unless they switched. Owners only. */
 class FactorySettingsController extends Controller
 {
     public function agent(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $agent = $factory->agents()->orderBy('id')->first() ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
+        $agent = SelectedAgent::for($request, $factory) ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
+            'lane' => ['sometimes', 'nullable', 'string', 'max:500'],
             'runtime' => ['sometimes', 'in:laravel-ai,codex-cli,claude-cli'],
             'instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
@@ -47,7 +50,7 @@ class FactorySettingsController extends Controller
         ]);
 
         $ops = [];
-        foreach (['name', 'runtime', 'instructions', 'provider', 'model', 'reasoning'] as $key) {
+        foreach (['name', 'lane', 'runtime', 'instructions', 'provider', 'model', 'reasoning'] as $key) {
             if (array_key_exists($key, $data)) {
                 $ops[$key] = $data[$key];
             }
@@ -68,12 +71,12 @@ class FactorySettingsController extends Controller
     }
 
     /** Everything the settings popup shows, as JSON, so the popup can open on any page of the app. */
-    public function bundle(FactoryInstance $factory): JsonResponse
+    public function bundle(Request $request, FactoryInstance $factory): JsonResponse
     {
         Gate::authorize('view', $factory);
 
         return response()->json([
-            'settings' => self::payload($factory),
+            'settings' => self::payload($factory, SelectedAgent::for($request, $factory)),
             'approvals' => FactoryController::approvalsPayload($factory),
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),
@@ -98,7 +101,7 @@ class FactorySettingsController extends Controller
     public function tools(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $agent = $factory->agents()->orderBy('id')->first() ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
+        $agent = SelectedAgent::for($request, $factory) ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
         $data = $request->validate(['tools' => ['present', 'array'], 'tools.*.id' => ['required', 'integer', 'exists:factory_tools,id'], 'tools.*.enabled' => ['sometimes', 'boolean']]);
 
         $sync = [];
@@ -141,14 +144,14 @@ class FactorySettingsController extends Controller
     }
 
     /** @return array<string, mixed> */
-    public static function payload(FactoryInstance $factory): array
+    public static function payload(FactoryInstance $factory, ?Agent $agent = null): array
     {
-        $agent = $factory->agents()->orderBy('id')->first();
+        $agent ??= $factory->lead();
         $enabled = $agent ? DB::table('factory_agent_tool')->where('agent_id', $agent->id)->pluck('enabled', 'tool_id')->all() : [];
 
         return [
             'agent' => $agent ? [
-                'name' => $agent->name, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
+                'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
                 'defaults' => ['provider' => config('factory.default_provider'), 'model' => config('factory.default_model')],
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
                 'context' => ($agent->context ?? []) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'],

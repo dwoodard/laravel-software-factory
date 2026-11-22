@@ -29,7 +29,12 @@ class FactoryAgent implements Agent, Conversational, HasTools
 
     public function instructions(): string
     {
-        return (string) $this->record->instructions;
+        // A subagent is a one-off borrowing the record. It is not on the team, so it is told nothing about it.
+        if ($this->context?->subagentRun || ! $this->record->exists) {
+            return (string) $this->record->instructions;
+        }
+
+        return trim($this->record->instructions."\n\n".$this->record->teamRules());
     }
 
     /**

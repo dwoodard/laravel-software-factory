@@ -10,6 +10,7 @@ use App\Http\Controllers\Factories\ModelLoadController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
 use App\Http\Controllers\Factories\SubagentController;
+use App\Http\Controllers\Factories\TeamController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'Welcome')->name('home');
@@ -24,6 +25,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations', [ConversationController::class, 'store'])->name('factory.conversations.store');
         Route::post('conversations/{conversation}/messages', [ConversationController::class, 'message'])->name('factory.conversations.message');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');
+        Route::post('team', [TeamController::class, 'store'])->name('factory.team.store');
         Route::patch('agent', [FactorySettingsController::class, 'agent'])->name('factory.agent');
         Route::get('settings', [FactorySettingsController::class, 'bundle'])->name('factory.settings');
         Route::patch('theme', [FactorySettingsController::class, 'theme'])->name('factory.theme');

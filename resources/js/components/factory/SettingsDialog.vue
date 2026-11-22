@@ -66,7 +66,7 @@ const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'tools', 'cron
 const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
 watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
 
-const form = ref({ name: '', runtime: 'laravel-ai', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
+const form = ref({ name: '', lane: '', runtime: 'laravel-ai', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
 type ModelOption = { id: string; tools: boolean | null; vision?: boolean | null; loaded?: boolean | null; context?: number | null };
@@ -80,7 +80,7 @@ watch(
     (a) => {
         if (!a) return;
         form.value = {
-            name: a.name, runtime: a.runtime, instructions: a.instructions ?? '', provider: a.provider ?? '', model: a.model ?? '', reasoning: a.reasoning ?? '',
+            name: a.name, lane: a.lane ?? '', runtime: a.runtime, instructions: a.instructions ?? '', provider: a.provider ?? '', model: a.model ?? '', reasoning: a.reasoning ?? '',
             window: a.context.window, compact: a.context.compact_at_pct, force: a.context.force_at_pct, bar: a.context.bar,
         };
     },
@@ -227,7 +227,7 @@ const err = (key: string) => props.errors[key];
     <Dialog v-model:open="open">
         <DialogContent class="max-h-[85vh] w-[min(56rem,95vw)] max-w-none overflow-hidden p-0 sm:max-w-none" @close-auto-focus.prevent>
             <DialogHeader class="border-b px-6 py-4">
-                <DialogTitle>{{ factoryName ? `Settings · ${factoryName}` : 'Settings' }}</DialogTitle>
+                <DialogTitle>{{ factoryName ? `Settings · ${factoryName}` : 'Settings' }}<span v-if="settings?.agent" class="font-normal text-muted-foreground"> · {{ settings.agent.name }} ({{ settings.agent.role === 'lead' ? 'lead' : settings.agent.handle }})</span></DialogTitle>
             </DialogHeader>
 
             <div class="grid min-h-[28rem] grid-cols-[11rem_minmax(0,1fr)]">
@@ -254,8 +254,11 @@ const err = (key: string) => props.errors[key];
                     <p v-if="Object.keys(errors).length" class="mb-4 text-destructive">{{ Object.values(errors)[0] }}</p>
 
                     <!-- Agent: name and prompts -->
-                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name, instructions: form.instructions })">
+                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name, lane: form.lane || null, instructions: form.instructions })">
                         <label class="block">Name<input v-model="form.name" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
+                        <label class="block">Lane (the kind of work this agent owns. The lead reads it to decide who gets what)
+                            <textarea v-model="form.lane" rows="2" maxlength="500" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
+                        </label>
                         <label class="block">System prompt (the agent's mission, instructions and boundaries)
                             <textarea v-model="form.instructions" rows="14" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
                         </label>

@@ -11,6 +11,7 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\ImageUploads;
+use App\Support\SelectedAgent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -23,7 +24,7 @@ class ConversationController extends Controller
         Gate::authorize('view', $factory);
 
         try {
-            $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($request->user()));
+            $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($request->user()), SelectedAgent::for($request, $factory));
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
         }

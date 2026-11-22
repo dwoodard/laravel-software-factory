@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 final class FactoryInstance extends Model implements ProjectScoped
 {
@@ -64,6 +65,12 @@ final class FactoryInstance extends Model implements ProjectScoped
         return $this->hasMany(Conversation::class, 'factory_id');
     }
 
+    /** The agent a person talks to by default, and the one that runs work nobody named an agent for. */
+    public function lead(): ?Agent
+    {
+        return $this->agents()->orderByRaw('role = ? desc', [Agent::LEAD])->orderBy('id')->first();
+    }
+
     /** Give a new factory an agent built from the configured defaults, or from a preset's agent and prompt. */
     public function createDefaultAgent(?string $preset = null): Agent
     {
@@ -76,11 +83,27 @@ final class FactoryInstance extends Model implements ProjectScoped
         }
 
         $agent = $this->agents()->create($values);
-        $agent->tools()->sync(
-            ToolDefinition::query()->when(! in_array('*', config('factory.default_tools'), true), fn ($q) => $q->whereIn('name', [...config('factory.default_tools'), ...($preset ? AgentPresets::get($preset)['tools'] ?? [] : [])]))->pluck('id')->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all()
-        );
+        $agent->tools()->sync($this->defaultToolIds($preset ? AgentPresets::get($preset)['tools'] ?? [] : [], team: $agent->isLead())->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
 
         return $agent;
+    }
+
+    /**
+     * The tools a new agent of this factory starts with. A member never gets the team tools. The lead gets them unless
+     * the operator limited the defaults to a list that leaves them out.
+     *
+     * @param  list<string>  $extra  tool names to add when the defaults are a fixed list
+     * @return Collection<int, int>
+     */
+    public function defaultToolIds(array $extra = [], bool $team = false): Collection
+    {
+        ToolRegistry::sync();
+        $defaults = config('factory.default_tools');
+
+        return ToolDefinition::query()
+            ->when(! in_array('*', $defaults, true), fn ($q) => $q->whereIn('name', [...$defaults, ...$extra]))
+            ->when(! $team, fn ($q) => $q->whereNotIn('name', ToolRegistry::TEAM))
+            ->pluck('id');
     }
 
     /** @return HasMany<FactoryEvent, $this> */

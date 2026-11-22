@@ -12,6 +12,7 @@ use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\SubagentRun;
 use App\Models\ToolDefinition;
+use App\Models\User;
 use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
@@ -320,14 +321,15 @@ final class FactoryOperations
 
     // --- conversations -------------------------------------------------------------------------------------
 
-    /** Start a conversation with this factory's agent. A person starts it, so their name is on it. */
-    public function conversationStart(Actor $actor): Conversation
+    /** Start a conversation with one of this factory's agents: the lead unless another is named. A person starts it, so their name is on it. */
+    public function conversationStart(Actor $actor, ?Agent $agent = null): Conversation
     {
         $user = $actor->user ?? throw new OperationException('denied', 'Only a person can start a conversation.');
-        $agent = $this->factory->agents()->orderBy('id')->first() ?? throw new OperationException('invalid', 'This factory has no agent yet.');
+        $agent && $this->ownAgent($agent);
+        $agent ??= $this->factory->lead() ?? throw new OperationException('invalid', 'This factory has no agent yet.');
 
         // Starting again while the last one is still empty gives that one back, so empty conversations do not pile up.
-        $empty = $this->factory->conversations()->where('started_by_user_id', $user->id)->where('title', 'New conversation')->where('turn_status', 'idle')->orderByDesc('created_at')->get()
+        $empty = $this->factory->conversations()->where('agent_id', $agent->id)->whereNull('parent_conversation_id')->where('started_by_user_id', $user->id)->where('title', 'New conversation')->where('turn_status', 'idle')->orderByDesc('created_at')->get()
             ->first(fn (Conversation $c) => ! DB::table('agent_conversation_messages')->where('conversation_id', $c->id)->exists());
         if ($empty) {
             return $empty;
@@ -357,17 +359,118 @@ final class FactoryOperations
             }
         }
 
+        $this->claimTurn($conversation, $message, 'The agent is still answering the last message.');
+
+        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images);
+        $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
+    }
+
+    /** Only one answer is in progress in a conversation. Whoever sets it to thinking owns the next turn. */
+    private function claimTurn(Conversation $conversation, string $message, string $busy): void
+    {
         $claimed = Conversation::query()->whereKey($conversation->id)->where('turn_status', '!=', 'thinking')->update([
             'turn_status' => 'thinking', 'pending_input' => $message, 'turn_error' => null,
             'title' => $conversation->title === 'New conversation' ? Str::limit($message, 60) : $conversation->title,
         ]);
 
         if ($claimed !== 1) {
-            throw new OperationException('invalid', 'The agent is still answering the last message.');
+            throw new OperationException('invalid', $busy);
+        }
+    }
+
+    // --- team ----------------------------------------------------------------------------------------------
+
+    /** What the lead's handoff looks like to the member. The Agent pane reads it back to show who sent it. */
+    public const HANDOFF = '[Handoff from your team lead, %s. Do this work and answer with the result.]';
+
+    /** @return Collection<int, Agent> the lead first, then members in the order they joined */
+    public function team()
+    {
+        return $this->factory->agents()->orderByRaw('role = ? desc', [Agent::LEAD])->orderBy('id')->get();
+    }
+
+    public function teamFind(string $handle): Agent
+    {
+        return $this->factory->agents()->where('handle', $handle)->first() ?? throw new OperationException('not_found', "No team member is called \"{$handle}\". Call list_team to see the handles.");
+    }
+
+    /**
+     * Add a member to the team. An agent may only do this as the lead. The member starts with the factory's default
+     * tools and none of the team tools, and with the lead's model so the team behaves alike until someone tunes it.
+     *
+     * @param  array{name?: string|null, lane?: string|null, instructions?: string|null}  $data
+     */
+    public function teamAdd(Actor $actor, array $data): Agent
+    {
+        if ($actor->isAgent() && ! $actor->agent?->isLead()) {
+            throw new OperationException('denied', 'Only the team lead can add a member.');
         }
 
-        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images);
-        $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
+        $max = (int) config('factory.team.max_members');
+        $lead = $this->factory->lead();
+
+        $member = DB::transaction(function () use ($data, $max, $lead) {
+            // Count and create under a lock on the factory row, so two adds cannot both take the last place or the same handle.
+            FactoryInstance::query()->whereKey($this->factory->id)->lockForUpdate()->first();
+            $members = $this->factory->agents()->where('role', Agent::MEMBER)->count();
+            if ($members >= $max) {
+                throw new OperationException('denied', "A team has at most {$max} members.");
+            }
+
+            $handle = Agent::nextHandle($this->factory->id);
+            $name = trim((string) ($data['name'] ?? '')) ?: 'Member '.substr($handle, 7);
+            $slug = Str::slug($name);
+            if ($slug !== '' && $slug !== Agent::LEAD && ! $this->factory->agents()->where('handle', $slug)->exists()) {
+                $handle = Str::limit($slug, 40, '');
+            }
+
+            $inherit = $lead && $lead->runtime === 'laravel-ai' ? ['provider' => $lead->provider, 'model' => $lead->model, 'reasoning' => $lead->reasoning, 'context' => $lead->context] : [];
+            $member = $this->factory->agents()->create($inherit + [
+                'role' => Agent::MEMBER, 'handle' => $handle, 'name' => $name, 'lane' => trim((string) ($data['lane'] ?? '')) ?: null,
+                'instructions' => trim((string) ($data['instructions'] ?? '')) ?: config('factory.default_agent.instructions'),
+            ] + array_intersect_key(config('factory.default_agent'), array_flip(['runtime', 'provider', 'model'])));
+            $member->tools()->sync($this->factory->defaultToolIds()->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
+
+            return $member;
+        });
+        $this->record($actor, 'team.added', "Team member added: {$member->name} ({$member->handle})".($member->lane ? ', lane: '.Str::limit($member->lane, 80) : ''), "agent:{$member->id}");
+
+        return $member;
+    }
+
+    /**
+     * The lead hands a message to a member. It goes into a conversation between the two, opened from the lead's own
+     * conversation and reused for later handoffs from it, so the member keeps what it was told before. This returns at
+     * once: the member answers in its own turn and the answer is reported to the lead's conversation.
+     */
+    public function teamMessage(Actor $actor, Agent $member, string $message, Conversation $from, User $user): Conversation
+    {
+        $lead = $actor->agent;
+        if (! $lead?->isLead()) {
+            throw new OperationException('denied', 'Only the team lead can hand work to a member.');
+        }
+        $this->ownAgent($lead);
+        $this->ownAgent($member);
+        if ($member->isLead() || $from->factory_id !== $this->factory->id || $from->agent_id !== $lead->id) {
+            throw new OperationException('invalid', 'Hand work to a member, from your own conversation.');
+        }
+
+        $max = (int) config('factory.team.max_handoffs_per_hour');
+        if ($this->factory->events()->where('kind', 'team.handoff')->where('created_at', '>', now()->subHour())->count() >= $max) {
+            throw new OperationException('denied', "A team may make {$max} handoffs per hour. Tell the person and try again later.");
+        }
+
+        $conversation = $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('created_at')->first();
+        if (! $conversation) {
+            $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
+            app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
+        }
+
+        $this->claimTurn($conversation, $message, "{$member->handle} is still working on the last handoff. Its answer will arrive as a message.");
+        ReplyToConversation::dispatch($conversation->id, $user->id, sprintf(self::HANDOFF, $lead->name)."\n".$message, [], true);
+        $this->record($actor, 'team.handoff', "Handed to {$member->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
+
+        return $conversation;
     }
 
     // --- agent settings ------------------------------------------------------------------------------------
@@ -379,7 +482,7 @@ final class FactoryOperations
         $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
 
         return [
-            'name' => $agent->name, 'instructions' => $agent->instructions,
+            'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'instructions' => $agent->instructions,
             'provider' => $agent->provider ?: config('factory.default_provider'), 'model' => $agent->model ?: config('factory.default_model'),
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
             'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'],
@@ -388,7 +491,7 @@ final class FactoryOperations
     }
 
     /**
-     * Keys: name, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar.
+     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar.
      * Whether an agent may do this is decided by whether it has the update_settings tool enabled, not per change.
      * The exception is the runtime: a CLI runtime runs outside the factory's tool checks, so an agent needs a person's approval for that exact switch.
      *
@@ -420,7 +523,7 @@ final class FactoryOperations
             }
         }
 
-        $agent->update(array_intersect_key($data, array_flip(['name', 'instructions', 'provider', 'model', 'reasoning', 'runtime'])) + ['context' => $context]);
+        $agent->update(array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning', 'runtime'])) + ['context' => $context]);
         $this->record($actor, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)));
 
         return $agent;

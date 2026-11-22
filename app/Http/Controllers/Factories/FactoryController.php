@@ -13,6 +13,7 @@ use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
 use App\Services\ModelCatalog;
 use App\Support\MessagePresenter;
+use App\Support\SelectedAgent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -74,18 +75,36 @@ class FactoryController extends Controller
     {
         Gate::authorize('view', $factory);
 
-        $conversations = $factory->conversations()->orderByDesc('updated_at')->get();
-        $conversation = $request->query('conversation')
-            ? $conversations->firstWhere('id', $request->query('conversation'))
-            : $conversations->first();
+        $all = $factory->conversations()->orderByDesc('updated_at')->get();
+        $team = FactoryOperations::for($factory)->team();
+
+        // A conversation named in the link decides the agent, so a link to a member's handoff opens that member.
+        $named = $request->query('conversation') ? $all->firstWhere('id', $request->query('conversation')) : null;
+        $agent = ($named ? $team->firstWhere('id', $named->agent_id) : null) ?? SelectedAgent::for($request, $factory);
+        $agent && SelectedAgent::remember($request, $factory, $agent);
+
+        // Conversations whose agent is gone are kept with the lead, so nothing a person wrote disappears.
+        $conversations = $all->filter(fn (Conversation $c) => $c->agent_id === $agent?->id || ($agent?->isLead() && ! $team->contains('id', $c->agent_id)))->values();
+        $conversation = $named ?? $conversations->first();
 
         $items = $factory->workItems()->with('runs:id,work_item_id,status')->orderByDesc('id')->get();
         $item = $request->query('item') ? $items->firstWhere('id', (int) $request->query('item')) : null;
-        $agent = $factory->agents()->orderBy('id')->first();
 
         return Inertia::render('factories/Show', [
             'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name],
             'agent' => $agent ? self::agentSummary($agent) : null,
+            'team' => $team->map(fn (Agent $a) => [
+                'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane,
+                'model' => $a->runtime === 'laravel-ai' ? ($a->model ?: config('factory.default_model')) : $a->runtime,
+                'working' => $all->contains(fn (Conversation $c) => $c->agent_id === $a->id && $c->turn_status === 'thinking'),
+                'conversations' => $all->where('agent_id', $a->id)->count(),
+                'current' => $a->id === $agent?->id,
+            ])->values(),
+            'teamLimit' => (int) config('factory.team.max_members'),
+            'handoffs' => $all->whereNotNull('parent_conversation_id')->take(30)->map(fn (Conversation $c) => [
+                'id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status, 'at' => $c->updated_at?->toIso8601String(),
+                'member' => ($member = $team->firstWhere('id', $c->agent_id)) ? $member->name : 'Removed member', 'handle' => $member?->handle,
+            ])->values(),
             'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
@@ -96,7 +115,7 @@ class FactoryController extends Controller
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme(),
-            'active' => $conversations->contains('turn_status', 'thinking')
+            'active' => $all->contains('turn_status', 'thinking')
                 || $items->contains(fn (WorkItem $w) => $w->runs->contains(fn ($r) => in_array($r->status, ['pending', 'running'], true))),
         ]);
     }
@@ -147,14 +166,16 @@ class FactoryController extends Controller
      */
     public static function agentSummary(Agent $agent): array
     {
+        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane];
+
         if ($agent->runtime !== 'laravel-ai') {
-            return ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];
+            return $who + ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];
         }
 
         $provider = $agent->provider ?: config('factory.default_provider');
         $model = $agent->model ?: config('factory.default_model');
 
-        return ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $provider, 'model' => $model, 'vision' => app(ModelCatalog::class)->visionOf((string) $provider, $model)];
+        return $who + ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => $provider, 'model' => $model, 'vision' => app(ModelCatalog::class)->visionOf((string) $provider, $model)];
     }
 
     /** @return array<string, mixed> */

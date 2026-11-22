@@ -14,7 +14,7 @@ class StartWorkItemRun
     public function handle(WorkItem $workItem, ?User $user, ?int $agentId = null): ?WorkflowRun
     {
         $agents = $workItem->factoryInstance->agents();
-        $agent = $agentId ? $agents->whereKey($agentId)->first() : $agents->orderBy('id')->first();
+        $agent = $agentId ? $agents->whereKey($agentId)->first() : $workItem->factoryInstance->lead();
 
         if (! $agent) {
             return null;

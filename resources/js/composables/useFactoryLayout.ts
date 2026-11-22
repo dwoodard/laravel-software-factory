@@ -48,6 +48,7 @@ export const HOTKEYS: [string, string][] = [
     ['[', 'Show or hide the resources pane'],
     ['\\', 'Show or hide the focus pane'],
     [']', 'Show or hide the agent pane'],
+    ['`', 'Open the agent team: switch agents or add a member'],
     ['1 to 9', 'Open the Nth page'],
     ["'", 'Close the open page or work item'],
     ['/', 'Go to the message box'],

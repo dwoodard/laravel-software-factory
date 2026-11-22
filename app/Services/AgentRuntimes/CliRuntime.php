@@ -31,7 +31,10 @@ abstract class CliRuntime implements AgentRuntime
     /** The agent's own instructions, then what it is and is not able to do here. */
     final protected function instructions(Agent $agent): string
     {
-        return trim(trim((string) $agent->instructions)."\n\n".self::NOTE);
+        // A member is told its lane. The lead's team rules are about tools a CLI agent does not have, so it gets none.
+        $team = $agent->exists && ! $agent->isLead() ? "\n\n".$agent->teamRules() : '';
+
+        return trim(trim((string) $agent->instructions).$team."\n\n".self::NOTE);
     }
 
     /** The command a person runs in a terminal, as the server user, to sign this CLI in. */

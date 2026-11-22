@@ -1,0 +1,64 @@
+<?php
+
+namespace App\Tools\Platform\Team;
+
+use App\Models\Agent;
+use App\Operations\FactoryOperations;
+use App\Tools\FactoryTool;
+use App\Tools\ToolContext;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+
+final class ListTeam implements FactoryTool
+{
+    public static function name(): string
+    {
+        return 'list_team';
+    }
+
+    public function version(): string
+    {
+        return '1.0.0';
+    }
+
+    public function group(): string
+    {
+        return 'Team';
+    }
+
+    public function description(): string
+    {
+        return "List this factory's team: the lead and each member, with the handle to address it by, its lane, its model and whether it is working now.";
+    }
+
+    public function readOnly(): bool
+    {
+        return true;
+    }
+
+    /** @return array<string, mixed> */
+    public function schema(JsonSchema $schema): array
+    {
+        return [];
+    }
+
+    /** @return array<string, mixed> */
+    public function rules(): array
+    {
+        return [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    public function handle(ToolContext $context, array $input): array
+    {
+        $busy = $context->factory->conversations()->where('turn_status', 'thinking')->pluck('agent_id')->all();
+
+        return ['team' => FactoryOperations::for($context->factory)->team()->map(fn (Agent $a) => [
+            'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane,
+            'model' => $a->model ?: config('factory.default_model'), 'status' => in_array($a->id, $busy, true) ? 'working' : 'idle',
+            'you' => $a->id === $context->agent->id,
+        ])->all()];
+    }
+}

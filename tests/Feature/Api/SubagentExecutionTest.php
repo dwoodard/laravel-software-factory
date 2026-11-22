@@ -591,7 +591,7 @@ test('the chat shows a finished subagent result as coming from the subagent, not
         ->where('conversation.messages.0.subagent', true)
         ->where('conversation.messages.1.subagent', false)
         ->where('conversation.messages.0.content', "Found 8 pages.\n\n| ID |\n| 4 |")
-        ->where('conversation.messages.1.author', 'Agent'));
+        ->where('conversation.messages.1.author', $agent->name));
 });
 
 test('a stopped subagent is labelled with how it ended, and a person cannot pass their own text off as a subagent', function () {

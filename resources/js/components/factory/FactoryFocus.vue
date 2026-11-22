@@ -9,13 +9,14 @@ import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { buildFrameHtml, isFrameEscape, parseFrameMessage } from '@/lib/frame';
 import { plainTitle } from '@/lib/markdown';
-import type { AgentSummary, FactorySummary, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
+import type { AgentSummary, FactorySummary, Handoff, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
     factory: FactorySummary;
     agent: AgentSummary | null;
     workItems: WorkItemSummary[];
+    handoffs: Handoff[];
     item: SelectedItem | null;
     page: PageView | null;
 }>();
@@ -136,13 +137,29 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
             <p class="text-sm text-muted-foreground">{{ factory.project }} · {{ factory.lifecycle }} · {{ factory.status }}</p>
             <p v-if="factory.mission" class="mt-4 text-sm">{{ factory.mission }}</p>
             <dl v-if="agent" class="mt-6 grid max-w-md grid-cols-[8rem_1fr] gap-y-1 text-sm">
-                <dt class="text-muted-foreground">Agent</dt><dd>{{ agent.name }}</dd>
+                <dt class="text-muted-foreground">Agent</dt><dd>{{ agent.name }} <span class="text-muted-foreground">· {{ agent.role === 'lead' ? 'team lead' : agent.handle }}</span></dd>
+                <dt v-if="agent.lane" class="text-muted-foreground">Lane</dt><dd v-if="agent.lane">{{ agent.lane }}</dd>
                 <dt class="text-muted-foreground">Runtime</dt><dd>{{ agent.runtime }}</dd>
                 <dt class="text-muted-foreground">Model</dt><dd>{{ agent.provider }} {{ agent.model }}</dd>
                 <dt class="text-muted-foreground">Work items</dt><dd>{{ workItems.length }}</dd>
             </dl>
             <p v-else class="mt-6 text-sm text-destructive">This factory has no agent yet.</p>
-            <p class="mt-8 text-sm text-muted-foreground">Select a work item on the left, or talk to the agent on the right.</p>
+
+            <template v-if="agent?.role === 'lead'">
+                <h3 class="mt-8 mb-2 text-sm font-semibold">Handoffs</h3>
+                <p v-if="!handoffs.length" class="max-w-md text-sm text-muted-foreground">
+                    Ask the lead to get the team working. It hands work to the member whose lane fits, and every handoff shows up here as a conversation.
+                </p>
+                <ul v-else class="max-w-xl divide-y rounded-lg border text-sm">
+                    <li v-for="h in handoffs" :key="h.id">
+                        <Link :href="`${base}?conversation=${h.id}`" class="flex items-center justify-between gap-3 px-3 py-2 hover:bg-muted">
+                            <span class="min-w-0"><span class="font-medium">{{ h.member }}</span> <span class="text-muted-foreground">· {{ plainTitle(h.title) }}</span></span>
+                            <span class="shrink-0 text-xs text-muted-foreground">{{ h.turn_status === 'thinking' ? 'working…' : h.turn_status === 'failed' ? 'failed' : ago(h.at) }}</span>
+                        </Link>
+                    </li>
+                </ul>
+            </template>
+            <p class="mt-8 text-sm text-muted-foreground">Select a work item on the left, or talk to {{ agent?.name ?? 'the agent' }} on the right. Press ` to switch agents.</p>
         </div>
     </section>
 </template>

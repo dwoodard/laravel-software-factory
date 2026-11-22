@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { router } from '@inertiajs/vue3';
+import { computed, nextTick, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import type { TeamMember } from '@/types/factory';
+
+const open = defineModel<boolean>('open', { required: true });
+
+const props = defineProps<{
+    base: string;
+    factoryName: string;
+    team: TeamMember[];
+    limit: number;
+    canManage: boolean;
+}>();
+const emit = defineEmits<{ select: [handle: string] }>();
+
+// One colour per place on the team, so an agent looks the same in the chip, the dots and its card.
+const COLORS = ['#f472b6', '#2dd4bf', '#60a5fa', '#a78bfa', '#fbbf24', '#34d399', '#fb923c', '#22d3ee', '#e879f9'];
+const color = (index: number) => COLORS[index % COLORS.length];
+
+const current = computed(() => Math.max(0, props.team.findIndex((m) => m.current)));
+const at = ref(0);
+const cards = ref<HTMLElement[]>([]);
+const adding = ref(false);
+const form = ref({ name: '', lane: '' });
+const members = computed(() => props.team.filter((m) => m.role !== 'lead').length);
+
+watch(open, (isOpen) => {
+    if (!isOpen) return;
+    at.value = current.value;
+    adding.value = false;
+    void nextTick(() => cards.value[at.value]?.focus());
+});
+
+const move = (by: number) => {
+    at.value = (at.value + by + props.team.length) % props.team.length;
+    cards.value[at.value]?.focus();
+};
+const pick = (index: number) => {
+    const member = props.team[index];
+    if (!member) return;
+    open.value = false;
+    if (!member.current) emit('select', member.handle);
+};
+
+// Keys stop here so the page's own hotkeys (page numbers, settings letters) stay quiet while the team is open.
+function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') return;
+    e.stopPropagation();
+    if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
+    else if (e.key === 'Enter') pick(at.value);
+    else if (/^[1-9]$/.test(e.key)) pick(Number(e.key) - 1);
+    else if (e.key === '`' || e.key === '~') open.value = false;
+    else return;
+
+    e.preventDefault();
+}
+
+const add = () =>
+    router.post(`${props.base}/team`, form.value, {
+        onSuccess: () => {
+            toast.success(`${form.value.name.trim() || 'A member'} joined the team.`);
+            form.value = { name: '', lane: '' };
+            open.value = false;
+        },
+        onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not add a member.')),
+    });
+</script>
+
+<template>
+    <button
+        type="button"
+        class="flex items-center gap-2 rounded-md border px-1.5 py-0.5 hover:bg-muted"
+        title="Switch agent (`)"
+        aria-label="Switch agent"
+        data-testid="team-switcher"
+        @click="open = true"
+    >
+        <span class="rounded px-1.5 py-0.5 text-xs font-semibold text-black" :style="{ backgroundColor: color(current) }">{{ team[current]?.name ?? 'No agent' }}</span>
+        <span class="flex items-center gap-1" aria-hidden="true">
+            <span
+                v-for="(m, i) in team"
+                :key="m.handle"
+                class="size-2 rounded-full border"
+                :class="{ 'animate-pulse': m.working }"
+                :style="{ borderColor: color(i), backgroundColor: m.current || m.working ? color(i) : 'transparent' }"
+            />
+        </span>
+    </button>
+
+    <Dialog v-model:open="open">
+        <DialogContent class="max-h-[85vh] w-[min(40rem,95vw)] max-w-none gap-3 overflow-y-auto sm:max-w-none" @keydown="onKey" @open-auto-focus.prevent>
+            <div>
+                <p class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Agent team</p>
+                <DialogTitle>{{ factoryName }}</DialogTitle>
+                <DialogDescription class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                    <kbd class="rounded border px-1 font-mono">↑</kbd><kbd class="rounded border px-1 font-mono">↓</kbd> move
+                    <kbd class="rounded border px-1 font-mono">Enter</kbd> open
+                    <template v-if="team.length > 1"><kbd class="rounded border px-1 font-mono">1</kbd> to <kbd class="rounded border px-1 font-mono">{{ Math.min(9, team.length) }}</kbd> open an agent</template>
+                    <kbd class="rounded border px-1 font-mono">Esc</kbd> close
+                </DialogDescription>
+            </div>
+
+            <ul class="space-y-2">
+                <li v-for="(m, i) in team" :key="m.handle">
+                    <button
+                        :ref="(el) => el && (cards[i] = el as HTMLElement)"
+                        type="button"
+                        class="w-full rounded-lg border p-3 text-left outline-none transition-colors hover:bg-muted/60"
+                        :style="at === i ? { borderColor: color(i), boxShadow: `0 0 0 1px ${color(i)}` } : {}"
+                        :aria-current="m.current ? 'true' : undefined"
+                        @focus="at = i"
+                        @mouseenter="at = i"
+                        @click="pick(i)"
+                    >
+                        <span class="flex items-center justify-between gap-3 text-sm">
+                            <span class="flex min-w-0 items-center gap-2">
+                                <span class="rounded px-1.5 py-0.5 text-xs font-semibold text-black" :style="{ backgroundColor: color(i) }">{{ m.role === 'lead' ? 'Lead' : m.handle }}</span>
+                                <kbd v-if="i < 9" class="rounded border px-1 font-mono text-[10px] text-muted-foreground">{{ i + 1 }}</kbd>
+                                <span class="truncate font-semibold">{{ m.name }}</span>
+                                <span v-if="m.current" class="text-xs text-muted-foreground">open now</span>
+                            </span>
+                            <span class="shrink-0 text-xs" :class="m.working ? 'text-foreground' : 'text-muted-foreground'">{{ m.working ? 'Working…' : 'Idle' }}</span>
+                        </span>
+                        <span class="mt-1.5 block text-sm text-muted-foreground">
+                            {{ m.lane ?? (m.role === 'lead' ? 'Talks with you, hands work to the member whose lane fits, and reports back.' : 'No lane yet. Give it one in Settings, Agent.') }}
+                        </span>
+                        <span class="mt-1.5 block text-xs text-muted-foreground">{{ m.model ?? 'No model set' }} · {{ m.conversations }} conversation{{ m.conversations === 1 ? '' : 's' }}</span>
+                    </button>
+                </li>
+            </ul>
+
+            <template v-if="canManage">
+                <form v-if="adding" class="space-y-2 rounded-lg border border-dashed p-3 text-sm" @submit.prevent="add">
+                    <label class="block">Name
+                        <input v-model="form.name" maxlength="60" placeholder="Member name, such as API keeper" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
+                    </label>
+                    <label class="block">Lane (the kind of work this member owns)
+                        <textarea v-model="form.lane" rows="2" maxlength="500" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
+                    </label>
+                    <div class="flex gap-2">
+                        <Button type="submit" size="sm">Add member</Button>
+                        <Button type="button" size="sm" variant="ghost" @click="adding = false">Cancel</Button>
+                    </div>
+                </form>
+                <Button v-else-if="members < limit" variant="outline" size="sm" class="justify-self-start" @click="adding = true">Add a member</Button>
+                <p v-else class="text-xs text-muted-foreground">This team is full ({{ limit }} members).</p>
+            </template>
+            <p class="text-xs text-muted-foreground">The lead can also add members and hand them work when you ask it to.</p>
+        </DialogContent>
+    </Dialog>
+</template>

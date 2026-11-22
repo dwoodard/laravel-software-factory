@@ -2,13 +2,14 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, onBeforeUnmount, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
+import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
 import { registerCommands, useCommandPalette } from '@/composables/useCommandPalette';
 import { SPLIT, useFactoryLayout } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
@@ -19,9 +20,11 @@ import type {
     Conversation,
     ConversationSummary,
     FactorySummary,
+    Handoff,
     PageNode,
     PageView,
     SelectedItem,
+    TeamMember,
     WorkItemSummary,
 } from '@/types/factory';
 
@@ -34,6 +37,9 @@ defineOptions({
 const props = defineProps<{
     factory: FactorySummary;
     agent: AgentSummary | null;
+    team: TeamMember[];
+    teamLimit: number;
+    handoffs: Handoff[];
     can: { manage: boolean };
     conversations: ConversationSummary[];
     conversation: Conversation | null;
@@ -73,7 +79,7 @@ const columns = computed(() => {
 
 // What the page needs again after something changed.
 const liveProps = () => [
-    'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active',
+    'agent', 'team', 'handoffs', 'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active',
 ];
 const refresh = () => router.reload({ only: liveProps() });
 
@@ -95,11 +101,20 @@ onBeforeUnmount(() => delete document.documentElement.dataset.theme);
 
 const palette = useCommandPalette();
 
+// The team switcher. Switching keeps the open page or work item and shows the other agent's conversations.
+const teamOpen = ref(false);
+const switchAgent = (handle: string) =>
+    router.get(base.value, { m: handle, ...(props.page ? { page: props.page.id } : {}), ...(props.selectedItem ? { item: props.selectedItem.id } : {}) });
+
 const cid = () => (props.conversation ? { conversation: props.conversation.id } : {});
 
 const commands = computed<Command[]>(() => {
     const list: Command[] = [];
 
+    list.push({ id: 'team:open', group: 'Team', label: 'Switch agent', hint: '`', run: () => (teamOpen.value = true) });
+    for (const m of props.team.filter((t) => !t.current)) {
+        list.push({ id: `team:${m.handle}`, group: 'Team', label: `Open ${m.name}`, hint: m.role === 'lead' ? 'lead' : m.handle, run: () => switchAgent(m.handle) });
+    }
     list.push({ id: 'conv:new', group: 'Conversation', label: 'New conversation', run: () => router.post(`${base.value}/conversations`) });
     for (const c of props.conversations) {
         list.push({ id: `conv:${c.id}`, group: 'Conversation', label: c.title, run: () => router.get(base.value, { conversation: c.id }) });
@@ -139,9 +154,10 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
     // Esc drops focus from anything (field, button, link) so the hotkeys work again.
     if (e.key === 'Escape') return el !== document.body && el.blur();
-    if (typing || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable) return;
+    if (typing || teamOpen.value || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable) return;
 
-    if (e.key === '[') panels.value.list = !panels.value.list;
+    if (e.key === '`' || e.key === '~') teamOpen.value = true;
+    else if (e.key === '[') panels.value.list = !panels.value.list;
     else if (e.key === '\\') panels.value.focus = !panels.value.focus;
     else if (e.key === ']') panels.value.agent = !panels.value.agent;
     else if (e.key === "'") router.get(base.value, props.conversation ? { conversation: props.conversation.id } : {});
@@ -161,7 +177,10 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
     <div class="flex h-[calc(100svh-4.5rem)] flex-col border-t">
         <div class="flex items-center justify-between gap-3 border-b px-4 py-1 text-xs text-muted-foreground">
-            <span>{{ factory.name }} · {{ factory.project }}</span>
+            <span class="flex min-w-0 items-center gap-3">
+                <TeamSwitcher v-model:open="teamOpen" :base="base" :factory-name="factory.name" :team="team" :limit="teamLimit" :can-manage="can.manage" @select="switchAgent" />
+                <span class="truncate">{{ factory.name }} · {{ factory.project }}</span>
+            </span>
             <span class="flex items-center gap-3">
                 <button v-if="pendingApprovals" class="font-medium text-amber-600 underline" @click="openSettings('approvals')">
                     {{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting
@@ -185,7 +204,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <PaneResizer v-if="panels.focus" @move="resize('list', $event)" @reset="reset('list')" />
                 <PaneResizer v-else-if="panels.agent" @move="resizeSplit" @reset="resetSplit" />
             </template>
-            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :item="selectedItem" :page="page" @page-send="pageSend" />
+            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :handoffs="handoffs" :item="selectedItem" :page="page" @page-send="pageSend" />
             <template v-if="panels.agent">
                 <PaneResizer v-if="panels.focus" @move="resize('agent', -$event)" @reset="reset('agent')" />
                 <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" :can-manage="can.manage" />

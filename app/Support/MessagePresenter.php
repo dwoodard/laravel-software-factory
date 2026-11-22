@@ -2,8 +2,10 @@
 
 namespace App\Support;
 
+use App\Jobs\ReportToLead;
 use App\Models\Conversation;
 use App\Models\SubagentRun;
+use App\Operations\FactoryOperations;
 use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
 use Illuminate\Support\Str;
@@ -27,8 +29,11 @@ final class MessagePresenter
 
     private string $factoryUuid;
 
-    public function __construct(Conversation $conversation)
+    private string $agentName;
+
+    public function __construct(private readonly Conversation $conversation)
     {
+        $this->agentName = $conversation->agent ? $conversation->agent->name : 'Agent';
         $this->imageDirectory = ImageUploads::absoluteDirectory($conversation->factoryInstance);
         $this->factoryUuid = $conversation->factoryInstance->uuid;
         $workspace = Workspace::for($conversation->factoryInstance->project);
@@ -56,7 +61,7 @@ final class MessagePresenter
             $content = self::stripLeak($content);
         }
 
-        $subagent = $message->role === 'user' ? $this->subagentResult($message, $content) : null;
+        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->teamMessage($message, $content)) : null;
         $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {
             return null;
@@ -68,7 +73,9 @@ final class MessagePresenter
             'content' => $subagent['content'] ?? $content,
             // True only for a verified subagent result. The chat renders those as markdown, and a person's own text as plain text.
             'subagent' => $subagent !== null,
-            'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : 'Agent'),
+            'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : $this->agentName),
+            // The conversation between the lead and a member that this message came from, so the chat can link to it.
+            'handoff' => $subagent['handoff'] ?? null,
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
             'images' => $this->images($message),
             'tools' => $tools,
@@ -95,6 +102,30 @@ final class MessagePresenter
         }
 
         return ['author' => "Subagent {$run->id}".($run->status === 'completed' ? '' : " ({$run->status})"), 'content' => $m[3]];
+    }
+
+    /**
+     * Messages the team sends itself are stored as user messages too: the lead's handoff in a member's conversation, and
+     * the member's answer in the lead's. Each is shown under the sender's name, but only when the two conversations
+     * really are linked, so a person typing the same words gets no such label.
+     *
+     * @return array{author: string, content: string, handoff?: string}|null
+     */
+    private function teamMessage(ConversationMessage $message, string $content): ?array
+    {
+        $handoff = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::HANDOFF, '/')).'\n(.*)\z/s';
+        if ($this->conversation->parent_conversation_id && preg_match($handoff, $content, $m)) {
+            return ['author' => "{$m[1]} (lead)", 'content' => $m[2]];
+        }
+
+        $reply = '/\A'.str_replace('%s', '(.+?)', preg_quote(ReportToLead::HEADER, '/')).'\n<member_reply>\n(.*)\n<\/member_reply>\z/s';
+        if (! preg_match($reply, $content, $m)) {
+            return null;
+        }
+
+        $from = Conversation::query()->with('agent')->whereKey($m[3])->where('parent_conversation_id', $this->conversation->id)->first();
+
+        return $from ? ['author' => ($from->agent ? $from->agent->name : $m[1]).($m[2] === 'answered' ? '' : ' (could not answer)'), 'content' => $m[4], 'handoff' => $from->id] : null;
     }
 
     /**
@@ -179,6 +210,9 @@ final class MessagePresenter
             'list_cron_jobs' => $plural($n('cron_jobs'), 'job'),
             'create_cron_job' => isset($r['jobs']) ? $plural($n('jobs'), 'job').' scheduled' : $s('schedule'),
             'delete_cron_job' => 'deleted '.$s('deleted'),
+            'list_team' => $plural($n('team'), 'agent').' on the team',
+            'add_team_member' => 'added '.$s('handle'),
+            'message_team_member' => 'handed to '.$s('member'),
             'set_theme' => $s('theme'),
             'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
             'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),

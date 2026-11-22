@@ -8,6 +8,7 @@ use App\Models\FactoryInstance;
 use App\Services\ModelCatalog;
 use App\Services\ModelLoading\LoadState;
 use App\Services\ModelLoading\ModelLoaders;
+use App\Support\SelectedAgent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,7 +21,7 @@ class ModelLoadController extends Controller
     {
         Gate::authorize('view', $factory);
         $data = $request->validate(['provider' => ['sometimes', 'string', 'max:64'], 'model' => ['sometimes', 'string', 'max:200']]);
-        $agent = $factory->agents()->orderBy('id')->first();
+        $agent = SelectedAgent::for($request, $factory);
         $provider = $data['provider'] ?? ($agent?->provider ?: (string) config('factory.default_provider'));
         $model = $data['model'] ?? ($agent?->model ?: config('factory.default_model'));
 

@@ -215,13 +215,17 @@ watch(
     <section class="relative z-10 flex min-h-0 flex-col border-l bg-background" aria-label="Agent">
         <header class="flex flex-col gap-2 border-b px-4 py-3">
             <div class="flex items-center justify-between text-sm">
-                <span class="font-semibold">{{ agent?.name ?? 'No agent' }}</span>
+                <span class="flex min-w-0 items-center gap-2">
+                    <span class="truncate font-semibold">{{ agent?.name ?? 'No agent' }}</span>
+                    <span v-if="agent" class="shrink-0 rounded border px-1.5 text-[11px] text-muted-foreground" data-testid="agent-role">{{ agent.role === 'lead' ? 'Lead' : agent.handle }}</span>
+                </span>
                 <span class="text-xs text-muted-foreground">
                     <template v-if="conversation?.turn_status === 'thinking'">working…</template>
                     <template v-else-if="conversation?.turn_status === 'failed'">failed</template>
                     <template v-else>idle</template>
                 </span>
             </div>
+            <p v-if="agent?.lane" class="line-clamp-2 text-xs text-muted-foreground" :title="agent.lane">{{ agent.lane }}</p>
             <div class="flex gap-2">
                 <ConversationPicker v-if="conversations.length" :conversations="conversations" :current-id="conversation?.id ?? null" @select="open" />
                 <Button size="sm" variant="outline" :disabled="!agent" @click="start">New</Button>
@@ -232,7 +236,7 @@ watch(
 
         <div ref="list" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             <p v-if="!conversation" class="text-sm text-muted-foreground">
-                Start a conversation to talk to this factory's agent.
+                Start a conversation to talk to {{ agent?.name ?? "this factory's agent" }}.
             </p>
 
             <div v-for="m in conversation?.messages ?? []" :key="m.id" class="space-y-1 text-sm">
@@ -247,6 +251,7 @@ watch(
                     <div v-if="m.content && m.subagent" class="rounded-lg bg-muted px-3 py-2">
                         <MarkdownContent :source="m.content" />
                     </div>
+                    <button v-if="m.handoff" class="text-xs text-muted-foreground underline hover:text-foreground" @click="open(m.handoff)">Open the conversation with {{ m.author }}</button>
                     <div v-else-if="m.content" class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
                 </template>
 
@@ -272,7 +277,7 @@ watch(
                     <div class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ conversation.pending_input }}</div>
                 </template>
                 <ModelLoadBar v-if="modelLoad && modelLoad.status !== 'loaded'" :load="modelLoad" :offset="clockOffset" class="mt-2" />
-                <div v-else class="mt-2 text-xs text-muted-foreground">Agent is thinking…</div>
+                <div v-else class="mt-2 text-xs text-muted-foreground">{{ agent?.name ?? 'Agent' }} is thinking…</div>
             </div>
 
             <p v-if="conversation?.turn_status === 'failed'" class="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
@@ -333,7 +338,7 @@ watch(
                 v-model="text"
                 rows="3"
                 class="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                placeholder="Message the agent. Paste or drop pictures here (Cmd+Enter to send)"
+                :placeholder="`Message ${agent?.name ?? 'the agent'}. Paste or drop pictures here (Cmd+Enter to send)`"
                 id="message-box"
                 aria-label="Message"
                 @paste="onPaste"

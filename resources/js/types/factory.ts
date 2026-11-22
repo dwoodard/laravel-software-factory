@@ -7,7 +7,32 @@ export type FactorySummary = {
     project: string;
 };
 
+/** One agent on a factory's team, as the switcher shows it. */
+export type TeamMember = {
+    handle: string;
+    name: string;
+    role: 'lead' | 'member';
+    lane: string | null;
+    model: string | null;
+    working: boolean;
+    conversations: number;
+    current: boolean;
+};
+
+/** A conversation the lead opened with a member. */
+export type Handoff = {
+    id: string;
+    title: string;
+    turn_status: 'idle' | 'thinking' | 'failed';
+    at: string | null;
+    member: string;
+    handle: string | null;
+};
+
 export type AgentSummary = {
+    handle: string;
+    role: 'lead' | 'member';
+    lane: string | null;
     name: string;
     runtime: string;
     provider: string | null;
@@ -28,8 +53,10 @@ export type ChatMessage = {
     role: 'user' | 'assistant';
     content: string;
     author: string;
-    /** A finished subagent's result, which the chat renders as markdown. */
+    /** An automatic message (a subagent's result, a handoff or a member's answer), which the chat renders as markdown. */
     subagent: boolean;
+    /** The conversation between the lead and a member that this message came from. */
+    handoff: string | null;
     at: string | null;
     images: { url: string; name: string }[];
     tools: ToolActivity[];
@@ -115,6 +142,9 @@ export type ContextInfo = {
 
 export type AgentSettings = {
     name: string;
+    handle: string;
+    role: 'lead' | 'member';
+    lane: string | null;
     runtime: string;
     instructions: string | null;
     provider: string | null;
