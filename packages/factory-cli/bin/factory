@@ -93,13 +93,34 @@ function config(): array
     return [rtrim($url, '/'), $token];
 }
 
+/**
+ * Extra curl options for a server whose certificate this PHP does not trust, such as a local development site signed by
+ * the local server's own authority. FACTORY_CA_BUNDLE names the bundle to trust instead. Verification is never switched off.
+ *
+ * @return array<int, string>
+ */
+function tlsOptions(): array
+{
+    $bundle = getenv('FACTORY_CA_BUNDLE');
+
+    return $bundle && is_file($bundle) ? [CURLOPT_CAINFO => $bundle] : [];
+}
+
+/** What to tell a person when curl failed. A certificate failure gets the fix, because the raw message does not say what to do. */
+function reachError(string $message): string
+{
+    return str_contains($message, 'SSL certificate')
+        ? $message."\nThis PHP does not trust the server's certificate. For a local site, point FACTORY_CA_BUNDLE at the bundle of whatever serves it, for example:\n  export FACTORY_CA_BUNDLE=\"\$HOME/Library/Application Support/Flock/certs/cacert.pem\""
+        : $message;
+}
+
 /** The HTTP status a server gives to this address and (optional) token. It never exits, so setup can ask for a token only when one is needed. */
 function probe(string $url, ?string $token): int
 {
     $ch = curl_init(rtrim($url, '/').'/api/v1/projects');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => array_filter(['Accept: application/json', $token ? 'Authorization: Bearer '.$token : null])]);
+    curl_setopt_array($ch, tlsOptions() + [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => array_filter(['Accept: application/json', $token ? 'Authorization: Bearer '.$token : null])]);
     if (curl_exec($ch) === false) {
-        fail("Could not reach {$url}: ".curl_error($ch));
+        fail("Could not reach {$url}: ".reachError(curl_error($ch)));
     }
 
     return (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
@@ -109,7 +130,7 @@ function api(string $method, string $path, array $body = [], int $timeout = 15):
 {
     [$url, $token] = config();
     $ch = curl_init($url.'/api/v1/'.ltrim($path, '/'));
-    curl_setopt_array($ch, [
+    curl_setopt_array($ch, tlsOptions() + [
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => $timeout,
@@ -120,7 +141,7 @@ function api(string $method, string $path, array $body = [], int $timeout = 15):
     $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 
     if ($response === false) {
-        fail('Could not reach the server: '.curl_error($ch));
+        fail('Could not reach the server: '.reachError(curl_error($ch)));
     }
 
     $json = json_decode($response, true) ?? [];
