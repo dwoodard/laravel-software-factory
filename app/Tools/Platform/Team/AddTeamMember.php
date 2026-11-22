@@ -28,7 +28,7 @@ final class AddTeamMember implements FactoryTool
 
     public function description(): string
     {
-        return 'Add a member to your team for a kind of work that will come up again. Give it a short name and a lane: one or two sentences on the work it owns. It returns the handle to address the member by. Only the team lead can do this, and a team has a limited number of members, so check list_team first and do not add a member for a one-off task.';
+        return 'Add a lasting agent to your team. Use this whenever the person asks for another agent, a new agent, a team member, or to spin one up. Give it a short name and a lane (one or two sentences on the work it owns) when you know them. Both can be left out and set later. It returns the handle to address the member by. Only the team lead can do this, and a team has a limited number of members.';
     }
 
     public function readOnly(): bool
@@ -40,8 +40,8 @@ final class AddTeamMember implements FactoryTool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'name' => $schema->string()->description('A short name for the member, such as "API keeper".')->required(),
-            'lane' => $schema->string()->description('The kind of work this member owns, in one or two sentences.')->required(),
+            'name' => $schema->string()->description('A short name for the member, such as "API keeper". Leave out to get "Member 1", "Member 2" and so on.'),
+            'lane' => $schema->string()->description('The kind of work this member owns, in one or two sentences. Leave out if the person has not said.'),
             'instructions' => $schema->string()->description('Optional full prompt for the member. Leave out to give it the general factory prompt.'),
         ];
     }
@@ -50,8 +50,8 @@ final class AddTeamMember implements FactoryTool
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:60'],
-            'lane' => ['required', 'string', 'max:500'],
+            'name' => ['nullable', 'string', 'max:60'],
+            'lane' => ['nullable', 'string', 'max:500'],
             'instructions' => ['nullable', 'string', 'max:8000'],
         ];
     }

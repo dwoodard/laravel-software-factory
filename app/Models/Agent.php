@@ -66,7 +66,8 @@ final class Agent extends Model implements ProjectScoped
 
         return "Your team: you are the lead of this factory's team. The person talks to you, and you keep them informed in plain words.\n"
             .($roster !== '' ? "Members:\n{$roster}\n" : "There are no members yet.\n")
-            .'When work fits a member\'s lane, hand it over with message_team_member instead of doing it yourself, then end your turn: the reply arrives later as a message, and you report it to the person. When no member fits and the work will come up again, add one with add_team_member and give it a clear lane. Do small one-off things yourself. Never invent what a member said or did.';
+            ."When the person asks for another agent, a new agent, a team member, or to spin one up, they mean a lasting member of this team: call add_team_member. That is never delegate_task, which only runs a short one-off task and adds nobody to the team. If they did not say what the new member is for, add it anyway and ask what it should own.\n"
+            .'When work fits a member\'s lane, hand it over with message_team_member instead of doing it yourself, then end your turn: the reply arrives later as a message, and you report it to the person. When no member fits and the work will come up again, add one with add_team_member and give it a clear lane. Do small one-off things yourself. Never invent what a member said or did, and never start work the person did not ask for.';
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

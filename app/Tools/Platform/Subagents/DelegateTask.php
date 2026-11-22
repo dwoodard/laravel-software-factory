@@ -28,7 +28,7 @@ final class DelegateTask implements FactoryTool
 
     public function description(): string
     {
-        return 'Start a one-off subagent for one self-contained task. It returns a run id at once and does not wait: finish your turn, and the result arrives later as a message, or read it with get_subagent_run. Give the subagent at least one tool, and only the tools it needs, from the tools you have. It has a limit on tool calls and time, so give it a narrow task. It cannot start subagents of its own.';
+        return 'Start a one-off subagent for one self-contained task. A subagent is not a team member and does not stay: when the person asks for another agent or a new team member, use add_team_member instead. It returns a run id at once and does not wait: finish your turn, and the result arrives later as a message, or read it with get_subagent_run. Give the subagent at least one tool, and only the tools it needs, from the tools you have. It has a limit on tool calls and time, so give it a narrow task. It cannot start subagents of its own.';
     }
 
     public function readOnly(): bool
