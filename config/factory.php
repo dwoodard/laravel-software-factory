@@ -45,6 +45,8 @@ return [
     'team' => [
         'max_members' => (int) env('FACTORY_TEAM_MAX_MEMBERS', 8),
         'max_handoffs_per_hour' => (int) env('FACTORY_TEAM_MAX_HANDOFFS', 30),
+        // Switched off for the lead when its team gets its first member, so the work goes to the members. A person can switch them back on in Settings, Tools.
+        'lead_gives_up' => ['list_files', 'read_file', 'search_files', 'delegate_task', 'get_subagent_run'],
     ],
     // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
     'codex' => [

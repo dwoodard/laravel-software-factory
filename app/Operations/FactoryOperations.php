@@ -434,8 +434,35 @@ final class FactoryOperations
             return $member;
         });
         $this->record($actor, 'team.added', "Team member added: {$member->name} ({$member->handle})".($member->lane ? ', lane: '.Str::limit($member->lane, 80) : ''), "agent:{$member->id}");
+        $this->leadStepsBack($actor);
 
         return $member;
+    }
+
+    /**
+     * Once the team has a member, the lead runs the team and stops doing its work: the tools for reading the project and
+     * for one-off subagents are switched off for it. This happens once, when the first member joins, so a person who
+     * switches one back on in Settings keeps it. Returns the names that were switched off.
+     *
+     * @return list<string>
+     */
+    public function leadStepsBack(Actor $actor): array
+    {
+        $lead = $this->factory->lead();
+        if (! $lead?->isLead() || $this->factory->agents()->where('role', Agent::MEMBER)->count() !== 1) {
+            return [];
+        }
+
+        $tools = $lead->tools()->wherePivot('enabled', true)->whereIn('name', (array) config('factory.team.lead_gives_up'))->get();
+        if ($tools->isEmpty()) {
+            return [];
+        }
+
+        DB::table('factory_agent_tool')->where('agent_id', $lead->id)->whereIn('tool_id', $tools->pluck('id'))->update(['enabled' => false]);
+        $names = array_values($tools->pluck('name')->map(fn (mixed $name): string => (string) $name)->all());
+        $this->record($actor, 'team.lead-steps-back', "{$lead->name} now runs the team and hands work to members. Switched off for it: ".implode(', ', $names), "agent:{$lead->id}");
+
+        return $names;
     }
 
     /**

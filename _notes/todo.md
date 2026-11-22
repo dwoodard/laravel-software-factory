@@ -109,6 +109,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Team switcher at the top left of a factory page: backtick opens it, arrows and Enter or 1 to 9 pick an agent, owners add a member; `?m=<handle>` and the session remember the open agent
 - [x] Conversations, settings, tools and the model picker act on the open agent
 - [x] Lead tools: `list_team`, `add_team_member`, `message_team_member` (handoff to a member; the answer is reported back to the lead's conversation)
+- [x] The lead orchestrates: once a member exists its prompt says to hand work over, and its project-reading and subagent tools are switched off (`team.lead_gives_up`); a person can switch them back on
 - [x] Limits: 8 members per team, 30 handoffs per hour per factory (`config/factory.php`, `team`)
 - [x] Factory list: New factory per project (name, preset, mission) and delete with confirmation for owners
 - [ ] Seen with a real model: a full handoff (lead asks, member answers, lead reports). Checked by tests with a faked model only

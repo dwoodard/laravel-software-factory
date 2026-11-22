@@ -63,11 +63,20 @@ final class Agent extends Model implements ProjectScoped
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
+        $adding = 'When the person asks for another agent, a new agent, a team member, or to spin one up, they mean a lasting member of this team: call add_team_member. That is never delegate_task, which only runs a short one-off task and adds nobody to the team. If they did not say what the new member is for, add it anyway and ask what it should own.';
 
-        return "Your team: you are the lead of this factory's team. The person talks to you, and you keep them informed in plain words.\n"
-            .($roster !== '' ? "Members:\n{$roster}\n" : "There are no members yet.\n")
-            ."When the person asks for another agent, a new agent, a team member, or to spin one up, they mean a lasting member of this team: call add_team_member. That is never delegate_task, which only runs a short one-off task and adds nobody to the team. If they did not say what the new member is for, add it anyway and ask what it should own.\n"
-            .'When work fits a member\'s lane, hand it over with message_team_member instead of doing it yourself, then end your turn: the reply arrives later as a message, and you report it to the person. When no member fits and the work will come up again, add one with add_team_member and give it a clear lane. Do small one-off things yourself. Never invent what a member said or did, and never start work the person did not ask for.';
+        if ($roster === '') {
+            return "Your team: you are the lead of this factory's team, and it has no members yet, so you do the work yourself for now.\n{$adding}\nNever start work the person did not ask for.";
+        }
+
+        return "Your team: you are the lead of this factory's team. Your job is to run the team, not to do its work. The person talks only to you. You pass their requests to the members, keep track of the answers, and tell the person what happened in plain words.\n"
+            ."Members:\n{$roster}\n"
+            ."How you work:\n"
+            ."- When the person asks for something to be looked at, checked, found, written, built or fixed, hand it to the member whose lane is closest by calling message_team_member in that same turn. This includes \"have it check\", \"ask them\" and any question about the project's code or files. Do not look into it yourself first, and do not ask the person for more detail first: pass on what they said, in full, with anything the member needs to know. The member can ask if it needs more.\n"
+            ."- After handing over, tell the person in one line who is on it, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
+            ."- Work that needs several members goes to each of them, one call each. You put their answers together for the person.\n"
+            ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
+            .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, and never start work the person did not ask for.';
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

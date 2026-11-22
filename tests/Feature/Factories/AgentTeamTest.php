@@ -219,3 +219,24 @@ test('a member creates a factory from the list, and only an owner deletes one', 
     expect(FactoryInstance::query()->whereKey($first->id)->exists())->toBeFalse()->and(Agent::query()->where('factory_id', $first->id)->exists())->toBeFalse()
         ->and(FactoryInstance::query()->whereKey($second->id)->exists())->toBeTrue();
 });
+
+test('when the first member joins, the lead gives up its project tools and is told to hand work over', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $enabled = fn () => $lead->tools()->wherePivot('enabled', true)->pluck('name')->all();
+
+    expect($enabled())->toContain('search_files', 'delegate_task')->and($lead->teamRules())->toContain('you do the work yourself for now');
+
+    FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Billing agent', 'lane' => 'Owns billing.']);
+
+    expect($enabled())->not->toContain('search_files', 'read_file', 'list_files', 'delegate_task')->toContain('message_team_member', 'list_pages', 'write_page')
+        ->and($lead->teamRules())->toContain('Your job is to run the team, not to do its work', '- billing-agent (Billing agent): Owns billing.')
+        ->and(callTool('search_files', $lead, ['pattern' => 'stripe'])['error'])->toBe('This tool is not enabled for this agent.')
+        ->and($factory->events()->where('kind', 'team.lead-steps-back')->count())->toBe(1);
+
+    // A person who switches one back on keeps it when more members join.
+    $lead->tools()->updateExistingPivot($lead->tools()->where('name', 'search_files')->value('factory_tools.id'), ['enabled' => true]);
+    FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    expect($enabled())->toContain('search_files')->not->toContain('delegate_task');
+});
