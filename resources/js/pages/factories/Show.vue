@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, router, usePage } from '@inertiajs/vue3';
-import { useEcho } from '@laravel/echo-vue';
+import { useConnectionStatus, useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
@@ -89,6 +89,10 @@ const refresh = () => router.reload({ only: liveProps() });
 useEcho(`factory.${props.factory.uuid}`, '.factory.updated', refresh);
 const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
+// Without a live connection nothing announces work that starts by itself, such as a scheduled job firing. So while the
+// socket is down the page asks again every few seconds, as long as the tab is in view.
+const socket = useConnectionStatus();
+useIntervalFn(() => socket.value !== 'connected' && !props.active && document.visibilityState === 'visible' && refresh(), 5000);
 // When a new approval appears, say so and offer to go straight to it.
 watch(() => props.pendingApprovals, (now, before) => {
     if (now > before) {
