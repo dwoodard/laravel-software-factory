@@ -822,7 +822,6 @@ final class FactoryOperations
         return $job;
     }
 
-    /** @param array{name?: string, schedule?: string, prompt?: string, enabled?: bool} $data */
     /**
      * When an agent that has used its creates for the hour may create a scheduled job again, or null when it may now.
      * The limit counts jobs created, not jobs that exist, so the place that opens first is the one taken by the oldest
@@ -840,6 +839,7 @@ final class FactoryOperations
         return $oldest ? Carbon::parse($oldest)->utc()->addHour()->addMinute()->startOfMinute() : null;
     }
 
+    /** @param array{name?: string, schedule?: string, prompt?: string, enabled?: bool} $data */
     public function cronUpdate(Actor $actor, CronJob $job, array $data): CronJob
     {
         $this->ownCron($job);
