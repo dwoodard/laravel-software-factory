@@ -108,7 +108,7 @@ final class FactoryOperations
 
     // --- pages ---------------------------------------------------------------------------------------------
 
-    /** @param array{title: string, kind?: string, parent_id?: int|null, html?: string|null} $data */
+    /** @param array{title: string, kind?: string, parent_id?: int|null, html?: string|null, evidence?: array<string, mixed>|null} $data */
     public function pageCreate(Actor $actor, array $data): Page
     {
         $parentId = $data['parent_id'] ?? null;
@@ -118,17 +118,22 @@ final class FactoryOperations
 
         $page = $this->factory->pages()->create([
             'title' => $data['title'], 'kind' => $data['kind'] ?? 'page', 'parent_id' => $parentId,
-            'html' => $data['html'] ?? '', 'updated_by' => $actor->name(),
+            'html' => $data['html'] ?? '', 'updated_by' => $actor->name(), 'evidence' => $actor->isAgent() ? ($data['evidence'] ?? null) : null,
         ]);
         $this->record($actor, 'page.created', "Page created: {$page->title}", "page:{$page->id}");
 
         return $page;
     }
 
-    /** @param array{title?: string, html?: string|null} $data */
+    /** @param array{title?: string, html?: string|null, evidence?: array<string, mixed>|null} $data */
     public function pageUpdate(Actor $actor, Page $page, array $data): Page
     {
         $this->own($page);
+        // New content from a person is theirs, so what an agent looked at for the old content no longer describes it.
+        if (! $actor->isAgent()) {
+            unset($data['evidence']);
+            array_key_exists('html', $data) && $data['html'] !== $page->html && $data['evidence'] = null;
+        }
         $page->update($data + ['updated_by' => $actor->name()]);
         $this->record($actor, 'page.updated', "Page updated: {$page->title}", "page:{$page->id}");
 
@@ -434,10 +439,20 @@ final class FactoryOperations
      * Add a member to the team. An agent may only do this as the lead. The member starts with the factory's default
      * tools and none of the team tools, and with the lead's model so the team behaves alike until someone tunes it.
      *
-     * @param  array{name?: string|null, lane?: string|null, instructions?: string|null}  $data
+     * A preset gives the member a ready role: its name, lane and prompt, each of which the caller can still override.
+     *
+     * @param  array{name?: string|null, lane?: string|null, instructions?: string|null, preset?: string|null}  $data
      */
     public function teamAdd(Actor $actor, array $data): Agent
     {
+        $preset = filled($data['preset'] ?? null) ? (string) $data['preset'] : null;
+        if ($preset !== null && ! array_key_exists($preset, AgentPresets::all())) {
+            throw new OperationException('invalid', 'Unknown preset. Use one of: '.implode(', ', array_keys(AgentPresets::all())).'.');
+        }
+        $from = $preset ? AgentPresets::get($preset) : null;
+        $data = ['name' => trim((string) ($data['name'] ?? '')) ?: ($from['agent'] ?? null), 'lane' => trim((string) ($data['lane'] ?? '')) ?: ($from['mission'] ?? null), 'instructions' => trim((string) ($data['instructions'] ?? '')) ?: ($from['instructions'] ?? null)];
+        $extra = $from['tools'] ?? [];
+
         if ($actor->isAgent() && ! $actor->agent?->isLead()) {
             throw new OperationException('denied', 'Only the team lead can add a member.');
         }
@@ -445,7 +460,7 @@ final class FactoryOperations
         $max = (int) config('factory.team.max_members');
         $lead = $this->factory->lead();
 
-        $member = DB::transaction(function () use ($data, $max, $lead) {
+        $member = DB::transaction(function () use ($data, $max, $lead, $extra) {
             // Count and create under a lock on the factory row, so two adds cannot both take the last place or the same handle.
             FactoryInstance::query()->whereKey($this->factory->id)->lockForUpdate()->first();
             $members = $this->factory->agents()->where('role', Agent::MEMBER)->count();
@@ -465,7 +480,7 @@ final class FactoryOperations
                 'role' => Agent::MEMBER, 'handle' => $handle, 'name' => $name, 'lane' => trim((string) ($data['lane'] ?? '')) ?: null,
                 'instructions' => trim((string) ($data['instructions'] ?? '')) ?: config('factory.default_agent.instructions'),
             ] + array_intersect_key(config('factory.default_agent'), array_flip(['runtime', 'provider', 'model'])));
-            $member->tools()->sync($this->factory->defaultToolIds()->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
+            $member->tools()->sync($this->factory->defaultToolIds($extra)->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
 
             return $member;
         });

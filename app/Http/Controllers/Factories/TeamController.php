@@ -19,7 +19,7 @@ class TeamController extends Controller
     public function store(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $data = $request->validate(['name' => ['nullable', 'string', 'max:60'], 'lane' => ['nullable', 'string', 'max:500']]);
+        $data = $request->validate(['name' => ['nullable', 'string', 'max:60'], 'lane' => ['nullable', 'string', 'max:500'], 'preset' => ['nullable', 'string', 'max:64']]);
 
         try {
             $member = FactoryOperations::for($factory)->teamAdd(Actor::human($request->user()), $data);

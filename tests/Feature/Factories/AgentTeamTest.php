@@ -12,6 +12,7 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\Recovery;
+use App\Support\AgentPresets;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -345,4 +346,58 @@ test('deleting a factory removes its conversation messages, and recovery tells t
 
     $this->actingAs($owner)->delete("/factories/{$factory->uuid}")->assertRedirect();
     expect(ConversationMessage::query()->where('conversation_id', $mine->id)->count())->toBe(0);
+});
+
+test('a member added from a preset gets that role, and the lead can do the same with its tool', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/team", ['preset' => 'code-review'])->assertRedirect("/factories/{$factory->uuid}?m=reviewer");
+    $reviewer = $factory->agents()->where('handle', 'reviewer')->firstOrFail();
+    expect($reviewer->name)->toBe('Reviewer')->and($reviewer->lane)->toStartWith('Review proposed changes')
+        ->and($reviewer->instructions)->toStartWith('You are the code reviewer')->toContain('call the tool for it');
+
+    // A name or lane that is given wins over the preset's.
+    $added = callTool('add_team_member', $factory->lead(), ['preset' => 'release-notes', 'name' => 'Scribe']);
+    expect($added)->toMatchArray(['handle' => 'scribe', 'name' => 'Scribe'])->and($added['lane'])->toStartWith('Turn finished work')
+        ->and(callTool('add_team_member', $factory->lead(), ['preset' => 'nope'])['error'])->toContain('Invalid arguments');
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('presets', 6)->where('presets.0.key', 'code-review'));
+});
+
+test('a page an agent writes records what the agent read first, and a person editing it clears that', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $ops = FactoryOperations::for($factory);
+    $member = $ops->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $conversation = $factory->conversations()->create(['agent_id' => $member->id, 'title' => 'c', 'started_by_user_id' => $owner->id]);
+    $show = fn (int $id) => $this->actingAs($owner)->get("/factories/{$factory->uuid}?page={$id}");
+
+    // Nothing read first: the page says so.
+    $guess = callTool('write_page', $member, ['title' => 'Guess', 'html' => '<p>Probably fine.</p>'], $conversation, $owner);
+    expect($guess['basis'])->toBe('Unchecked: the agent read no files or pages before writing this');
+    $show($guess['id'])->assertInertia(fn (Assert $page) => $page->where('page.evidence.files_read', 0)->where('page.evidence.summary', $guess['basis']));
+
+    // Calls that really happened in this turn are counted, whatever the page claims. A failed read does not count.
+    foreach ([['read_file', 'completed', ['path' => 'app/A.php']], ['read_file', 'completed', ['files' => [['path' => 'app/A.php'], ['path' => 'app/B.php']]]], ['read_file', 'failed', ['path' => 'app/C.php']], ['search_files', 'completed', ['pattern' => 'stripe']]] as [$tool, $status, $input]) {
+        ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $member->id, 'conversation_id' => $conversation->id, 'tool' => $tool, 'status' => $status, 'input' => $input]);
+    }
+    $report = callTool('write_page', $member, ['title' => 'Report', 'html' => '<p>Read it.</p>'], $conversation, $owner);
+    expect($report['basis'])->toBe('Based on 2 files read, 1 search');
+    $show($report['id'])->assertInertia(fn (Assert $page) => $page->where('page.evidence.files', ['app/A.php', 'app/B.php'])->where('page.evidence.searches', 1));
+
+    // The lead sees the same line when it reads the page.
+    expect(callTool('read_page', $factory->lead(), ['id' => $guess['id']])['basis'])->toStartWith('Unchecked');
+
+    // A person's own page has no label, and a person rewriting an agent's page removes it.
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/pages/{$guess['id']}", ['title' => 'Guess', 'html' => '<p>Checked by me.</p>'])->assertRedirect();
+    $show($guess['id'])->assertInertia(fn (Assert $page) => $page->where('page.evidence', null));
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/pages/{$report['id']}/move", ['parent_id' => null])->assertRedirect();
+    $show($report['id'])->assertInertia(fn (Assert $page) => $page->where('page.evidence.files_read', 2));
+});
+
+test('the ground rules tell an agent to call the tool and let it report an approval', function () {
+    $rules = AgentPresets::general();
+
+    expect($rules)->toContain('call the tool for it', 'Never say you are waiting for approval unless a tool told you that')->not->toContain('Ask for it, then wait');
 });

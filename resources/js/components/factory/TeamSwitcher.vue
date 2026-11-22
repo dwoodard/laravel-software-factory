@@ -6,7 +6,7 @@ import { Trash2 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
-import type { TeamMember } from '@/types/factory';
+import type { MemberPreset, TeamMember } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
 
@@ -15,6 +15,7 @@ const props = defineProps<{
     factoryName: string;
     team: TeamMember[];
     limit: number;
+    presets: MemberPreset[];
     canManage: boolean;
 }>();
 const emit = defineEmits<{ select: [handle: string] }>();
@@ -27,7 +28,8 @@ const current = computed(() => Math.max(0, props.team.findIndex((m) => m.current
 const at = ref(0);
 const cards = ref<HTMLElement[]>([]);
 const adding = ref(false);
-const form = ref({ name: '', lane: '' });
+const form = ref({ preset: '', name: '', lane: '' });
+const preset = computed(() => props.presets.find((p) => p.key === form.value.preset) ?? null);
 const members = computed(() => props.team.filter((m) => m.role !== 'lead').length);
 
 watch(open, (isOpen) => {
@@ -76,8 +78,8 @@ const remove = async (member: TeamMember) => {
 const add = () =>
     router.post(`${props.base}/team`, form.value, {
         onSuccess: () => {
-            toast.success(`${form.value.name.trim() || 'A member'} joined the team.`);
-            form.value = { name: '', lane: '' };
+            toast.success(`${form.value.name.trim() || preset.value?.name || 'A member'} joined the team.`);
+            form.value = { preset: '', name: '', lane: '' };
             open.value = false;
         },
         onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not add a member.')),
@@ -159,11 +161,17 @@ const add = () =>
 
             <template v-if="canManage">
                 <form v-if="adding" class="space-y-2 rounded-lg border border-dashed p-3 text-sm" @submit.prevent="add">
+                    <label class="block">Role
+                        <select v-model="form.preset" class="mt-1 w-full rounded-md border bg-background px-2 py-1">
+                            <option value="">A blank member</option>
+                            <option v-for="p in presets" :key="p.key" :value="p.key">{{ p.name }}</option>
+                        </select>
+                    </label>
                     <label class="block">Name
-                        <input v-model="form.name" maxlength="60" placeholder="Member name, such as API keeper" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
+                        <input v-model="form.name" maxlength="60" :placeholder="preset ? 'Leave empty to use the role\'s name' : 'Member name, such as API keeper'" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
                     </label>
                     <label class="block">Lane (the kind of work this member owns)
-                        <textarea v-model="form.lane" rows="2" maxlength="500" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
+                        <textarea v-model="form.lane" rows="2" maxlength="500" :placeholder="preset?.mission ?? ''" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
                     </label>
                     <div class="flex gap-2">
                         <Button type="submit" size="sm">Add member</Button>

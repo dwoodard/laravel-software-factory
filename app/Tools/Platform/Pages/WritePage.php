@@ -4,6 +4,7 @@ namespace App\Tools\Platform\Pages;
 
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Support\Evidence;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -79,10 +80,12 @@ final class WritePage implements FactoryTool
         $ops = FactoryOperations::for($context->factory);
         $actor = Actor::agent($context->agent);
 
+        // What this agent read in this turn is saved with the page, from the record of its tool calls and not from what it says.
+        $evidence = Evidence::for($context);
         $write = fn (array $p) => ! empty($p['id'])
-            ? $ops->pageUpdate($actor, $ops->pageFind((int) $p['id'], 'page'), ['title' => $p['title'], 'html' => $p['html']])
-            : $ops->pageCreate($actor, ['title' => $p['title'], 'kind' => 'page', 'parent_id' => $p['parent_id'] ?? null, 'html' => $p['html']]);
-        $shown = fn ($page) => ['id' => $page->id, 'title' => $page->title];
+            ? $ops->pageUpdate($actor, $ops->pageFind((int) $p['id'], 'page'), ['title' => $p['title'], 'html' => $p['html'], 'evidence' => $evidence])
+            : $ops->pageCreate($actor, ['title' => $p['title'], 'kind' => 'page', 'parent_id' => $p['parent_id'] ?? null, 'html' => $p['html'], 'evidence' => $evidence]);
+        $shown = fn ($page) => ['id' => $page->id, 'title' => $page->title, 'basis' => Evidence::summary($evidence)];
 
         if (isset($input['pages'])) {
             return ['pages' => array_map($shown, DB::transaction(fn () => array_map($write, $input['pages'])))];

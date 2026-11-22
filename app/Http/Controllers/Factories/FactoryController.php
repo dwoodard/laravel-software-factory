@@ -14,6 +14,7 @@ use App\Operations\FactoryOperations;
 use App\Services\Activity;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
+use App\Support\Evidence;
 use App\Support\MessagePresenter;
 use App\Support\SelectedAgent;
 use Illuminate\Http\RedirectResponse;
@@ -148,6 +149,7 @@ class FactoryController extends Controller
                 'current' => $a->id === $agent?->id,
             ])->values(),
             'teamLimit' => (int) config('factory.team.max_members'),
+            'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission']])->values(),
             'handoffs' => $all->whereNotNull('parent_conversation_id')->take(30)->map(fn (Conversation $c) => [
                 'id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status, 'at' => $c->updated_at?->toIso8601String(),
                 'member' => ($member = $team->firstWhere('id', $c->agent_id)) ? $member->name : 'Removed member', 'handle' => $member?->handle,
@@ -158,7 +160,7 @@ class FactoryController extends Controller
             'selectedItem' => $item ? $this->itemPayload($item) : null,
             'can' => ['manage' => Gate::allows('update', $factory)],
             'pages' => $factory->pages()->orderBy('kind')->orderBy('title')->get(['id', 'parent_id', 'kind', 'title', 'updated_by', 'updated_at'])->values(),
-            'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by] : null,
+            'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by, 'evidence' => $page->evidence ? $page->evidence + ['summary' => Evidence::summary($page->evidence)] : null] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme(),

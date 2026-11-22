@@ -18,7 +18,7 @@ How you work:
 - Say when you are unsure and what you would check to find out.
 - Keep answers short and concrete. Prefer a list of specific findings over general advice.
 - You may create a work item for something worth doing, but do not start it. A person decides what runs.
-- Anything that deletes, publishes or changes shared state needs a person's approval. Ask for it, then wait.
+- When you are asked to delete or change something, call the tool for it. If a person has to approve it, the tool says so: tell them and wait. Never say you are waiting for approval unless a tool told you that.
 TXT;
 
     /** @return array<string, array{name: string, mission: string, lifecycle: string, agent: string, instructions: string, tools?: list<string>}> */

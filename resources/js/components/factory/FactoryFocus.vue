@@ -41,6 +41,9 @@ const removeItem = async () => {
     if (ok) router.delete(`${props.base}/work-items/${props.item.id}`, { onSuccess: () => toast.success('Work item deleted.'), onError: (e) => toast.error(e.delete ?? 'Could not delete this work item.') });
 };
 
+// A page an agent wrote without reading a file or another page first.
+const unchecked = computed(() => !!props.page?.evidence && props.page.evidence.files_read + props.page.evidence.searches + props.page.evidence.pages_read === 0);
+
 const frame = ref<HTMLIFrameElement>();
 const editing = ref(false);
 const draft = ref({ title: '', html: '' });
@@ -84,7 +87,17 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
     <section class="flex min-h-0 flex-col" aria-label="Focus">
         <template v-if="page">
             <header class="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm">
-                <span><strong>{{ page.title }}</strong> <span class="text-xs text-muted-foreground">edited by {{ page.updated_by }}</span></span>
+                <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <strong>{{ page.title }}</strong>
+                    <span class="text-xs text-muted-foreground">edited by {{ page.updated_by }}</span>
+                    <span
+                        v-if="page.evidence"
+                        class="rounded border px-1.5 py-0.5 text-[11px]"
+                        :class="unchecked ? 'border-amber-500/60 text-amber-700 dark:text-amber-400' : 'text-muted-foreground'"
+                        :title="page.evidence.files.length ? `Files read: ${page.evidence.files.join(', ')}` : 'Taken from the record of the agent\'s tool calls in the turn that wrote this page.'"
+                        data-testid="page-evidence"
+                    >{{ page.evidence.summary }}</span>
+                </span>
                 <span class="flex gap-2">
                     <Button size="sm" variant="outline" @click="editing ? (editing = false) : edit()">{{ editing ? 'Preview' : 'Edit' }}</Button>
                     <Button size="sm" variant="ghost" @click="remove">Delete</Button>

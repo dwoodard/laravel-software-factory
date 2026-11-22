@@ -4,6 +4,7 @@ namespace App\Tools\Platform\Pages;
 
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Support\Evidence;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -67,7 +68,7 @@ final class ReadPage implements FactoryTool
         if (! isset($input['ids'])) {
             $page = $ops->pageFind((int) $input['id'], 'page');
 
-            return ['id' => $page->id, 'title' => $page->title, 'html' => (string) $page->html];
+            return ['id' => $page->id, 'title' => $page->title, 'written_by' => $page->updated_by, 'basis' => Evidence::summary($page->evidence), 'html' => (string) $page->html];
         }
 
         // Several at once: what exists is returned, and what does not is listed, so one bad id does not lose the rest.
@@ -77,7 +78,7 @@ final class ReadPage implements FactoryTool
             try {
                 $page = $ops->pageFind((int) $id, 'page');
                 $html = (string) $page->html;
-                $pages[] = ['id' => $page->id, 'title' => $page->title, 'html' => Str::limit($html, 6000, ''), 'truncated' => mb_strlen($html) > 6000];
+                $pages[] = ['id' => $page->id, 'title' => $page->title, 'basis' => Evidence::summary($page->evidence), 'html' => Str::limit($html, 6000, ''), 'truncated' => mb_strlen($html) > 6000];
             } catch (OperationException) {
                 $missing[] = (int) $id;
             }

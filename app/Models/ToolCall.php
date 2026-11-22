@@ -5,7 +5,12 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** One execution of a tool by an agent. Kept as the permanent record of what the agent did. */
+/**
+ * One execution of a tool by an agent. Kept as the permanent record of what the agent did.
+ *
+ * @property array<string, mixed>|null $input
+ * @property array<string, mixed>|null $output
+ */
 final class ToolCall extends Model
 {
     public const UPDATED_AT = null;

@@ -4,9 +4,11 @@ namespace App\Tools\Platform\Team;
 
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Support\AgentPresets;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Validation\Rule;
 
 /** The lead adds a member to its team. The member is a durable agent with its own conversations, settings and tools. */
 final class AddTeamMember implements FactoryTool
@@ -28,7 +30,7 @@ final class AddTeamMember implements FactoryTool
 
     public function description(): string
     {
-        return 'Add a lasting agent to your team. Use this whenever the person asks for another agent, a new agent, a team member, or to spin one up. Give it a short name and a lane (one or two sentences on the work it owns) when you know them. Both can be left out and set later. It returns the handle to address the member by. Only the team lead can do this, and a team has a limited number of members.';
+        return 'Add a lasting agent to your team. Use this whenever the person asks for another agent, a new agent, a team member, or to spin one up. If the role matches a preset, pass the preset and it gets a tested name, lane and prompt. Otherwise give it a short name and a lane (one or two sentences on the work it owns) when you know them. It returns the handle to address the member by. Only the team lead can do this, and a team has a limited number of members.';
     }
 
     public function readOnly(): bool
@@ -42,7 +44,8 @@ final class AddTeamMember implements FactoryTool
         return [
             'name' => $schema->string()->description('A short name for the member, such as "API keeper". Leave out to get "Member 1", "Member 2" and so on.'),
             'lane' => $schema->string()->description('The kind of work this member owns, in one or two sentences. Leave out if the person has not said.'),
-            'instructions' => $schema->string()->description('Optional full prompt for the member. Leave out to give it the general factory prompt.'),
+            'preset' => $schema->string()->enum(array_keys(AgentPresets::all()))->description('A ready role that gives the member its name, lane and prompt: '.collect(AgentPresets::all())->map(fn (array $p, string $key) => "{$key} ({$p['name']})")->implode(', ').'. Use one whenever the request matches, such as code-review for a code reviewer.'),
+            'instructions' => $schema->string()->description('Optional full prompt for the member. Leave out to use the preset\'s prompt, or the general factory prompt.'),
         ];
     }
 
@@ -52,6 +55,7 @@ final class AddTeamMember implements FactoryTool
         return [
             'name' => ['nullable', 'string', 'max:60'],
             'lane' => ['nullable', 'string', 'max:500'],
+            'preset' => ['nullable', Rule::in(array_keys(AgentPresets::all()))],
             'instructions' => ['nullable', 'string', 'max:8000'],
         ];
     }

@@ -59,7 +59,7 @@ final class Agent extends Model implements ProjectScoped
 
             return "Your team: you are \"{$this->handle}\" ({$this->name}), a member of this factory's team".($lead ? ", led by {$lead->name}" : '').'.'
                 .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are handed.')
-                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead. If the work is outside your lane or your tools, say so plainly instead of guessing.";
+                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked.";
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
@@ -73,7 +73,8 @@ final class Agent extends Model implements ProjectScoped
             ."Members:\n{$roster}\n"
             ."How you work:\n"
             ."- When the person asks for something to be looked at, checked, found, written, built or fixed, hand it to the member whose lane is closest by calling message_team_member in that same turn. This includes \"have it check\", \"ask them\" and any question about the project's code or files. Do not look into it yourself first, and do not ask the person for more detail first: pass on what they said, in full, with anything the member needs to know. The member can ask if it needs more.\n"
-            ."- After handing over, tell the person in one line who is on it, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
+            ."- If \"it\", \"them\" or \"the agent\" could mean more than one member, ask which one before handing anything over.\n"
+            ."- After handing over, tell the person in one line which member is on it, by name, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
             ."- Work that needs several members goes to each of them, one call each. You put their answers together for the person.\n"
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"

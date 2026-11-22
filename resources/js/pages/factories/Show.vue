@@ -21,6 +21,7 @@ import type {
     ConversationSummary,
     FactorySummary,
     Handoff,
+    MemberPreset,
     PageNode,
     PageView,
     SelectedItem,
@@ -39,6 +40,7 @@ const props = defineProps<{
     agent: AgentSummary | null;
     team: TeamMember[];
     teamLimit: number;
+    presets: MemberPreset[];
     handoffs: Handoff[];
     can: { manage: boolean };
     conversations: ConversationSummary[];
@@ -178,7 +180,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     <div class="flex h-[calc(100svh-4.5rem)] flex-col border-t">
         <div class="flex items-center justify-between gap-3 border-b px-4 py-1 text-xs text-muted-foreground">
             <span class="flex min-w-0 items-center gap-3">
-                <TeamSwitcher v-model:open="teamOpen" :base="base" :factory-name="factory.name" :team="team" :limit="teamLimit" :can-manage="can.manage" @select="switchAgent" />
+                <TeamSwitcher v-model:open="teamOpen" :base="base" :factory-name="factory.name" :team="team" :limit="teamLimit" :presets="presets" :can-manage="can.manage" @select="switchAgent" />
                 <span class="truncate">{{ factory.name }} · {{ factory.project }}</span>
             </span>
             <span class="flex items-center gap-3">

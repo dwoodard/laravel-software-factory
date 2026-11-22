@@ -122,13 +122,20 @@ export type PageNode = {
     updated_at: string;
 };
 
+/** What an agent looked at before it wrote a page, from the record of its tool calls. */
+export type PageEvidence = { files: string[]; files_read: number; searches: number; listings: number; pages_read: number; summary: string };
+
 export type PageView = {
     id: number;
     title: string;
     kind: 'page' | 'folder';
     html: string;
     updated_by: string;
+    /** null when a person wrote the page, or it was written before this was recorded. */
+    evidence: PageEvidence | null;
 };
+
+export type MemberPreset = { key: string; name: string; mission: string };
 
 export type ContextInfo = {
     tokens: number;
