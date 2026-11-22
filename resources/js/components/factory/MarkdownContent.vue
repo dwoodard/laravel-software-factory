@@ -39,7 +39,8 @@ const onClick = (event: MouseEvent) => {
 .md :deep(.md-table) { margin: 0.6em 0; overflow-x: auto; }
 .md :deep(table) { border-collapse: collapse; font-size: 0.92em; }
 .md :deep(th), .md :deep(td) { border: 1px solid var(--border); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
-.md :deep(th) { background: var(--background); font-weight: 600; }
+/* A heading is never split inside a word, so a narrow column such as "Step" stays as wide as its heading. */
+.md :deep(th) { background: var(--background); font-weight: 600; overflow-wrap: normal; word-break: normal; }
 .md :deep(.md-code) { margin: 0.6em 0; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; background: var(--background); }
 .md :deep(.md-code-bar) { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding: 0.15rem 0.5rem; font-size: 0.75em; color: var(--muted-foreground); }
 .md :deep(.md-code-bar button) { border-radius: 4px; padding: 0 0.35rem; }
