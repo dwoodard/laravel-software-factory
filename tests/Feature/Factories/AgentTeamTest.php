@@ -172,7 +172,7 @@ test('a handoff is refused for a member, an unknown handle, a run with no conver
     $owner = User::factory()->create();
     $factory = teamFactory($owner);
     $lead = $factory->lead();
-    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
     $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
     $ops = FactoryOperations::for($factory);
 
@@ -278,7 +278,7 @@ test('the lead reads what a member really did, and removes a member only with ap
     $owner = User::factory()->create();
     $factory = teamFactory($owner);
     $lead = $factory->lead();
-    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
     $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
 
     expect(callTool('read_member_conversation', $lead, ['member' => 'docs'], $mine, $owner)['conversation'])->toBeNull();
@@ -452,4 +452,68 @@ test('deleting a factory with a team, nested pages, runs and handoffs leaves not
     $project = $keep->project;
     $project->delete();
     expect(FactoryInstance::query()->count())->toBe(0)->and(Agent::query()->count())->toBe(0);
+});
+
+test('a member with no lane is not handed work until it has one', function () {
+    FactoryAgent::fake(['Done.', 'Docs is done.']);
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+
+    $added = callTool('add_team_member', $lead, ['name' => 'Docs']);
+    expect($added['note'])->toContain('no lane yet', 'update_team_member');
+
+    $refused = callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Write the docs.'], $mine, $owner);
+    expect($refused['error'])->toContain('docs has no lane yet', 'update_team_member')
+        ->and(Conversation::query()->where('parent_conversation_id', $mine->id)->exists())->toBeFalse()
+        ->and($factory->events()->where('kind', 'team.handoff')->count())->toBe(0)
+        ->and($lead->teamRules())->toContain('- docs (Docs): no lane yet', 'cannot be handed work');
+
+    callTool('update_team_member', $lead, ['member' => 'docs', 'lane' => 'Writes the docs.']);
+    expect(callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Write the docs.'], $mine, $owner))->toHaveKey('conversation');
+});
+
+test('the answer the lead receives lists the tools the member really called in that turn', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    $told = fn () => ConversationMessage::query()->where('conversation_id', $mine->id)->where('role', 'user')->orderByDesc('id')->value('content');
+    $call = fn (Conversation $handoff, string $tool, string $status, array $input) => ToolCall::query()->create([
+        'factory_id' => $factory->id, 'agent_id' => $member->id, 'conversation_id' => $handoff->id, 'tool' => $tool, 'status' => $status, 'input' => $input,
+    ]);
+
+    // A member that called nothing is reported as unchecked.
+    FactoryAgent::fake(['The API has 12 routes.', 'Docs says 12, unchecked.']);
+    callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Count the API routes.'], $mine, $owner);
+    $handoff = Conversation::query()->where('parent_conversation_id', $mine->id)->firstOrFail();
+    expect($told())->toContain("<member_work>\nNo tool calls in this turn", 'unchecked', "<member_reply>\nThe API has 12 routes.\n</member_reply>");
+
+    // Calls from an earlier turn are left out. The ones made in this turn are counted from the record.
+    $call($handoff, 'read_file', 'completed', ['path' => 'old/earlier.php']);
+    $handoff->update(['turn_status' => 'thinking']);
+    $call($handoff, 'read_file', 'completed', ['files' => [['path' => 'routes/api.php'], ['path' => 'app/<b>Http</b>/Kernel.php']]]);
+    $call($handoff, 'search_files', 'completed', ['pattern' => 'Route::']);
+    $call($handoff, 'search_files', 'failed', ['pattern' => '[']);
+    $call($handoff, 'write_page', 'completed', ['title' => 'Routes', 'html' => '<p>12</p>']);
+    FactoryAgent::fake(['Docs read the files.']);
+    (new ReportToLead($handoff->id, $owner->id, ToolCall::query()->where('input->path', 'old/earlier.php')->value('id')))->handle();
+
+    expect($told())->toContain("<member_work>\nTool calls in this turn, from the record: read_file 1, search_files 2 (1 failed), write_page 1.\nFiles read: routes/api.php, app/bHttp/b/Kernel.php\n</member_work>")
+        ->not->toContain('old/earlier.php');
+
+    // The person sees the member's answer alone, and the lead is told what the block is.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$mine->id}")->assertInertia(fn (Assert $page) => $page
+        ->where('conversation.messages.0.author', 'Docs')->where('conversation.messages.0.content', 'The API has 12 routes.')
+        ->where('conversation.messages.2.author', 'Docs')->where('conversation.messages.2.content', 'The API has 12 routes.')->where('conversation.messages.2.handoff', $handoff->id));
+    expect($lead->teamRules())->toContain('member_work');
+
+    // Calls that changed nothing it could read are named as such.
+    $last = (int) ToolCall::query()->max('id');
+    $call($handoff, 'list_files', 'completed', ['path' => 'app']);
+    FactoryAgent::fake(['Docs only listed.']);
+    (new ReportToLead($handoff->id, $owner->id, $last))->handle();
+    expect($told())->toContain('list_files 1.', 'It read no files or pages.');
 });

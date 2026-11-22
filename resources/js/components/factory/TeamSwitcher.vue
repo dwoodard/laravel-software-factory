@@ -142,7 +142,7 @@ const add = () =>
                             <span class="shrink-0 text-xs" :class="m.working ? 'text-foreground' : 'text-muted-foreground'">{{ m.working ? 'Working…' : 'Idle' }}</span>
                         </span>
                         <span class="mt-1.5 block text-sm text-muted-foreground">
-                            {{ m.lane ?? (m.role === 'lead' ? 'Talks with you, hands work to the member whose lane fits, and reports back.' : 'No lane yet. Give it one in Settings, Agent.') }}
+                            {{ m.lane ?? (m.role === 'lead' ? 'Talks with you, hands work to the member whose lane fits, and reports back.' : 'No lane yet, so the lead cannot hand it work. Give it one in Settings, Agent.') }}
                         </span>
                         <span class="mt-1.5 block text-xs text-muted-foreground">{{ m.model ?? 'No model set' }} · {{ m.conversations }} conversation{{ m.conversations === 1 ? '' : 's' }}</span>
                     </button>

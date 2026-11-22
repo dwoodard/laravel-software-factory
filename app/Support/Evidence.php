@@ -28,22 +28,35 @@ final class Evidence
         };
         $calls = $calls->orderBy('id')->limit(200)->get(['tool', 'input']);
 
+        $files = self::files($calls);
+
+        return [
+            'files' => array_slice($files, 0, 20),
+            'files_read' => count($files),
+            'searches' => $calls->where('tool', 'search_files')->count(),
+            'listings' => $calls->where('tool', 'list_files')->count(),
+            'pages_read' => $calls->where('tool', 'read_page')->count(),
+        ];
+    }
+
+    /**
+     * The paths the read_file calls among these asked for, each once, whether one at a time or as a batch.
+     *
+     * @param  iterable<ToolCall>  $calls
+     * @return list<string>
+     */
+    public static function files(iterable $calls): array
+    {
         $files = [];
-        foreach ($calls->where('tool', 'read_file') as $call) {
-            $input = $call->input ?? [];
+        foreach ($calls as $call) {
+            $input = $call->tool === 'read_file' ? ($call->input ?? []) : [];
             foreach ([$input, ...array_filter((array) ($input['files'] ?? []), 'is_array')] as $file) {
                 $path = $file['path'] ?? null;
                 is_string($path) && $path !== '' && $files[$path] = true;
             }
         }
 
-        return [
-            'files' => array_slice(array_keys($files), 0, 20),
-            'files_read' => count($files),
-            'searches' => $calls->where('tool', 'search_files')->count(),
-            'listings' => $calls->where('tool', 'list_files')->count(),
-            'pages_read' => $calls->where('tool', 'read_page')->count(),
-        ];
+        return array_keys($files);
     }
 
     /**

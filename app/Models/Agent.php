@@ -77,8 +77,9 @@ final class Agent extends Model implements ProjectScoped
             ."- After handing over, tell the person in one line which member is on it, by name, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
             ."- Work that needs several members goes to each of them, one call each. You put their answers together for the person.\n"
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
+            ."- A member with no lane cannot be handed work. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"
-            ."- A member can get things wrong. After a member's answer about the project has arrived, and it matters, call read_member_conversation to see which tools the member really used. Never call it right after handing work over: the member has not answered yet. If it read nothing, say its answer is unchecked and send it back to do the reading.\n"
+            ."- A member can get things wrong. Its answer arrives with a member_work block: the tools it really called for that answer, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading. For more detail call read_member_conversation, but never right after handing work over: the member has not answered yet.\n"
             .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, and never start work the person did not ask for.';
     }
 

@@ -166,7 +166,9 @@ class Recovery
 
         // A member's turn that the lead was waiting on is still reported, so the lead is never left waiting for good.
         if ($claimed === 1 && $conversation->parent_conversation_id && $conversation->started_by_user_id) {
-            ReportToLead::dispatch($conversation->id, $conversation->started_by_user_id);
+            // The turn began when the conversation was last touched, so the calls before that belong to earlier turns.
+            $before = (int) ToolCall::query()->where('conversation_id', $id)->where('created_at', '<', $conversation->updated_at)->max('id');
+            ReportToLead::dispatch($conversation->id, $conversation->started_by_user_id, $before);
         }
 
         return $claimed === 1 ? ($answered ? 'recovered' : 'failed') : null;

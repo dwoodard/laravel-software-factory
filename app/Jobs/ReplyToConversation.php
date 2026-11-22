@@ -47,6 +47,8 @@ class ReplyToConversation implements ShouldQueue
     public function handle(AgentRuntimeRegistry $runtimes): void
     {
         $conversation = Conversation::query()->with('agent')->findOrFail($this->conversationId);
+        // Everything the member calls from here on belongs to this turn, and is reported to the lead with the answer.
+        $before = $this->handoff ? (int) ToolCall::query()->where('conversation_id', $conversation->id)->max('id') : 0;
 
         try {
             $agent = $conversation->agent ?? throw new \RuntimeException('The conversation has no agent.');
@@ -61,7 +63,7 @@ class ReplyToConversation implements ShouldQueue
 
         // Either way the lead hears back, so a failed member never leaves the lead waiting.
         if ($this->handoff && $conversation->parent_conversation_id) {
-            ReportToLead::dispatch($conversation->id, $this->userId);
+            ReportToLead::dispatch($conversation->id, $this->userId, $before);
         }
     }
 }

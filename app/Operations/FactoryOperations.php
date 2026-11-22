@@ -608,6 +608,10 @@ final class FactoryOperations
         if ($member->isLead() || $from->factory_id !== $this->factory->id || $from->agent_id !== $lead->id) {
             throw new OperationException('invalid', 'Hand work to a member, from your own conversation.');
         }
+        // A lane is what tells the member which work is its own, and the lead which member to pick.
+        if (blank($member->lane)) {
+            throw new OperationException('invalid', "{$member->handle} has no lane yet, so it cannot be handed work. Give it one with update_team_member (one or two sentences on the work it owns), then hand the work over.");
+        }
 
         $max = (int) config('factory.team.max_handoffs_per_hour');
         if ($this->factory->events()->where('kind', 'team.handoff')->where('created_at', '>', now()->subHour())->count() >= $max) {
