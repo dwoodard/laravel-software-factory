@@ -32,7 +32,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 2. [ ] **Browser pass.** Click through everything listed under "Not yet seen in a browser" below and fix what is wrong.
 3. [ ] **Context compaction.** Thresholds are stored and shown, nothing acts on them. Small local models need it.
 4. [ ] **Run tests as a tool.** Plan: named checks (`list_checks`, `run_check`, `get_check_run`), run in a disposable copy for trusted projects only, fixed commands from operator config. Then a patch tool.
-5. [ ] **Delete in the client.** Conversations and work items cannot be deleted from the client.
+5. [x] **Delete in the client.** Owners delete a conversation (agent pane), a work item (focus pane), a team member (switcher) and a factory (list), each after confirming.
 
 ---
 ## Status by area (details)
@@ -40,13 +40,13 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 ## Foundation
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
-- [x] Pest, Pint, build and `vue-tsc` working; 277 tests pass
+- [x] Pest, Pint, build and `vue-tsc` working; 283 tests pass
 - [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
 - [x] Renamed `tsf` to `factory` in the project
 - [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`FACTORY_AI_PROVIDER`, `FACTORY_AI_MODEL`, `FACTORY_CONTEXT_WINDOW`), Ollama also available, no paid tokens
 - [x] Dashboard page removed; sign-in and registration go to `/factories`
 - [x] Filament has a "Back to site" link, and the site has an Admin link for admins
-- [ ] PHPStan fully clean (2 errors remain in starter-kit config files)
+- [x] PHPStan fully clean
 - [ ] [AGENTS.md](../AGENTS.md) guardrails still say "require approval for consequential operations"; tool permission is now the gate
 
 ## Domain model
@@ -112,15 +112,17 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] The lead orchestrates: once a member exists its prompt says to hand work over, and its project-reading and subagent tools are switched off (`team.lead_gives_up`); a person can switch them back on
 - [x] Limits: 8 members per team, 30 handoffs per hour per factory (`config/factory.php`, `team`)
 - [x] Factory list: New factory per project (name, preset, mission) and delete with confirmation for owners
-- [ ] Seen with a real model: a full handoff (lead asks, member answers, lead reports). Checked by tests with a faked model only
+- [x] Seen with a real model (`gpt-oss-20b`, 2026-11-22): lead adds members, hands work over, members answer, lead reports. A small model can still invent a member's findings: check with `read_member_conversation`
 - [x] Lead control tools: `update_team_member` (lane, prompt, name, model, tools; switching a tool on needs approval), `remove_team_member` (needs approval), `read_member_conversation` (what a member was asked, answered and which tools it called)
-- [ ] Remove a member from the client (the lead can, with approval)
+- [x] Remove a member from the client (the lead can too, with approval)
 - [ ] The lead stops or steers a member that is in the middle of an answer
 - [ ] The lead asks the person for a decision as a question list (today it asks in plain chat)
 - [ ] Shared chat rooms: several members in one conversation, answering only when addressed
 - [ ] Pages per agent (pages are still shared by the whole factory)
 - [ ] Handoffs from scheduled or work-item runs (a handoff needs a conversation with a person today)
-- [ ] Recovery: a member turn that recovery fails is not reported to the lead
+- [x] Recovery reports a member turn it settled to the lead
+- [x] A prompt the lead writes for a member keeps the shared ground rules under it
+- [x] Deleting a factory or a conversation also removes its messages from the SDK tables
 
 ## Admin and realtime
 - [x] Filament resources for all 8 models; panel and Horizon limited to admin emails
@@ -176,8 +178,7 @@ Built and checked by tests and type checks only. Click through each and report w
 - [ ] `setup.sh` bootstrap script updated to `factory` names and the fixes
 - [x] This repo's own `.factory/` registered with `factory init` (the project id changed after a database rebuild; check it is committed)
 - [x] `justfile` with the common commands (`just`, `just dev`, `just check`, `just factory ...`)
-- [ ] Clean up test leftovers in the dev factory: work items 26 and 27, their pages, and the untidy page tree
-- [ ] Update older agents' prompts from the presets (they keep the prompt they were made with)
+- [x] Test leftovers and old agent prompts in the dev factory: gone with that factory, which was deleted on 2026-11-22
 
 ## Open decisions
 - [x] Client location: Inertia pages in this app (decided)

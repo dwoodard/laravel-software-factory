@@ -32,7 +32,7 @@ fresh:
 
 # --- run -------------------------------------------------------------------------------------------------------
 
-# Everything for development (app processes, queue, Vite, logs). Stop other copies of Reverb or Horizon first.
+# Everything for development (app processes, queue, scheduler, Vite, logs). Stop other copies of Reverb or Horizon first.
 dev:
     composer run dev
 
