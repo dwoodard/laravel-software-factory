@@ -94,6 +94,23 @@ function config(): array
 }
 
 /**
+ * The folder of the factory server's code on this machine, for starting it: --path=, then FACTORY_SERVER_PATH, then the
+ * saved one, then the checkout this command itself is installed from. null when none of them is a Laravel app.
+ */
+function serverPath(?string $given): ?string
+{
+    // bin/factory sits in <server>/packages/factory-cli/bin when the command is a link into the server's checkout.
+    $own = dirname((string) realpath(__FILE__), 4);
+    foreach ([$given, getenv('FACTORY_SERVER_PATH') ?: null, loadConfig()['server_path'] ?? null, $own] as $path) {
+        if ($path && is_file(rtrim($path, '/').'/artisan')) {
+            return (string) realpath($path);
+        }
+    }
+
+    return null;
+}
+
+/**
  * Extra curl options for a server whose certificate this PHP does not trust, such as a local development site signed by
  * the local server's own authority. The bundle to trust instead is saved with the server (factory server trust), or
  * named in FACTORY_CA_BUNDLE for every server. Verification is never switched off.
@@ -400,7 +417,7 @@ $configDir = $root.'/.factory';
 $projectFile = $configDir.'/project.yaml';
 
 if ($command === '--help' || $command === '-h' || $command === 'help') {
-    echo "factory: talk to this project's software factory.\n\n  factory ask \"...\"        ask the agent about the project (sets itself up the first time)\n  factory run             run the pending work items\n  factory setup           walk through connecting a server and a factory (optional)\n  factory server list     the servers you have set up; factory server use <name> switches\n  factory status          where things stand\n\n";
+    echo "factory: talk to this project's software factory.\n\n  factory ask \"...\"        ask the agent about the project (sets itself up the first time)\n  factory run             run the pending work items\n  factory setup           walk through connecting a server and a factory (optional)\n  factory server list     the servers you have set up; factory server use <name> switches\n  factory server start    start the server on this machine (queue workers, live updates, logs)\n  factory status          where things stand\n\n";
     echo "More: factory list | presets | create | use | delete | workspace | runs | result <id> | open\n";
     exit(0);
 }
@@ -463,6 +480,27 @@ if ($command === 'login') {
         // Each server has its own factories, so this project's choice from another server would not match.
         is_file($configDir.'/local.yaml') && unlink($configDir.'/local.yaml');
         echo "Now using \"{$name}\" ({$srv['url']}). Choose this project's factory with: factory list, then factory use <slug>   (or: factory setup)\n";
+    } elseif ($sub === 'start') {
+        // Start the server that lives on this machine: its queue workers, websockets, log tail and asset builder. It stays
+        // in this terminal until Ctrl+C. A server on another machine is started there, not from here.
+        $given = null;
+        foreach ($argv as $a) {
+            str_starts_with($a, '--path=') && $given = substr($a, 7);
+        }
+        $given !== null && ! is_file(rtrim($given, '/').'/artisan') && fail("No factory server at {$given} (there is no artisan file there).");
+        $path = serverPath($given) ?? fail('Where is the factory server on this machine? Run: factory server start --path=<folder of the server>');
+        // A path that was given is remembered, so the next start needs no option.
+        $given !== null && saveConfig(['server_path' => $path] + $cfg);
+
+        $php = escapeshellarg(PHP_BINARY);
+        $running = (string) shell_exec('cd '.escapeshellarg($path)." && {$php} artisan horizon:status 2>&1");
+        if (str_contains($running, 'Horizon is running')) {
+            fail("The factory server at {$path} is already running (its queue workers answered). Stop that one first, or leave it running.", 0);
+        }
+
+        echo "Starting the factory server in {$path}. Press Ctrl+C to stop it.\n";
+        $process = proc_open([PHP_BINARY, 'artisan', 'dev'], [STDIN, STDOUT, STDERR], $pipes, $path);
+        exit(is_resource($process) ? proc_close($process) : 1);
     } elseif ($sub === 'trust') {
         // Save the certificate bundle to verify this server against. It is tried first, so a bundle that does not work is never saved.
         $name = $argv[3] ?? '';
@@ -484,7 +522,7 @@ if ($command === 'login') {
         saveConfig($next);
         echo "Removed \"{$name}\"".($wasActive ? '. It was the active one, so pick another with: factory server use <name>' : '').".\n";
     } else {
-        fail('Usage: factory server list | add <name> <url> --token=<token> [--ca=<bundle>] [--use] | use <name> | trust <name> <bundle> | remove <name>');
+        fail('Usage: factory server list | start [--path=<folder>] | add <name> <url> --token=<token> [--ca=<bundle>] [--use] | use <name> | trust <name> <bundle> | remove <name>');
     }
 } elseif ($command === 'status') {
     [$activeUrl] = config();
