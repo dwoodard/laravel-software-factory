@@ -120,12 +120,14 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
 
         $context = new ToolContext($agent->factoryInstance, $agent, Conversation::query()->find($conversationId), $user);
 
-        $response = (new RetriesTransientErrors)->run(fn () => (new FactoryAgent($agent, $context))->continue($conversationId, as: $user)->prompt(
-            $message,
+        $ask = fn (string $text) => (new FactoryAgent($agent, $context))->continue($conversationId, as: $user)->prompt(
+            $text,
             attachments: array_map(fn (string $path) => Image::fromPath(ImageUploads::absolute($path)), $images),
             provider: $provider,
             model: $agent->model ?: config('factory.default_model'),
-        ), $agent, $conversationId);
+        );
+        // If the model writes a tool call that cannot be read after it has already changed something, it is told what ran and carries on.
+        $response = (new RetriesTransientErrors)->run(fn () => $ask($message), $agent, $conversationId, carryOn: fn (string $note) => $ask($message."\n\n".$note));
 
         // Remember which provider and model wrote the reply, so usage can be reported by them later.
         ConversationMessage::query()->where('conversation_id', $conversationId)->where('role', 'assistant')->orderByDesc('created_at')->orderByDesc('id')->first()

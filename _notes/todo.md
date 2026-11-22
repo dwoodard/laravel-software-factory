@@ -40,7 +40,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 ## Foundation
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
-- [x] Pest, Pint, build and `vue-tsc` working; 286 tests pass
+- [x] Pest, Pint, build and `vue-tsc` working; 289 tests pass
 - [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
 - [x] Renamed `tsf` to `factory` in the project
 - [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`FACTORY_AI_PROVIDER`, `FACTORY_AI_MODEL`, `FACTORY_CONTEXT_WINDOW`), Ollama also available, no paid tokens
@@ -118,6 +118,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Page evidence: a page an agent writes records the files, searches and pages it read in that turn (from its tool calls), shown on the page as "Based on …" or "Unchecked"
 - [x] Member presets: `add_team_member` and the Add a member form take a preset (name, lane and prompt from `AgentPresets`)
 - [x] Ground rule fixed: agents call the tool and let it report an approval, instead of waiting for one nobody asked for; stored prompts updated by migration
+- [x] Unreadable tool call after a change: the agent is told which calls already ran and carries on (conversations). If that also fails, the error says in plain words what stands
 - [ ] Require a lane before a member is handed work
 - [ ] Attach a member's tool calls to the answer the lead receives, so it sees the evidence without a tool call
 - [ ] Page ownership: only the owner and the lead change a page; moving a page keeps who wrote it

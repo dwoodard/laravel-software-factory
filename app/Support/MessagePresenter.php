@@ -61,6 +61,11 @@ final class MessagePresenter
             $content = self::stripLeak($content);
         }
 
+        // The note that tells an agent to carry on after an unreadable tool call is for the agent. The person sees only what they wrote.
+        if ($message->role === 'user') {
+            $content = (string) preg_replace('/\n\n\[Automatic note: your first try at this message stopped.*\]\z/s', '', $content);
+        }
+
         $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->teamMessage($message, $content)) : null;
         $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {

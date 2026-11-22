@@ -156,3 +156,34 @@ test('a reply that is only a tool call written as text is tried again, and the e
     })->toThrow(RuntimeException::class, 'wrote the call as text');
     expect($calls)->toBe(RetriesTransientErrors::ATTEMPTS);
 });
+
+test('after an unreadable tool call that follows a change, the agent is told what ran and carries on', function () {
+    [$agent, $conversation, $message, $toolCall] = retryFixture();
+    $notes = [];
+
+    $result = (new RetriesTransientErrors)->run(function () use ($message, $toolCall) {
+        $message('tell billing');
+        $toolCall('write_page');
+        throw new RuntimeException(PARSE_ERROR);
+    }, $agent, $conversation->id, carryOn: function (string $note) use (&$notes) {
+        $notes[] = $note;
+
+        return 'carried on';
+    });
+
+    expect($result)->toBe('carried on')->and($notes)->toHaveCount(1)
+        ->and($notes[0])->toContain('could not be read', '- write_page(', 'Do not make them again')
+        // The failed try's message is removed, so the conversation holds the turn once.
+        ->and(DB::table('agent_conversation_messages')->where('conversation_id', $conversation->id)->count())->toBe(0);
+});
+
+test('without a way to carry on, or for another kind of failure, a turn that changed something still fails', function () {
+    [$agent, $conversation, , $toolCall] = retryFixture();
+    $changeThenFail = fn (Throwable $e) => function () use ($toolCall, $e) {
+        $toolCall('write_page');
+        throw $e;
+    };
+
+    expect(fn () => (new RetriesTransientErrors)->run($changeThenFail(new RuntimeException(PARSE_ERROR)), $agent, $conversation->id))->toThrow(RuntimeException::class)
+        ->and(fn () => (new RetriesTransientErrors)->run($changeThenFail(new RuntimeException('Connection refused')), $agent, $conversation->id, carryOn: fn () => 'no'))->toThrow(RuntimeException::class, 'Connection refused');
+});
