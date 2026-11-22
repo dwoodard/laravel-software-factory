@@ -420,6 +420,7 @@ const err = (key: string) => props.errors[key];
                             <h3 class="font-medium">New scheduled job</h3>
                             <input v-model="cronForm.name" placeholder="Name" class="w-full rounded-md border bg-background px-2 py-1" required />
                             <input v-model="cronForm.schedule" placeholder="Cron expression" class="w-full rounded-md border bg-background px-2 py-1 font-mono" required />
+                            <p class="text-xs text-muted-foreground">{{ describeCron(cronForm.schedule) ?? 'A cron expression: minute, hour, day of the month, month, day of the week.' }}</p>
                             <textarea v-model="cronForm.prompt" rows="3" placeholder="Prompt" class="w-full rounded-md border bg-background px-2 py-1" required />
                             <p v-if="err('schedule')" class="text-destructive">{{ err('schedule') }}</p>
                             <Button type="submit" :disabled="!canManage">Add</Button>
