@@ -56,6 +56,8 @@ class AppServiceProvider extends ServiceProvider
         // `php artisan dev` (just dev, factory server start) also runs the scheduler, which recovery and scheduled jobs need.
         if (class_exists(DevCommands::class)) {
             DevCommands::artisan('schedule:work', 'scheduler');
+            // Workers keep the code they started with, so a change did nothing until a restart. This one restarts them when a file changes.
+            DevCommands::artisan('horizon:listen', 'horizon');
         }
     }
 

@@ -38,6 +38,7 @@
         "@types/markdown-it": "^14.2.0",
         "@types/node": "^22.13.5",
         "@vitejs/plugin-vue": "^6.0.0",
+        "chokidar": "^6.0.0",
         "concurrently": "^10.0.3",
         "laravel-echo": "^2.6.3",
         "pusher-js": "^8.6.0",
