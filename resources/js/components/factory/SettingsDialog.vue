@@ -11,6 +11,7 @@ import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
+import { describeCron } from '@/lib/cron';
 import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
@@ -401,7 +402,10 @@ const err = (key: string) => props.errors[key];
                         <p class="text-muted-foreground">Scheduled prompts become work items on a schedule (UTC). The scheduler must be running (<code>just schedule</code>).</p>
                         <article v-for="job in cron ?? []" :key="job.id" class="rounded-md border p-3">
                             <div class="flex items-center justify-between gap-2">
-                                <span class="font-medium">{{ job.name }} <code class="text-xs text-muted-foreground">{{ job.schedule }}</code></span>
+                                <div>
+                                    <span class="font-medium">{{ job.name }} <code class="text-xs text-muted-foreground">{{ job.schedule }}</code></span>
+                                    <p v-if="describeCron(job.schedule)" class="text-xs text-muted-foreground">{{ describeCron(job.schedule) }}</p>
+                                </div>
                                 <span class="flex items-center gap-2">
                                     <label class="flex items-center gap-1 text-xs"><input type="checkbox" :checked="job.enabled" :disabled="!canManage" @change="toggleCron(job)" /> on</label>
                                     <Button size="sm" variant="outline" @click="runCron(job)">Run now</Button>
