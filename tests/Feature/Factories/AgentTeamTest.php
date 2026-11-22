@@ -1,6 +1,7 @@
 <?php
 
 use App\Agents\FactoryAgent;
+use App\Jobs\ReplyToConversation;
 use App\Jobs\ReportToLead;
 use App\Models\Agent;
 use App\Models\Conversation;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\Recovery;
 use App\Support\AgentPresets;
 use App\Tools\ToolContext;
@@ -400,4 +402,19 @@ test('the ground rules tell an agent to call the tool and let it report an appro
     $rules = AgentPresets::general();
 
     expect($rules)->toContain('call the tool for it', 'Never say you are waiting for approval unless a tool told you that')->not->toContain('Ask for it, then wait');
+});
+
+test('a turn that stops on an unreadable tool call says what already happened', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    Conversation::query()->whereKey($mine->id)->update(['turn_status' => 'thinking']);
+    ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $factory->lead()->id, 'conversation_id' => $mine->id, 'tool' => 'message_team_member', 'status' => 'completed']);
+
+    $runtimes = Mockery::mock(AgentRuntimeRegistry::class);
+    $runtimes->shouldReceive('for->reply')->andThrow(new RuntimeException('HTTP request returned status code 500: Failed to parse tool call: Expected "<|message|>"'));
+    (new ReplyToConversation($mine->id, $owner->id, 'Tell billing to write a page'))->handle($runtimes);
+
+    expect($mine->fresh()->turn_status)->toBe('failed')
+        ->and($mine->fresh()->turn_error)->toContain('could not read', 'still stands: message_team_member', 'its answer will arrive here')->not->toContain('HTTP request');
 });

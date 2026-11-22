@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Conversation;
+use App\Models\ToolCall;
 use App\Models\User;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
@@ -25,6 +26,24 @@ class ReplyToConversation implements ShouldQueue
      */
     public function __construct(public string $conversationId, public int $userId, public string $message, public array $images = [], public bool $handoff = false) {}
 
+    /**
+     * A local model sometimes writes a tool call its server cannot read. The raw error says nothing a person can act on,
+     * and it hides that the tools the agent had already called in this turn did run. So it is said in plain words.
+     */
+    private function explain(Throwable $e, Conversation $conversation): string
+    {
+        if (! str_contains($e->getMessage(), 'Failed to parse tool call')) {
+            return $e->getMessage();
+        }
+
+        $done = ToolCall::query()->where('conversation_id', $conversation->id)->where('status', 'completed')->where('created_at', '>=', $conversation->updated_at)
+            ->orderBy('id')->pluck('tool')->unique()->implode(', ');
+
+        return 'The model wrote a tool call its server could not read, so this answer stopped early.'
+            .($done !== '' ? " What it had already done still stands: {$done}. Anything handed to a team member is still being worked on and its answer will arrive here." : ' Nothing was changed.')
+            .' Send your message again if something is missing.';
+    }
+
     public function handle(AgentRuntimeRegistry $runtimes): void
     {
         $conversation = Conversation::query()->with('agent')->findOrFail($this->conversationId);
@@ -36,7 +55,7 @@ class ReplyToConversation implements ShouldQueue
             $conversation->update(['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]);
             Activity::record($conversation->factoryInstance, 'conversation.replied', 'The agent replied', null, "conversation:{$conversation->id}");
         } catch (Throwable $e) {
-            $conversation->update(['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => $e->getMessage()]);
+            $conversation->update(['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => $this->explain($e, $conversation)]);
             Activity::record($conversation->factoryInstance, 'conversation.failed', 'The agent could not answer: '.$e->getMessage(), null, "conversation:{$conversation->id}");
         }
 
