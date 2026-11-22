@@ -240,3 +240,56 @@ test('when the first member joins, the lead gives up its project tools and is to
     FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs']);
     expect($enabled())->toContain('search_files')->not->toContain('delegate_task');
 });
+
+test('the lead sets a member lane and instructions, and needs approval to give it a tool', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Reviewer']);
+    $member->tools()->updateExistingPivot($member->tools()->where('name', 'write_page')->value('factory_tools.id'), ['enabled' => false]);
+
+    $changed = callTool('update_team_member', $lead, ['member' => 'reviewer', 'lane' => 'Reviews code.', 'instructions' => 'Read the files before you report.', 'disable_tools' => ['delete_page']]);
+    expect($changed)->toMatchArray(['member' => 'reviewer', 'lane' => 'Reviews code.', 'updated' => ['lane', 'instructions'], 'tools_off' => ['delete_page']])
+        ->and($member->fresh()->instructions)->toBe('Read the files before you report.')
+        ->and($member->tools()->wherePivot('enabled', true)->pluck('name')->all())->not->toContain('delete_page');
+
+    // Switching a tool on waits for a person, and nothing else in the same call is applied.
+    $waiting = callTool('update_team_member', $lead, ['member' => 'reviewer', 'name' => 'Renamed', 'enable_tools' => ['write_page']]);
+    expect($waiting['approval_required'])->toBeTrue()->and($member->fresh()->name)->toBe('Reviewer');
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$waiting['approval_id']}/decide", ['decision' => 'approve'])->assertRedirect();
+    expect(callTool('update_team_member', $lead, ['member' => 'reviewer', 'name' => 'Renamed', 'enable_tools' => ['write_page']])['tools_on'])->toBe(['write_page'])
+        ->and($member->tools()->wherePivot('enabled', true)->pluck('name')->all())->toContain('write_page');
+
+    expect(callTool('update_team_member', $lead, ['member' => 'reviewer', 'enable_tools' => ['add_team_member']])['error'])->toContain('A member cannot have the team tools')
+        ->and(callTool('update_team_member', $lead, ['member' => 'lead', 'lane' => 'x'])['error'])->toContain('update_settings')
+        ->and(callTool('update_team_member', $lead, ['member' => 'reviewer'])['error'])->toContain('Say what to change')
+        ->and(fn () => FactoryOperations::for($factory)->teamUpdate(Actor::agent($member), $member, ['lane' => 'x']))->toThrow(OperationException::class, 'Only the team lead can change a member.');
+});
+
+test('the lead reads what a member really did, and removes a member only with approval', function () {
+    FactoryAgent::fake(['No Stripe here.', 'Docs found no Stripe.']);
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+
+    expect(callTool('read_member_conversation', $lead, ['member' => 'docs'], $mine, $owner)['conversation'])->toBeNull();
+
+    callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Is Stripe set up?'], $mine, $owner);
+    $read = callTool('read_member_conversation', $lead, ['member' => 'docs'], $mine, $owner);
+    expect($read['status'])->toBe('idle')->and($read['messages'])->toHaveCount(2)->and($read['messages'][1])->toBe(['from' => 'docs', 'text' => 'No Stripe here.'])
+        ->and($read['tool_calls'])->toBe([])->and($read['note'])->toContain('unchecked');
+
+    $waiting = callTool('remove_team_member', $lead, ['member' => 'docs']);
+    expect($waiting['approval_required'])->toBeTrue()->and(Agent::query()->whereKey($member->id)->exists())->toBeTrue();
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$waiting['approval_id']}/decide", ['decision' => 'approve'])->assertRedirect();
+    expect(callTool('remove_team_member', $lead, ['member' => 'docs']))->toBe(['removed' => 'docs'])
+        ->and(Agent::query()->whereKey($member->id)->exists())->toBeFalse()
+        ->and(callTool('remove_team_member', $lead, ['member' => 'lead'])['error'])->toBe('The lead cannot be removed.');
+
+    // The removed member's conversation is kept and shows with the lead.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('team', 1)->has('conversations', 2));
+});

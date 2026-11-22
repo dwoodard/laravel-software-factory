@@ -17,6 +17,7 @@ use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
 use App\Services\ModelCatalog;
+use App\Tools\ToolRegistry;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -437,6 +438,78 @@ final class FactoryOperations
         $this->leadStepsBack($actor);
 
         return $member;
+    }
+
+    /**
+     * Change a member: its name, lane, prompt, model or reasoning, and which tools it has. The lead tunes members with
+     * this, and uses its own settings tool for itself. Switching a tool off is free. Switching one on gives the member a
+     * new ability, so an agent needs a person's approval for exactly that list, and the team tools are never given to a member.
+     *
+     * @param  array<string, mixed>  $data  any of name, lane, instructions, provider, model, reasoning, enable_tools, disable_tools
+     * @return array{updated: list<string>, tools_on: list<string>, tools_off: list<string>}
+     */
+    public function teamUpdate(Actor $actor, Agent $member, array $data): array
+    {
+        $this->ownAgent($member);
+        if ($actor->isAgent() && ! $actor->agent?->isLead()) {
+            throw new OperationException('denied', 'Only the team lead can change a member.');
+        }
+        if ($member->isLead()) {
+            throw new OperationException('invalid', 'That is the lead. Change your own settings with update_settings.');
+        }
+
+        $on = array_values(array_unique($data['enable_tools'] ?? []));
+        $off = array_values(array_unique($data['disable_tools'] ?? []));
+        $known = ToolDefinition::query()->where('approved', true)->whereIn('name', [...$on, ...$off])->pluck('id', 'name');
+        if ($unknown = array_diff([...$on, ...$off], $known->keys()->all())) {
+            throw new OperationException('invalid', 'Unknown tools: '.implode(', ', $unknown).'.');
+        }
+        if ($team = array_intersect($on, ToolRegistry::TEAM)) {
+            throw new OperationException('denied', 'A member cannot have the team tools: '.implode(', ', $team).'.');
+        }
+
+        // Only tools the member does not already have count as new, and they are asked for before anything else changes.
+        $has = $member->tools()->wherePivot('enabled', true)->pluck('name')->all();
+        $new = array_values(array_diff($on, $has));
+        sort($new);
+        if ($new) {
+            $this->requireApproval($actor, "team.tools {$member->id} ".implode(',', $new), "Give {$member->name} ({$member->handle}) the tools: ".implode(', ', $new));
+        }
+
+        $settings = array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning']));
+
+        DB::transaction(function () use ($actor, $member, $settings, $new, $off, $known) {
+            $settings && $this->agentSettingsUpdate($actor, $member, $settings);
+            foreach ($new as $name) {
+                $member->tools()->syncWithoutDetaching([$known[$name] => ['enabled' => true]]);
+            }
+            $off && DB::table('factory_agent_tool')->where('agent_id', $member->id)->whereIn('tool_id', $known->only($off)->values())->update(['enabled' => false]);
+        });
+        ($new || $off) && $this->record($actor, 'team.tools', "Tools changed for {$member->handle}".($new ? ', on: '.implode(', ', $new) : '').($off ? ', off: '.implode(', ', $off) : ''), "agent:{$member->id}");
+
+        return ['updated' => array_keys($settings), 'tools_on' => $new, 'tools_off' => $off];
+    }
+
+    /**
+     * Take a member off the team for good. Its conversations are kept and move to the lead's list. An agent needs a
+     * person's approval, and a member that is in the middle of an answer is left alone.
+     */
+    public function teamRemove(Actor $actor, Agent $member): void
+    {
+        $this->ownAgent($member);
+        if ($actor->isAgent() && ! $actor->agent?->isLead()) {
+            throw new OperationException('denied', 'Only the team lead can remove a member.');
+        }
+        if ($member->isLead()) {
+            throw new OperationException('invalid', 'The lead cannot be removed.');
+        }
+        if ($this->factory->conversations()->where('agent_id', $member->id)->where('turn_status', 'thinking')->exists()) {
+            throw new OperationException('invalid', "{$member->handle} is working. Remove it after it has answered.");
+        }
+        $this->requireApproval($actor, "team.remove {$member->id}", "Remove team member {$member->name} ({$member->handle})");
+
+        $member->delete();
+        $this->record($actor, 'team.removed', "Team member removed: {$member->name} ({$member->handle})");
     }
 
     /**

@@ -84,7 +84,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Retries: unreadable tool calls and provider overload (with backoff), never after a change was made; rate limits are not retried
 - [x] Recovery for stuck `running` runs and `thinking` conversations (needs the scheduler running)
 - [x] Tool framework: registry, executor (enabled + approved + validated + recorded), context-bound tools; the tool's exact version is matched
-- [x] Tools (24, including subagents and team): pages (list, read, write, delete, move, create folder), work items (list, create), scheduled jobs (list, create, delete), settings (get, update, set theme, list models), workspace (list, read, search files)
+- [x] Tools (27, including subagents and team): pages (list, read, write, delete, move, create folder), work items (list, create), scheduled jobs (list, create, delete), settings (get, update, set theme, list models), workspace (list, read, search files)
 - [x] Batch mode on the tools that can take a list (`ids`, `items`, `pages`, `jobs`, `files`, `paths`, `patterns`): all or nothing for changes, per-item errors for reads, shared size budget for reads
 - [x] Tools for one-shot work-item runs (same checks as conversations)
 - [x] Shared operations layer for pages, work items, cron, settings, theme, conversations (people and agents call the same code, with an actor)
@@ -113,9 +113,11 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Limits: 8 members per team, 30 handoffs per hour per factory (`config/factory.php`, `team`)
 - [x] Factory list: New factory per project (name, preset, mission) and delete with confirmation for owners
 - [ ] Seen with a real model: a full handoff (lead asks, member answers, lead reports). Checked by tests with a faked model only
-- [ ] Remove or rename a member's handle from the client
+- [x] Lead control tools: `update_team_member` (lane, prompt, name, model, tools; switching a tool on needs approval), `remove_team_member` (needs approval), `read_member_conversation` (what a member was asked, answered and which tools it called)
+- [ ] Remove a member from the client (the lead can, with approval)
+- [ ] The lead stops or steers a member that is in the middle of an answer
+- [ ] The lead asks the person for a decision as a question list (today it asks in plain chat)
 - [ ] Shared chat rooms: several members in one conversation, answering only when addressed
-- [ ] Lead control: the lead tunes a member's settings, interrupts or steers it
 - [ ] Pages per agent (pages are still shared by the whole factory)
 - [ ] Handoffs from scheduled or work-item runs (a handoff needs a conversation with a person today)
 - [ ] Recovery: a member turn that recovery fails is not reported to the lead

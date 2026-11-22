@@ -76,6 +76,8 @@ final class Agent extends Model implements ProjectScoped
             ."- After handing over, tell the person in one line who is on it, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
             ."- Work that needs several members goes to each of them, one call each. You put their answers together for the person.\n"
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
+            ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"
+            ."- A member can get things wrong. When an answer about the project matters, call read_member_conversation to see which tools the member really used. If it read nothing, say its answer is unchecked and send it back to do the reading.\n"
             .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, and never start work the person did not ask for.';
     }
 
