@@ -95,13 +95,17 @@ function config(): array
 
 /**
  * Extra curl options for a server whose certificate this PHP does not trust, such as a local development site signed by
- * the local server's own authority. FACTORY_CA_BUNDLE names the bundle to trust instead. Verification is never switched off.
+ * the local server's own authority. The bundle to trust instead is saved with the server (factory server trust), or
+ * named in FACTORY_CA_BUNDLE for every server. Verification is never switched off.
  *
  * @return array<int, string>
  */
-function tlsOptions(): array
+function tlsOptions(string $url, ?string $bundle = null): array
 {
-    $bundle = getenv('FACTORY_CA_BUNDLE');
+    $bundle ??= getenv('FACTORY_CA_BUNDLE') ?: null;
+    foreach ($bundle ? [] : servers(loadConfig()) as $server) {
+        ($server['url'] ?? null) === rtrim($url, '/') && $bundle = $server['ca'] ?? null;
+    }
 
     return $bundle && is_file($bundle) ? [CURLOPT_CAINFO => $bundle] : [];
 }
@@ -110,15 +114,15 @@ function tlsOptions(): array
 function reachError(string $message): string
 {
     return str_contains($message, 'SSL certificate')
-        ? $message."\nThis PHP does not trust the server's certificate. For a local site, point FACTORY_CA_BUNDLE at the bundle of whatever serves it, for example:\n  export FACTORY_CA_BUNDLE=\"\$HOME/Library/Application Support/Flock/certs/cacert.pem\""
+        ? $message."\nThis PHP does not trust the server's certificate. For a local site, save the certificate bundle of whatever serves it with the server, for example:\n  factory server trust <name> \"\$HOME/Library/Application Support/Flock/certs/cacert.pem\""
         : $message;
 }
 
 /** The HTTP status a server gives to this address and (optional) token. It never exits, so setup can ask for a token only when one is needed. */
-function probe(string $url, ?string $token): int
+function probe(string $url, ?string $token, ?string $ca = null): int
 {
     $ch = curl_init(rtrim($url, '/').'/api/v1/projects');
-    curl_setopt_array($ch, tlsOptions() + [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => array_filter(['Accept: application/json', $token ? 'Authorization: Bearer '.$token : null])]);
+    curl_setopt_array($ch, tlsOptions($url, $ca) + [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => array_filter(['Accept: application/json', $token ? 'Authorization: Bearer '.$token : null])]);
     if (curl_exec($ch) === false) {
         fail("Could not reach {$url}: ".reachError(curl_error($ch)));
     }
@@ -130,7 +134,7 @@ function api(string $method, string $path, array $body = [], int $timeout = 15):
 {
     [$url, $token] = config();
     $ch = curl_init($url.'/api/v1/'.ltrim($path, '/'));
-    curl_setopt_array($ch, tlsOptions() + [
+    curl_setopt_array($ch, tlsOptions($url) + [
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => $timeout,
@@ -435,18 +439,20 @@ if ($command === 'login') {
     } elseif ($sub === 'add') {
         $name = $argv[3] ?? '';
         $url = normalizeUrl($argv[4] ?? '');
-        $token = null;
+        $token = $ca = null;
         foreach ($argv as $a) {
             str_starts_with($a, '--token=') && $token = substr($a, 8);
+            str_starts_with($a, '--ca=') && $ca = substr($a, 5);
         }
         if ($name === '' || str_starts_with($name, '--') || $url === '') {
-            fail('Usage: factory server add <name> <url> [--token=<token>] [--use]   (a token is only needed if the server asks for one)');
+            fail('Usage: factory server add <name> <url> [--token=<token>] [--ca=<certificate bundle>] [--use]   (a token is only needed if the server asks for one)');
         }
-        // Try it first, so a wrong address or token is never saved.
-        $status = probe($url, $token);
+        $ca !== null && ! is_file($ca) && fail("No certificate bundle at {$ca}.");
+        // Try it first, so a wrong address, token or bundle is never saved.
+        $status = probe($url, $token, $ca);
         $status === 401 && fail($token ? 'That server refused the token.' : "That server wants a token. Add --token=<token> (from: php artisan factory:token <email> on the server), or set FACTORY_TRUSTED_NETWORK=true in its .env if only you use it.");
         $status >= 400 && fail("That server answered {$status}.");
-        $saved[$name] = array_filter(['url' => $url, 'token' => $token]);
+        $saved[$name] = array_filter(['url' => $url, 'token' => $token, 'ca' => $ca]);
         $use = in_array('--use', $argv, true);
         saveConfig(array_merge($cfg, ['servers' => $saved], $use ? array_filter(['url' => $url, 'token' => $token]) : []));
         echo "Saved \"{$name}\" ({$url})".($use ? ' and made it the active one' : '').".\n";
@@ -457,6 +463,17 @@ if ($command === 'login') {
         // Each server has its own factories, so this project's choice from another server would not match.
         is_file($configDir.'/local.yaml') && unlink($configDir.'/local.yaml');
         echo "Now using \"{$name}\" ({$srv['url']}). Choose this project's factory with: factory list, then factory use <slug>   (or: factory setup)\n";
+    } elseif ($sub === 'trust') {
+        // Save the certificate bundle to verify this server against. It is tried first, so a bundle that does not work is never saved.
+        $name = $argv[3] ?? '';
+        $ca = $argv[4] ?? '';
+        $srv = $saved[$name] ?? fail('No saved server "'.$name.'". Saved: '.(implode(', ', array_keys($saved)) ?: 'none'));
+        is_file($ca) || fail('Usage: factory server trust <name> <certificate bundle file>');
+        $ca = (string) realpath($ca);
+        probe($srv['url'], $srv['token'] ?? null, $ca);
+        $saved[$name] = ['ca' => $ca] + $srv;
+        saveConfig(['servers' => $saved] + $cfg);
+        echo "\"{$name}\" is now verified against {$ca}.\n";
     } elseif ($sub === 'remove') {
         $name = $argv[3] ?? '';
         isset($saved[$name]) || fail('No saved server "'.$name.'".');
@@ -467,7 +484,7 @@ if ($command === 'login') {
         saveConfig($next);
         echo "Removed \"{$name}\"".($wasActive ? '. It was the active one, so pick another with: factory server use <name>' : '').".\n";
     } else {
-        fail('Usage: factory server list | add <name> <url> --token=<token> [--use] | use <name> | remove <name>');
+        fail('Usage: factory server list | add <name> <url> --token=<token> [--ca=<bundle>] [--use] | use <name> | trust <name> <bundle> | remove <name>');
     }
 } elseif ($command === 'status') {
     [$activeUrl] = config();
