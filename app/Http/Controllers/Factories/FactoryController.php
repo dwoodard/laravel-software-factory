@@ -11,14 +11,19 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
+use App\Services\Activity;
 use App\Services\ModelCatalog;
+use App\Support\AgentPresets;
 use App\Support\MessagePresenter;
 use App\Support\SelectedAgent;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Laravel\Ai\Models\ConversationMessage;
@@ -31,12 +36,54 @@ class FactoryController extends Controller
 
         return Inertia::render('factories/Index', [
             'projects' => $projects->map(fn (Project $p) => [
+                'id' => $p->id,
                 'name' => $p->name,
+                'owner' => $p->roleOf($request->user()) === 'owner',
                 'factories' => $p->factories->map(fn (FactoryInstance $f) => [
                     'uuid' => $f->uuid, 'name' => $f->name, 'mission' => $f->mission, 'lifecycle' => $f->lifecycle, 'status' => $f->status,
                 ])->values(),
             ])->values(),
+            'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values(),
         ]);
+    }
+
+    /** A member starts a factory in a project, from a preset or blank. It gets its lead agent at once. */
+    public function store(Request $request, Project $project): RedirectResponse
+    {
+        Gate::authorize('view', $project);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'mission' => ['nullable', 'string', 'max:2000'],
+            'preset' => ['nullable', Rule::in(array_keys(AgentPresets::all()))],
+        ]);
+        $preset = $data['preset'] ?? null;
+        $from = $preset ? AgentPresets::get($preset) : null;
+
+        // Two factories in a project may share a name, so the slug gets a number when it is taken.
+        $base = Str::slug($data['name']) ?: 'factory';
+        for ($slug = $base, $n = 2; $project->factories()->where('slug', $slug)->exists(); $n++) {
+            $slug = "{$base}-{$n}";
+        }
+
+        $factory = $project->factories()->create([
+            'name' => $data['name'], 'slug' => $slug,
+            'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? null),
+            'lifecycle' => $from['lifecycle'] ?? 'persistent',
+            'settings' => $preset ? ['preset' => $preset] : null,
+        ]);
+        $factory->createDefaultAgent($preset);
+        Activity::record($factory, 'factory.created', "Factory created: {$factory->name}", $request->user());
+
+        return redirect()->route('factory.show', $factory->uuid);
+    }
+
+    /** An owner deletes a factory with everything in it. The page asks for confirmation first. */
+    public function destroy(FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('delete', $factory);
+        $factory->delete();
+
+        return redirect()->route('factory.index');
     }
 
     /** @return array<int, array<string, mixed>> */

@@ -110,6 +110,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Conversations, settings, tools and the model picker act on the open agent
 - [x] Lead tools: `list_team`, `add_team_member`, `message_team_member` (handoff to a member; the answer is reported back to the lead's conversation)
 - [x] Limits: 8 members per team, 30 handoffs per hour per factory (`config/factory.php`, `team`)
+- [x] Factory list: New factory per project (name, preset, mission) and delete with confirmation for owners
 - [ ] Seen with a real model: a full handoff (lead asks, member answers, lead reports). Checked by tests with a faked model only
 - [ ] Remove or rename a member's handle from the client
 - [ ] Shared chat rooms: several members in one conversation, answering only when addressed

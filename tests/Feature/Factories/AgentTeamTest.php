@@ -195,3 +195,27 @@ test('a person typing the words of a team message gets no team label', function 
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$mine->id}")->assertInertia(fn (Assert $page) => $page
         ->where('conversation.messages.0.author', 'Ada')->where('conversation.messages.0.subagent', false)->where('conversation.messages.0.handoff', null));
 });
+
+test('a member creates a factory from the list, and only an owner deletes one', function () {
+    $owner = User::factory()->create();
+    $project = grant(Project::factory()->create(), $owner);
+    $colleague = User::factory()->create();
+    grant($project, $colleague, 'member');
+
+    $this->actingAs($owner)->get('/factories')->assertInertia(fn (Assert $page) => $page->where('projects.0.owner', true)->has('presets', 6));
+
+    $this->actingAs($colleague)->post("/projects/{$project->id}/factories", ['name' => 'Billing', 'preset' => 'code-review'])->assertRedirect();
+    $this->actingAs($colleague)->post("/projects/{$project->id}/factories", ['name' => 'Billing', 'mission' => 'Second one'])->assertRedirect();
+
+    $first = $project->factories()->where('slug', 'billing')->firstOrFail();
+    $second = $project->factories()->where('slug', 'billing-2')->firstOrFail();
+    expect($first->mission)->toStartWith('Review proposed changes')->and($first->lead()->name)->toBe('Reviewer')->and($first->lead()->isLead())->toBeTrue()
+        ->and($second->mission)->toBe('Second one')->and($second->agents()->count())->toBe(1);
+
+    $this->actingAs(User::factory()->create())->post("/projects/{$project->id}/factories", ['name' => 'Nope'])->assertNotFound();
+    $this->actingAs($colleague)->delete("/factories/{$first->uuid}")->assertForbidden();
+    $this->actingAs($owner)->delete("/factories/{$first->uuid}")->assertRedirect('/factories');
+
+    expect(FactoryInstance::query()->whereKey($first->id)->exists())->toBeFalse()->and(Agent::query()->where('factory_id', $first->id)->exists())->toBeFalse()
+        ->and(FactoryInstance::query()->whereKey($second->id)->exists())->toBeTrue();
+});
