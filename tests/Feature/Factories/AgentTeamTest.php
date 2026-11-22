@@ -411,9 +411,8 @@ test('a turn that stops on an unreadable tool call says what already happened', 
     Conversation::query()->whereKey($mine->id)->update(['turn_status' => 'thinking']);
     ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $factory->lead()->id, 'conversation_id' => $mine->id, 'tool' => 'message_team_member', 'status' => 'completed']);
 
-    $runtimes = Mockery::mock(AgentRuntimeRegistry::class);
-    $runtimes->shouldReceive('for->reply')->andThrow(new RuntimeException('HTTP request returned status code 500: Failed to parse tool call: Expected "<|message|>"'));
-    (new ReplyToConversation($mine->id, $owner->id, 'Tell billing to write a page'))->handle($runtimes);
+    FactoryAgent::fake(fn () => throw new RuntimeException('HTTP request returned status code 500: Failed to parse tool call: Expected "<|message|>"'));
+    (new ReplyToConversation($mine->id, $owner->id, 'Tell billing to write a page'))->handle(app(AgentRuntimeRegistry::class));
 
     expect($mine->fresh()->turn_status)->toBe('failed')
         ->and($mine->fresh()->turn_error)->toContain('could not read', 'still stands: message_team_member', 'its answer will arrive here')->not->toContain('HTTP request');
