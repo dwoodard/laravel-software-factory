@@ -63,6 +63,32 @@ class ConversationController extends Controller
         return back();
     }
 
+    public function destroy(Request $request, FactoryInstance $factory, Conversation $conversation): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+
+        try {
+            FactoryOperations::for($factory)->conversationDelete(Actor::human($request->user()), $conversation);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
+        }
+
+        return redirect()->route('factory.show', ['factory' => $factory->uuid]);
+    }
+
+    public function destroyWorkItem(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+
+        try {
+            FactoryOperations::for($factory)->workItemDelete(Actor::human($request->user()), $workItem);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['delete' => $e->getMessage()]);
+        }
+
+        return redirect()->route('factory.show', ['factory' => $factory->uuid]);
+    }
+
     public function workItem(Request $request, FactoryInstance $factory, Conversation $conversation): RedirectResponse
     {
         Gate::authorize('view', $factory);
@@ -108,7 +134,7 @@ class ConversationController extends Controller
         $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:200'], 'ids.*' => ['integer']]);
 
         try {
-            FactoryOperations::for($factory)->workItemsClear(Actor::human($request->user()), array_map('intval', $data['ids']));
+            FactoryOperations::for($factory)->workItemsClear(Actor::human($request->user()), array_values(array_map('intval', $data['ids'])));
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['clear' => $e->getMessage()]);
         }

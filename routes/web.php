@@ -28,6 +28,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations/{conversation}/messages', [ConversationController::class, 'message'])->name('factory.conversations.message');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');
         Route::post('team', [TeamController::class, 'store'])->name('factory.team.store');
+        Route::delete('team/{agent:handle}', [TeamController::class, 'destroy'])->name('factory.team.destroy');
+        Route::delete('conversations/{conversation}', [ConversationController::class, 'destroy'])->name('factory.conversations.destroy');
+        Route::delete('work-items/{work_item}', [ConversationController::class, 'destroyWorkItem'])->name('factory.work-items.destroy');
         Route::patch('agent', [FactorySettingsController::class, 'agent'])->name('factory.agent');
         Route::get('settings', [FactorySettingsController::class, 'bundle'])->name('factory.settings');
         Route::patch('theme', [FactorySettingsController::class, 'theme'])->name('factory.theme');

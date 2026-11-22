@@ -2,8 +2,10 @@
 import { router } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
+import { Trash2 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { confirmAction } from '@/composables/useConfirm';
 import type { TeamMember } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
@@ -62,6 +64,15 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault();
 }
 
+const remove = async (member: TeamMember) => {
+    const ok = await confirmAction({ title: `Remove ${member.name} from the team?`, description: 'The member is deleted for good. Its conversations are kept and show with the lead.', confirmLabel: 'Remove member', destructive: true });
+    if (!ok) return;
+    router.delete(`${props.base}/team/${member.handle}`, {
+        onSuccess: () => toast.success(`${member.name} was removed from the team.`),
+        onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not remove the member.')),
+    });
+};
+
 const add = () =>
     router.post(`${props.base}/team`, form.value, {
         onSuccess: () => {
@@ -108,7 +119,7 @@ const add = () =>
             </div>
 
             <ul class="space-y-2">
-                <li v-for="(m, i) in team" :key="m.handle">
+                <li v-for="(m, i) in team" :key="m.handle" class="group relative">
                     <button
                         :ref="(el) => el && (cards[i] = el as HTMLElement)"
                         type="button"
@@ -132,6 +143,16 @@ const add = () =>
                             {{ m.lane ?? (m.role === 'lead' ? 'Talks with you, hands work to the member whose lane fits, and reports back.' : 'No lane yet. Give it one in Settings, Agent.') }}
                         </span>
                         <span class="mt-1.5 block text-xs text-muted-foreground">{{ m.model ?? 'No model set' }} · {{ m.conversations }} conversation{{ m.conversations === 1 ? '' : 's' }}</span>
+                    </button>
+                    <button
+                        v-if="canManage && m.role !== 'lead'"
+                        type="button"
+                        class="absolute right-3 bottom-3 rounded-md p-1.5 text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:bg-background hover:text-destructive focus-visible:opacity-100"
+                        :aria-label="`Remove ${m.name}`"
+                        :title="`Remove ${m.name}`"
+                        @click="remove(m)"
+                    >
+                        <Trash2 class="size-4" />
                     </button>
                 </li>
             </ul>

@@ -39,7 +39,7 @@ final class ClaudeCliRuntime extends CliRuntime
     /** Claude has no list command. These aliases always mean the latest model of that size, so the list does not go out of date. */
     public function models(): array
     {
-        return collect((array) config('factory.claude.models'))->map(fn ($label, $id) => ['id' => (string) $id, 'label' => (string) $label])->values()->all();
+        return array_values(collect((array) config('factory.claude.models'))->map(fn ($label, $id) => ['id' => (string) $id, 'label' => (string) $label])->all());
     }
 
     protected function configKey(): string
@@ -47,7 +47,11 @@ final class ClaudeCliRuntime extends CliRuntime
         return 'claude';
     }
 
-    /** Claude can open pictures with its Read tool, so they are named in the message. */
+    /**
+     * Claude can open pictures with its Read tool, so they are named in the message.
+     *
+     * @param  list<string>  $images  absolute paths
+     */
     protected function prompt(Agent $agent, string $message, ?string $session, array $images): string
     {
         return $images ? $message."\n\nAttached pictures (open them with Read):\n".implode("\n", $images) : $message;

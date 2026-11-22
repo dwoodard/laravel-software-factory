@@ -129,6 +129,12 @@ TXT,
         ];
     }
 
+    /** The shared rules about tools and honesty, for a prompt that was written without them. */
+    public static function groundRules(): string
+    {
+        return self::GROUND_RULES;
+    }
+
     /** The prompt for the agent every new factory gets when no preset was chosen. */
     public static function general(): string
     {

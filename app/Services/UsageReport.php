@@ -27,17 +27,16 @@ final class UsageReport
             $provider = (string) ($meta['provider'] ?? ($row->runtime === 'laravel-ai' ? $row->provider : $row->runtime) ?? 'unknown');
             $model = (string) ($meta['model'] ?? $row->model ?? 'default');
 
-            $t = &$totals["{$provider}|{$model}"];
-            $t ??= ['provider' => $provider, 'model' => $model, 'turns' => 0, 'input' => 0, 'cached' => 0, 'output' => 0];
-            $t['turns']++;
-            $t['input'] += (int) ($usage['input_tokens'] ?? $usage['prompt_tokens'] ?? 0);
-            $t['cached'] += (int) ($usage['cache_read_input_tokens'] ?? $usage['cached_input_tokens'] ?? 0);
-            $t['output'] += (int) ($usage['output_tokens'] ?? $usage['completion_tokens'] ?? 0);
-            unset($t);
+            $key = "{$provider}|{$model}";
+            $totals[$key] ??= ['provider' => $provider, 'model' => $model, 'turns' => 0, 'input' => 0, 'cached' => 0, 'output' => 0];
+            $totals[$key]['turns']++;
+            $totals[$key]['input'] += (int) ($usage['input_tokens'] ?? $usage['prompt_tokens'] ?? 0);
+            $totals[$key]['cached'] += (int) ($usage['cache_read_input_tokens'] ?? $usage['cached_input_tokens'] ?? 0);
+            $totals[$key]['output'] += (int) ($usage['output_tokens'] ?? $usage['completion_tokens'] ?? 0);
         }
 
         usort($totals, fn ($a, $b) => $b['input'] + $b['output'] <=> $a['input'] + $a['output']);
 
-        return array_values($totals);
+        return $totals;
     }
 }

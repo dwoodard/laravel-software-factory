@@ -17,6 +17,7 @@ use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\CronRunner;
 use App\Services\ModelCatalog;
+use App\Support\AgentPresets;
 use App\Tools\ToolRegistry;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -366,6 +367,40 @@ final class FactoryOperations
         $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
     }
 
+    /** Delete a conversation and its messages for good. One that is being answered is left alone. */
+    public function conversationDelete(Actor $actor, Conversation $conversation): void
+    {
+        if ($conversation->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such conversation in this factory.');
+        }
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can delete a conversation.');
+        }
+        if ($conversation->turn_status === 'thinking') {
+            throw new OperationException('invalid', 'The agent is still answering here. Delete it after the answer.');
+        }
+
+        $conversation->delete();
+        $this->record($actor, 'conversation.deleted', 'Conversation deleted: '.Str::limit($conversation->title, 80));
+    }
+
+    /** Delete a work item with its runs and results for good. One that is running is left alone. */
+    public function workItemDelete(Actor $actor, WorkItem $item): void
+    {
+        if ($item->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such work item in this factory.');
+        }
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can delete a work item.');
+        }
+        if ($item->status === 'running' || $item->runs()->whereIn('status', ['pending', 'running'])->exists()) {
+            throw new OperationException('invalid', 'This work item is running. Delete it after the run finishes.');
+        }
+
+        $item->delete();
+        $this->record($actor, 'work-item.deleted', "Work item deleted: {$item->title}");
+    }
+
     /** Only one answer is in progress in a conversation. Whoever sets it to thinking owns the next turn. */
     private function claimTurn(Conversation $conversation, string $message, string $busy): void
     {
@@ -477,6 +512,10 @@ final class FactoryOperations
         }
 
         $settings = array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning']));
+        // A prompt the lead wrote is usually a few lines. The shared rules about tools and honesty are kept under it.
+        if ($actor->isAgent() && filled($settings['instructions'] ?? null) && ! str_contains($settings['instructions'], 'How you work:')) {
+            $settings['instructions'] = trim($settings['instructions'])."\n".AgentPresets::groundRules();
+        }
 
         DB::transaction(function () use ($actor, $member, $settings, $new, $off, $known) {
             $settings && $this->agentSettingsUpdate($actor, $member, $settings);

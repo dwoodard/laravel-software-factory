@@ -61,7 +61,11 @@ abstract class CliRuntime implements AgentRuntime
     /** @return array{text: string, session: ?string, usage: array<string, int>} */
     abstract protected function parse(string $output, bool $ok, string $stderr): array;
 
-    /** The text sent on stdin. */
+    /**
+     * The text sent on stdin.
+     *
+     * @param  list<string>  $images  absolute paths
+     */
     protected function prompt(Agent $agent, string $message, ?string $session, array $images): string
     {
         return $message;
@@ -142,7 +146,11 @@ abstract class CliRuntime implements AgentRuntime
         return $this->parse($process->output(), $process->successful(), $process->errorOutput());
     }
 
-    /** The CLIs may start other programs (node, git), so they get the same extra directories on PATH. */
+    /**
+     * The CLIs may start other programs (node, git), so they get the same extra directories on PATH.
+     *
+     * @return array<string, string>
+     */
     final protected function environment(): array
     {
         $home = (string) (getenv('HOME') ?: '');

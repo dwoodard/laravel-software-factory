@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Factories;
 
 use App\Http\Controllers\Controller;
+use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
@@ -27,5 +28,19 @@ class TeamController extends Controller
         }
 
         return redirect()->route('factory.show', ['factory' => $factory->uuid, 'm' => $member->handle]);
+    }
+
+    /** An owner takes a member off the team. Its conversations are kept and show with the lead. */
+    public function destroy(Request $request, FactoryInstance $factory, Agent $agent): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+
+        try {
+            FactoryOperations::for($factory)->teamRemove(Actor::human($request->user()), $agent);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['team' => $e->getMessage()]);
+        }
+
+        return redirect()->route('factory.show', ['factory' => $factory->uuid, 'm' => Agent::LEAD]);
     }
 }

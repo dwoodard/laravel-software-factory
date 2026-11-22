@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\ExecuteWorkflowRun;
+use App\Jobs\ReportToLead;
 use App\Jobs\RunSubagent;
 use App\Models\Conversation;
 use App\Models\StepRun;
@@ -162,6 +163,11 @@ class Recovery
 
         $claimed = DB::table('factory_conversations')->where('id', $id)->where('turn_status', 'thinking')
             ->where('updated_at', $conversation->updated_at)->update($update + ['updated_at' => now()]);
+
+        // A member's turn that the lead was waiting on is still reported, so the lead is never left waiting for good.
+        if ($claimed === 1 && $conversation->parent_conversation_id && $conversation->started_by_user_id) {
+            ReportToLead::dispatch($conversation->id, $conversation->started_by_user_id);
+        }
 
         return $claimed === 1 ? ($answered ? 'recovered' : 'failed') : null;
     }

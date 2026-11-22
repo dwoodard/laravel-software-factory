@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Services\Recovery;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -250,7 +251,8 @@ test('the lead sets a member lane and instructions, and needs approval to give i
 
     $changed = callTool('update_team_member', $lead, ['member' => 'reviewer', 'lane' => 'Reviews code.', 'instructions' => 'Read the files before you report.', 'disable_tools' => ['delete_page']]);
     expect($changed)->toMatchArray(['member' => 'reviewer', 'lane' => 'Reviews code.', 'updated' => ['lane', 'instructions'], 'tools_off' => ['delete_page']])
-        ->and($member->fresh()->instructions)->toBe('Read the files before you report.')
+        // The lead's short prompt keeps the shared rules about tools and honesty under it.
+        ->and($member->fresh()->instructions)->toStartWith("Read the files before you report.\n")->toContain('Never invent facts about the project')
         ->and($member->tools()->wherePivot('enabled', true)->pluck('name')->all())->not->toContain('delete_page');
 
     // Switching a tool on waits for a person, and nothing else in the same call is applied.
@@ -292,4 +294,55 @@ test('the lead reads what a member really did, and removes a member only with ap
 
     // The removed member's conversation is kept and shows with the lead.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('team', 1)->has('conversations', 2));
+});
+
+test('an owner deletes a conversation, a work item and a member from the client, and a colleague cannot', function () {
+    FactoryAgent::fake(['Hello.']);
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $colleague = User::factory()->create();
+    grant($factory->project, $colleague, 'member');
+    $ops = FactoryOperations::for($factory);
+    $member = $ops->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+    $ops->conversationSend(Actor::human($owner), $conversation, 'Hi');
+    $item = $ops->workItemCreate(Actor::human($owner), ['title' => 'Old item']);
+    $base = "/factories/{$factory->uuid}";
+
+    $this->actingAs($colleague)->delete("{$base}/conversations/{$conversation->id}")->assertForbidden();
+    $this->actingAs($colleague)->delete("{$base}/work-items/{$item->id}")->assertForbidden();
+    $this->actingAs($colleague)->delete("{$base}/team/docs")->assertForbidden();
+
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->count())->toBe(2);
+    $this->actingAs($owner)->delete("{$base}/conversations/{$conversation->id}")->assertRedirect();
+    $this->actingAs($owner)->delete("{$base}/work-items/{$item->id}")->assertRedirect();
+    $this->actingAs($owner)->delete("{$base}/team/docs")->assertRedirect("{$base}?m=lead");
+    $this->actingAs($owner)->delete("{$base}/team/lead")->assertSessionHasErrors('team');
+
+    expect(Conversation::query()->whereKey($conversation->id)->exists())->toBeFalse()
+        ->and(ConversationMessage::query()->where('conversation_id', $conversation->id)->count())->toBe(0)
+        ->and($factory->workItems()->count())->toBe(0)
+        ->and(Agent::query()->whereKey($member->id)->exists())->toBeFalse()->and($factory->agents()->count())->toBe(1);
+
+    // A conversation that is being answered is left alone.
+    $busy = $factory->conversations()->create(['agent_id' => $factory->lead()->id, 'title' => 'Busy', 'turn_status' => 'thinking']);
+    $this->actingAs($owner)->delete("{$base}/conversations/{$busy->id}")->assertSessionHasErrors('conversation');
+});
+
+test('deleting a factory removes its conversation messages, and recovery tells the lead about a stuck member', function () {
+    FactoryAgent::fake(['The lead reports the failure.']);
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    $stuck = $factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $mine->id, 'started_by_user_id' => $owner->id, 'title' => 'Stuck', 'turn_status' => 'thinking']);
+
+    expect(app(Recovery::class)->settleTurn($stuck->id))->toBe('failed');
+
+    $told = ConversationMessage::query()->where('conversation_id', $mine->id)->where('role', 'user')->value('content');
+    expect($told)->toContain('team member "docs" could not answer', Recovery::MESSAGE)
+        ->and(ConversationMessage::query()->where('conversation_id', $mine->id)->count())->toBe(2);
+
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}")->assertRedirect();
+    expect(ConversationMessage::query()->where('conversation_id', $mine->id)->count())->toBe(0);
 });

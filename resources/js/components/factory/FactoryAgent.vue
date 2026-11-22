@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
-import { Paperclip, X } from '@lucide/vue';
+import { Paperclip, Trash2, X } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import ModelPicker, { type ModelOption } from '@/components/factory/ModelPicker.vue';
 import ToolActivity from '@/components/factory/ToolActivity.vue';
+import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { plainTitle } from '@/lib/markdown';
 import type { AgentSummary, ChatMessage, FileCitation, ContextInfo, Conversation, ConversationSummary } from '@/types/factory';
@@ -34,6 +35,13 @@ const list = ref<HTMLElement>();
 
 const open = (id: string) => router.get(props.base, { conversation: id }, { preserveScroll: true });
 const start = () => router.post(`${props.base}/conversations`);
+
+const removeConversation = async () => {
+    const c = props.conversation;
+    if (!c) return;
+    const ok = await confirmAction({ title: `Delete "${plainTitle(c.title)}"?`, description: 'This permanently deletes the conversation and its messages. It cannot be undone.', confirmLabel: 'Delete conversation', destructive: true });
+    if (ok) router.delete(`${props.base}/conversations/${c.id}`, { onSuccess: () => toast.success('Conversation deleted.'), onError: (e) => toast.error(String(Object.values(e)[0] ?? 'Could not delete the conversation.')) });
+};
 
 // --- pictures: paste, drop or pick up to four, then send them with the message ----------------------------------------
 const MAX_IMAGES = 4;
@@ -229,6 +237,7 @@ watch(
             <div class="flex gap-2">
                 <ConversationPicker v-if="conversations.length" :conversations="conversations" :current-id="conversation?.id ?? null" @select="open" />
                 <Button size="sm" variant="outline" :disabled="!agent" @click="start">New</Button>
+                <Button v-if="conversation && canManage" size="sm" variant="ghost" :disabled="thinking" aria-label="Delete this conversation" title="Delete this conversation" @click="removeConversation"><Trash2 class="size-4" /></Button>
             </div>
         </header>
 

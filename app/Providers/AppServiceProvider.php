@@ -23,6 +23,7 @@ use App\Services\ModelLoading\LoadState;
 use App\Services\ModelLoading\ModelLoaders;
 use App\Services\ModelLoading\OllamaLoader;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\DevCommands;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -51,6 +52,11 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureAuthorization();
+
+        // `php artisan dev` (just dev, factory server start) also runs the scheduler, which recovery and scheduled jobs need.
+        if (class_exists(DevCommands::class)) {
+            DevCommands::artisan('schedule:work', 'scheduler');
+        }
     }
 
     /** Project membership decides access. Admins pass every check. */

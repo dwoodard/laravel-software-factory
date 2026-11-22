@@ -204,7 +204,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <PaneResizer v-if="panels.focus" @move="resize('list', $event)" @reset="reset('list')" />
                 <PaneResizer v-else-if="panels.agent" @move="resizeSplit" @reset="resetSplit" />
             </template>
-            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :handoffs="handoffs" :item="selectedItem" :page="page" @page-send="pageSend" />
+            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :handoffs="handoffs" :can-manage="can.manage" :item="selectedItem" :page="page" @page-send="pageSend" />
             <template v-if="panels.agent">
                 <PaneResizer v-if="panels.focus" @move="resize('agent', -$event)" @reset="reset('agent')" />
                 <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" :can-manage="can.manage" />

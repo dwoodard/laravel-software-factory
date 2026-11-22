@@ -6,6 +6,7 @@ use App\Models\Contracts\ProjectScoped;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -26,6 +27,16 @@ final class Conversation extends Model implements ProjectScoped
         self::creating(function (self $conversation): void {
             $conversation->id ??= (string) Str::uuid();
         });
+
+        // The messages live in the SDK's own tables, which have no link back to this one, so they are removed by hand.
+        self::deleting(fn (self $conversation) => self::forgetMessages([$conversation->id]));
+    }
+
+    /** @param  list<string>  $ids */
+    public static function forgetMessages(array $ids): void
+    {
+        DB::table(config('ai.conversations.tables.messages', 'agent_conversation_messages'))->whereIn('conversation_id', $ids)->delete();
+        DB::table(config('ai.conversations.tables.conversations', 'agent_conversations'))->whereIn('id', $ids)->delete();
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

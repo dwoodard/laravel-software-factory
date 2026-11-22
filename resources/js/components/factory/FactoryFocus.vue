@@ -17,6 +17,7 @@ const props = defineProps<{
     agent: AgentSummary | null;
     workItems: WorkItemSummary[];
     handoffs: Handoff[];
+    canManage?: boolean;
     item: SelectedItem | null;
     page: PageView | null;
 }>();
@@ -32,6 +33,12 @@ const dismiss = async () => {
     if (!props.item) return;
     const ok = await confirmAction({ title: `Dismiss "${plainTitle(props.item.title)}"?`, description: 'It leaves the list without being run.', confirmLabel: 'Dismiss' });
     if (ok) router.post(`${props.base}/work-items/${props.item.id}/dismiss`, {}, { preserveScroll: true, onError: (e) => toast.error(e.dismiss ?? 'Could not dismiss this work item.') });
+};
+
+const removeItem = async () => {
+    if (!props.item) return;
+    const ok = await confirmAction({ title: `Delete "${plainTitle(props.item.title)}"?`, description: 'This permanently deletes the work item with its runs and results. It cannot be undone.', confirmLabel: 'Delete work item', destructive: true });
+    if (ok) router.delete(`${props.base}/work-items/${props.item.id}`, { onSuccess: () => toast.success('Work item deleted.'), onError: (e) => toast.error(e.delete ?? 'Could not delete this work item.') });
 };
 
 const frame = ref<HTMLIFrameElement>();
@@ -108,6 +115,7 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                     </Link>
                 </div>
                 <div class="flex gap-2">
+                    <Button v-if="canManage" variant="ghost" @click="removeItem">Delete</Button>
                     <Button variant="outline" @click="dismiss">Dismiss</Button>
                     <Button :disabled="!agent" @click="run">Run</Button>
                 </div>

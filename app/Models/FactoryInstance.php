@@ -22,6 +22,12 @@ final class FactoryInstance extends Model implements ProjectScoped
 
     protected $guarded = ['id'];
 
+    protected static function booted(): void
+    {
+        // The database removes a factory's conversations with it, without running their own clean-up, so their messages go here.
+        self::deleting(fn (self $factory) => Conversation::forgetMessages(array_values($factory->conversations()->pluck('id')->map(fn (mixed $id): string => (string) $id)->all())));
+    }
+
     /** @return HasMany<Agent, $this> */
     public function agents(): HasMany
     {

@@ -44,11 +44,11 @@ final class CodexCliRuntime extends CliRuntime
                 return [];
             }
 
-            return collect((array) ($catalog['models'] ?? []))
+            return array_values(collect((array) ($catalog['models'] ?? []))
                 ->filter(fn ($m) => is_array($m) && ($m['visibility'] ?? null) === 'list' && isset($m['slug']) && ! str_contains(strtolower($m['slug']), 'cloud'))
                 ->sortBy(fn ($m) => $m['priority'] ?? 0)
                 ->map(fn ($m) => ['id' => (string) $m['slug'], 'label' => (string) ($m['display_name'] ?? $m['slug'])])
-                ->values()->all();
+                ->all());
         });
     }
 
