@@ -19,6 +19,7 @@ use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Ai\Models\ConversationMessage;
 use Tests\TestCase;
@@ -416,4 +417,39 @@ test('a turn that stops on an unreadable tool call says what already happened', 
 
     expect($mine->fresh()->turn_status)->toBe('failed')
         ->and($mine->fresh()->turn_error)->toContain('could not read', 'still stands: message_team_member', 'its answer will arrive here')->not->toContain('HTTP request');
+});
+
+test('deleting a factory with a team, nested pages, runs and handoffs leaves nothing behind', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $keep = teamFactory($owner);
+    $ops = FactoryOperations::for($factory);
+    $member = $ops->teamAdd(Actor::human($owner), ['name' => 'Docs']);
+    $mine = $ops->conversationStart(Actor::human($owner));
+    $factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $mine->id, 'title' => 'Handoff']);
+    $folder = $ops->pageCreate(Actor::human($owner), ['title' => 'Folder', 'kind' => 'folder']);
+    $ops->pageCreate(Actor::human($owner), ['title' => 'Inside', 'parent_id' => $folder->id]);
+    $item = $ops->workItemCreate(Actor::human($owner), ['title' => 'Item', 'conversation_id' => $mine->id]);
+    $item->runs()->create(['agent_id' => $member->id, 'status' => 'completed'])->steps()->create(['step_key' => 'ai', 'type' => 'ai']);
+    $job = $factory->cronJobs()->create(['name' => 'Nightly', 'schedule' => '0 2 * * *', 'prompt' => 'x']);
+    DB::table('factory_cron_runs')->insert(['cron_job_id' => $job->id, 'slot' => 'a']);
+    $factory->subagentRuns()->create(['parent_agent_id' => $member->id, 'prompt' => 'x', 'tools' => ['list_files'], 'max_tool_calls' => 1, 'timeout_seconds' => 5]);
+    ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $member->id, 'conversation_id' => $mine->id, 'tool' => 'list_pages', 'status' => 'completed']);
+    $keep->pages()->create(['title' => 'Stays', 'kind' => 'page']);
+
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}")->assertRedirect('/factories');
+
+    foreach (['factory_agents', 'factory_conversations', 'factory_pages', 'factory_work_items', 'factory_cron_jobs', 'factory_subagent_runs', 'factory_tool_calls', 'factory_events'] as $table) {
+        expect(DB::table($table)->where('factory_id', $factory->id)->count())->toBe(0, $table);
+    }
+    expect(DB::table('factory_workflow_runs')->count())->toBe(0)
+        ->and(DB::table('factory_step_runs')->count())->toBe(0)
+        ->and(DB::table('factory_cron_runs')->count())->toBe(0)
+        ->and(FactoryInstance::query()->whereKey($keep->id)->exists())->toBeTrue()
+        ->and($keep->pages()->count())->toBe(1)->and($keep->agents()->count())->toBe(1);
+
+    // Deleting the project goes through each factory the same way.
+    $project = $keep->project;
+    $project->delete();
+    expect(FactoryInstance::query()->count())->toBe(0)->and(Agent::query()->count())->toBe(0);
 });

@@ -74,6 +74,11 @@ Open question: which recurring job should it be pointed at first?
   swallowed: run the files one at a time.
 - **L9, No native `confirm()` or `alert()`.** They freeze the whole page. Use `confirmAction()` and toasts.
 
+- **L10, MySQL stops a delete that cascades through more than 30 tables (error 6575).** The count grows with the data: one
+  agent was fine, a team of three with folders and handoffs was not. The test suite runs on SQLite, which has no such limit,
+  so it never saw this. A factory now removes its own rows table by table before its row goes (`FactoryInstance::purge`).
+  Anything new that hangs off a factory has to be added there.
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).

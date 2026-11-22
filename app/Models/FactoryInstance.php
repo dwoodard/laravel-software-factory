@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 final class FactoryInstance extends Model implements ProjectScoped
 {
@@ -24,8 +25,44 @@ final class FactoryInstance extends Model implements ProjectScoped
 
     protected static function booted(): void
     {
-        // The database removes a factory's conversations with it, without running their own clean-up, so their messages go here.
-        self::deleting(fn (self $factory) => Conversation::forgetMessages(array_values($factory->conversations()->pluck('id')->map(fn (mixed $id): string => (string) $id)->all())));
+        self::deleting(fn (self $factory) => $factory->purge());
+    }
+
+    /**
+     * Remove everything a factory owns, table by table, before its own row goes. Leaving it to the database's cascades
+     * fails once a factory has a team: MySQL stops a delete that cascades through more than 30 tables, and every agent,
+     * folder and handoff adds to that count. Doing it here also removes the messages, which the database cannot reach.
+     */
+    public function purge(): void
+    {
+        DB::transaction(function () {
+            $own = fn (string $table) => DB::table($table)->where('factory_id', $this->id);
+
+            Conversation::forgetMessages(array_values($own('factory_conversations')->pluck('id')->map(fn (mixed $id): string => (string) $id)->all()));
+
+            $items = $own('factory_work_items')->pluck('id');
+            $runs = DB::table('factory_workflow_runs')->whereIn('work_item_id', $items)->pluck('id');
+            $steps = DB::table('factory_step_runs')->whereIn('workflow_run_id', $runs)->pluck('id');
+            $agents = $own('factory_agents')->pluck('id');
+
+            // Children first, and links between rows of the same table are cut before those rows go.
+            $own('factory_tool_calls')->delete();
+            DB::table('factory_approval_requests')->where('factory_id', $this->id)->orWhereIn('step_run_id', $steps)->delete();
+            $own('factory_subagent_runs')->delete();
+            DB::table('factory_cron_runs')->whereIn('cron_job_id', $own('factory_cron_jobs')->pluck('id'))->delete();
+            $own('factory_cron_jobs')->delete();
+            $own('factory_pages')->update(['parent_id' => null]);
+            $own('factory_pages')->delete();
+            DB::table('factory_step_runs')->whereIn('id', $steps)->delete();
+            DB::table('factory_workflow_runs')->whereIn('id', $runs)->delete();
+            $own('factory_work_items')->delete();
+            $own('factory_conversations')->update(['parent_conversation_id' => null]);
+            $own('factory_conversations')->delete();
+            $own('factory_events')->delete();
+            $own('factory_login_links')->delete();
+            DB::table('factory_agent_tool')->whereIn('agent_id', $agents)->delete();
+            $own('factory_agents')->delete();
+        });
     }
 
     /** @return HasMany<Agent, $this> */

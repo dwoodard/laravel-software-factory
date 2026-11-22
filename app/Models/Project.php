@@ -25,6 +25,8 @@ final class Project extends Model implements ProjectScoped
     protected static function booted(): void
     {
         // The copy of the code is named by the project's id, and ids can be reused. Leaving it would show a later project someone else's code.
+        // Each factory removes its own contents first. Left to the database, a project with a team in it cascades through too many tables.
+        self::deleting(fn (self $project) => $project->factories()->get()->each->delete());
         self::deleted(fn (self $project) => Workspace::for($project)->destroy());
     }
 
