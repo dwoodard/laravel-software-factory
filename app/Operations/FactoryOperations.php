@@ -597,12 +597,13 @@ final class FactoryOperations
     /**
      * The lead hands a message to a member. It goes into a conversation between the two, opened from the lead's own
      * conversation and reused for later handoffs from it, so the member keeps what it was told before. This returns at
-     * once: the member answers in its own turn and the answer is reported to the lead's conversation.
+     * once: the member answers in its own turn and the answer is reported to the lead's conversation. With $fresh the
+     * lead starts a new conversation with the member, for work that has nothing to do with the last.
      *
      * A run (a scheduled job, or a work item someone started) has no conversation, so $from is null. Each handoff from
      * a run opens a conversation of its own for the member, and the answer stays there: the run is over before it exists.
      */
-    public function teamMessage(Actor $actor, Agent $member, string $message, ?Conversation $from, User $user): Conversation
+    public function teamMessage(Actor $actor, Agent $member, string $message, ?Conversation $from, User $user, bool $fresh = false): Conversation
     {
         $lead = $actor->agent;
         if (! $lead?->isLead()) {
@@ -623,7 +624,7 @@ final class FactoryOperations
             throw new OperationException('denied', "A team may make {$max} handoffs per hour. ".($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.'));
         }
 
-        $conversation = $from ? $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('created_at')->first() : null;
+        $conversation = $from && ! $fresh ? $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('created_at')->first() : null;
         if (! $conversation) {
             $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from?->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
             app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);

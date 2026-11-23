@@ -69,6 +69,10 @@ final class AddTeamMember implements FactoryTool
         if ($context->subagentRun) {
             throw new \RuntimeException('A subagent cannot change the team.');
         }
+        // A run has nobody watching, and a lead that could not do its work there has added the same member again and again.
+        if ($context->stepRun) {
+            throw new \RuntimeException('A member can only be added in a conversation with a person, not in a scheduled job or other run. Use the members the team has: call list_team.');
+        }
 
         $member = FactoryOperations::for($context->factory)->teamAdd(Actor::agent($context->agent), $input);
 

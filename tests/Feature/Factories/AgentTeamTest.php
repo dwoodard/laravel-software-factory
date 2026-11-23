@@ -167,6 +167,13 @@ test('the lead hands work to a member and the answer comes back to the lead conv
     FactoryAgent::fake(['Still 12.', 'Docs confirms 12.']);
     callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Check again.'], $mine, $owner);
     expect(Conversation::query()->where('parent_conversation_id', $mine->id)->count())->toBe(1);
+
+    // New, unrelated work gets a conversation of its own when the lead asks for one, and its answer comes back the same way.
+    FactoryAgent::fake(['The changelog is written.', 'Docs wrote the changelog.']);
+    $new = callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Write the changelog.', 'new_conversation' => true], $mine, $owner);
+    expect($new['conversation'])->not->toBe($handoff->id)
+        ->and(Conversation::query()->where('parent_conversation_id', $mine->id)->where('agent_id', $member->id)->count())->toBe(2)
+        ->and(ConversationMessage::query()->where('conversation_id', $mine->id)->where('role', 'assistant')->orderByDesc('created_at')->orderByDesc('id')->value('content'))->toBe('Docs wrote the changelog.');
 });
 
 test('a handoff is refused for a member, an unknown handle, outside a conversation or run, and past the hourly limit', function () {
@@ -554,6 +561,10 @@ test('a scheduled job lets the lead hand work to a member, whose answer stays in
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$handoff->id}")->assertInertia(fn (Assert $page) => $page
         ->where('agent.handle', 'docs')->where('team.1.conversations', 1)
         ->where('conversation.messages.0.author', 'Lead (lead, from a run)')->where('conversation.messages.0.content', 'Update your overview page.'));
+
+    // A run has nobody watching, so the lead cannot grow the team there.
+    expect(app(ToolExecutor::class)->execute(ToolRegistry::find('add_team_member'), new ToolContext($factory, $lead, stepRun: StepRun::query()->sole()), ['name' => 'Docs', 'lane' => 'x'])['error'])->toContain('only be added in a conversation with a person')
+        ->and($factory->agents()->count())->toBe(2);
 
     // The next run opens another conversation, and the hourly limit still holds.
     config(['factory.team.max_handoffs_per_hour' => 2]);
