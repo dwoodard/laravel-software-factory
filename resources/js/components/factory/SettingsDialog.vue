@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { router } from '@inertiajs/vue3';
+import { router, usePage } from '@inertiajs/vue3';
 import { ChevronLeft, ChevronRight } from '@lucide/vue';
 import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
-import { HOTKEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
@@ -37,6 +36,7 @@ const props = defineProps<{
     errors: Record<string, string>;
 }>();
 const emit = defineEmits<{ refresh: []; agent: [handle: string] }>();
+const HOTKEYS = computed(() => (usePage().props.hotkeys ?? []) as [string, string][]);
 
 // The popup is one agent's setup. The arrows step to the agent before or after it on the team, and wrap at the ends.
 const step = (by: number) => {

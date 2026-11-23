@@ -6,6 +6,7 @@ import { Trash2 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
+import { plainTitle } from '@/lib/markdown';
 import type { MemberPreset, TeamMember } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
@@ -144,7 +145,18 @@ const add = () =>
                         <span class="mt-1.5 block text-sm text-muted-foreground">
                             {{ m.lane ?? (m.role === 'lead' ? 'Talks with you, hands work to the member whose lane fits, and reports back.' : 'No lane yet, so the lead cannot hand it work. Give it one in Settings, Agent.') }}
                         </span>
-                        <span class="mt-1.5 block text-xs text-muted-foreground">{{ m.model ?? 'No model set' }} · {{ m.conversations }} conversation{{ m.conversations === 1 ? '' : 's' }}</span>
+                        <span class="mt-2 block rounded-md border bg-background/40 px-2.5 py-2" data-testid="team-card-work">
+                            <span class="block text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                                {{ m.role === 'lead' ? 'Conversations' : 'Pages' }} <span class="text-foreground">{{ m.role === 'lead' ? m.conversations : m.pages }}</span>
+                            </span>
+                            <span v-if="!m.recent.length" class="mt-1 block text-xs text-muted-foreground">Nothing here yet</span>
+                            <span v-for="r in m.recent" :key="r.label + (r.conversation ?? r.page)" class="mt-1 block truncate text-xs">{{ plainTitle(r.label) }}</span>
+                        </span>
+                        <span class="mt-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                            <span class="min-w-0 truncate">
+                                {{ m.model ?? 'No model set' }}<template v-if="m.crons !== null"> · {{ m.crons }} cron{{ m.crons === 1 ? '' : 's' }} on</template><template v-if="m.role !== 'lead'"> · {{ m.conversations }} conversation{{ m.conversations === 1 ? '' : 's' }}</template>
+                            </span>
+                        </span>
                     </button>
                     <button
                         v-if="canManage && m.role !== 'lead'"

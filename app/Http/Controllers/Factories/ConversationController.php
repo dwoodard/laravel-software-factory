@@ -22,9 +22,13 @@ class ConversationController extends Controller
     public function store(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('view', $factory);
+        // A starter prompt on an empty factory opens the conversation and sends its first message in one step.
+        $first = trim((string) ($request->validate(['message' => ['nullable', 'string', 'max:8000']])['message'] ?? ''));
 
         try {
-            $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($request->user()), SelectedAgent::for($request, $factory));
+            $ops = FactoryOperations::for($factory);
+            $conversation = $ops->conversationStart(Actor::human($request->user()), SelectedAgent::for($request, $factory));
+            $first !== '' && $ops->conversationSend(Actor::human($request->user()), $conversation, $first);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
         }
@@ -58,6 +62,19 @@ class ConversationController extends Controller
             ImageUploads::forget($stored);
 
             throw ValidationException::withMessages(['message' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    public function stop(Request $request, FactoryInstance $factory, Conversation $conversation): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+
+        try {
+            FactoryOperations::for($factory)->conversationStop(Actor::human($request->user()), $conversation);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
         }
 
         return back();

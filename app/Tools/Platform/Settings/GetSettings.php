@@ -27,7 +27,7 @@ final class GetSettings implements FactoryTool
 
     public function description(): string
     {
-        return 'Read your own settings: name, prompt, provider, model, reasoning, context thresholds, and your color theme with the themes available.';
+        return 'Read your own settings: name, prompt, provider, model, reasoning, context thresholds, your color theme with the themes available, and the keyboard shortcuts (hotkeys) of the workspace. Call this when asked about a hotkey or shortcut.';
     }
 
     public function readOnly(): bool

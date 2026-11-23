@@ -2,6 +2,7 @@
 
 namespace App\Tools;
 
+use App\Models\Conversation;
 use App\Models\SubagentRun;
 use App\Models\ToolCall;
 use App\Operations\ApprovalRequired;
@@ -29,6 +30,11 @@ class ToolExecutor
 
         if ($stop = $this->subagentStop($context)) {
             return $this->finish($context, $name, 'denied', $input, null, $stop, $started);
+        }
+
+        // A person pressed Stop. The answer ends at its next step because nothing more runs for it.
+        if ($context->conversation && Conversation::query()->whereKey($context->conversation->id)->value('turn_status') === 'stopping') {
+            return $this->finish($context, $name, 'denied', $input, null, 'The person stopped this answer. Call no more tools: say in one line where you got to and end your answer.', $started);
         }
 
         if (! $this->allowed($tool, $context)) {

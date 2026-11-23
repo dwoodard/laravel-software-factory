@@ -26,6 +26,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [FactoryController::class, 'show'])->name('factory.show');
         Route::post('conversations', [ConversationController::class, 'store'])->name('factory.conversations.store');
         Route::post('conversations/{conversation}/messages', [ConversationController::class, 'message'])->name('factory.conversations.message');
+        Route::post('conversations/{conversation}/stop', [ConversationController::class, 'stop'])->name('factory.conversations.stop');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');
         Route::post('team', [TeamController::class, 'store'])->name('factory.team.store');
         Route::delete('team/{agent:handle}', [TeamController::class, 'destroy'])->name('factory.team.destroy');

@@ -53,6 +53,7 @@ const props = defineProps<{
     context: ContextInfo | null;
     theme: string;
     active: boolean;
+    nextJob: { name: string; at: string } | null;
 }>();
 
 const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } = useFactoryLayout();
@@ -81,7 +82,7 @@ const columns = computed(() => {
 
 // What the page needs again after something changed.
 const liveProps = () => [
-    'agent', 'team', 'handoffs', 'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active',
+    'agent', 'team', 'handoffs', 'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active', 'nextJob',
 ];
 const refresh = () => router.reload({ only: liveProps() });
 
@@ -104,6 +105,20 @@ watch(() => props.pendingApprovals, (now, before) => {
 });
 watch(() => props.theme, (t) => (document.documentElement.dataset.theme = t), { immediate: true });
 onBeforeUnmount(() => delete document.documentElement.dataset.theme);
+
+// The status line: who is working, or idle with a countdown to the next scheduled job.
+const working = computed(() => props.team.filter((m) => m.working));
+const now = ref(Date.now());
+useIntervalFn(() => (now.value = Date.now()), 1000);
+const untilNextJob = computed(() => {
+    if (!props.nextJob) return null;
+    const seconds = Math.max(0, Math.round((new Date(props.nextJob.at).getTime() - now.value) / 1000));
+    if (seconds < 90) return `${seconds}s`;
+    if (seconds < 5400) return `${Math.round(seconds / 60)}m`;
+    return `${Math.round(seconds / 3600)}h`;
+});
+// A job that has just come due fires on the server's next minute, so the page asks again to pick up its run.
+watch(untilNextJob, (left) => left === '0s' && refresh());
 
 const palette = useCommandPalette();
 
@@ -186,6 +201,11 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <span class="flex min-w-0 items-center gap-3">
                 <TeamSwitcher v-model:open="teamOpen" :base="base" :factory-name="factory.name" :team="team" :limit="teamLimit" :presets="presets" :can-manage="can.manage" @select="switchAgent" />
                 <span class="truncate">{{ factory.name }} · {{ factory.project }}</span>
+                <span class="flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5" data-testid="team-status">
+                    <span class="size-1.5 rounded-full" :class="working.length ? 'animate-pulse bg-emerald-500' : 'bg-muted-foreground/50'" />
+                    <span class="text-foreground">{{ working.length ? `Working: ${working.map((m) => m.name).join(', ')}` : 'Idle' }}</span>
+                    <span v-if="nextJob && untilNextJob" :title="`Scheduled job: ${nextJob.name}`">· {{ nextJob.name }} in {{ untilNextJob }}</span>
+                </span>
             </span>
             <span class="flex items-center gap-3">
                 <button v-if="pendingApprovals" class="font-medium text-amber-600 underline" @click="openSettings('approvals')">
@@ -210,7 +230,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <PaneResizer v-if="panels.focus" @move="resize('list', $event)" @reset="reset('list')" />
                 <PaneResizer v-else-if="panels.agent" @move="resizeSplit" @reset="resetSplit" />
             </template>
-            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :handoffs="handoffs" :can-manage="can.manage" :item="selectedItem" :page="page" @page-send="pageSend" />
+            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :handoffs="handoffs" :can-manage="can.manage" :item="selectedItem" :page="page" :team="team" :conversation-id="conversation?.id ?? null" :busy="['thinking', 'stopping'].includes(conversation?.turn_status ?? '')" @page-send="pageSend" />
             <template v-if="panels.agent">
                 <PaneResizer v-if="panels.focus" @move="resize('agent', -$event)" @reset="reset('agent')" />
                 <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" :can-manage="can.manage" />

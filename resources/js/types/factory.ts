@@ -16,6 +16,12 @@ export type TeamMember = {
     model: string | null;
     working: boolean;
     conversations: number;
+    /** Pages this agent made. */
+    pages: number;
+    /** What the agent turns out, newest first: the lead's conversations, a member's pages. */
+    recent: { label: string; conversation?: string; page?: number }[];
+    /** Scheduled jobs that are on. Only the lead runs them, so null for a member. */
+    crons: number | null;
     current: boolean;
 };
 
@@ -23,7 +29,7 @@ export type TeamMember = {
 export type Handoff = {
     id: string;
     title: string;
-    turn_status: 'idle' | 'thinking' | 'failed';
+    turn_status: 'idle' | 'thinking' | 'stopping' | 'failed';
     at: string | null;
     member: string;
     handle: string | null;
@@ -44,7 +50,7 @@ export type AgentSummary = {
 export type ConversationSummary = {
     id: string;
     title: string;
-    turn_status: 'idle' | 'thinking' | 'failed';
+    turn_status: 'idle' | 'thinking' | 'stopping' | 'failed';
     at: string | null;
 };
 
@@ -233,6 +239,7 @@ export type CronView = {
     prompt: string;
     enabled: boolean;
     last_run_at: string | null;
+    next_run_at: string | null;
 };
 
 export type SubagentToolCallView = {
