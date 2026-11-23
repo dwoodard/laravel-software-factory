@@ -1,0 +1,224 @@
+<?php
+
+namespace App\Workspaces;
+
+use App\Models\FactoryInstance;
+use App\Operations\OperationException;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+
+/**
+ * A factory's own writable copy of its project's code, for the coding tools. It is a clone of the project's read-only
+ * workspace, kept under storage. It is never the live application checkout and never the read-only workspace itself,
+ * so nothing an agent writes or runs here touches the code a person works in. Work leaves it only when a person takes
+ * it out (the copy is an ordinary git repository on its own branch).
+ */
+final class WorkingCopy
+{
+    public const MAX_WRITE_BYTES = 200_000;
+
+    public const MAX_OUTPUT_CHARS = 6000;
+
+    /** The same files the read-only workspace never shows are never written here. */
+    private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
+
+    private function __construct(public readonly FactoryInstance $factory, public readonly string $root) {}
+
+    public static function for(FactoryInstance $factory): self
+    {
+        return new self($factory, self::base().'/'.$factory->id);
+    }
+
+    public static function base(): string
+    {
+        return rtrim((string) (config('factory.working_copies_path') ?: storage_path('app/factory/working')), '/');
+    }
+
+    public function exists(): bool
+    {
+        return is_dir($this->root.'/.git');
+    }
+
+    /** What the read tools read for this factory: its working copy once it has one, otherwise the project's snapshot. */
+    public static function reader(FactoryInstance $factory): Workspace
+    {
+        $copy = self::for($factory);
+
+        return $copy->exists() ? Workspace::at($copy->root) : Workspace::for($factory->project);
+    }
+
+    /** Make the copy from the project's workspace, on a branch of its own. Does nothing when it is already there. */
+    public function prepare(): void
+    {
+        if ($this->exists()) {
+            return;
+        }
+
+        $source = Workspace::for($this->factory->project);
+        if (! $source->exists()) {
+            throw new OperationException('not_found', 'This project has no workspace yet, so there is nothing to make a working copy from. A project owner can prepare it with: php artisan factory:workspace <project>');
+        }
+
+        @mkdir(dirname($this->root), 0775, true);
+        $this->git(['clone', '--no-hardlinks', '--', $source->root, $this->root], dirname($this->root));
+        $this->git(['checkout', '-b', 'factory/'.substr((string) $this->factory->uuid, 0, 8)], $this->root);
+    }
+
+    /** Remove the copy with everything in it. Only ever a folder named by a factory id directly inside the working copies folder. */
+    public function destroy(): bool
+    {
+        if (! is_dir($this->root) || ! ctype_digit(basename($this->root)) || dirname($this->root) !== self::base()) {
+            return false;
+        }
+
+        return File::deleteDirectory($this->root);
+    }
+
+    /** @return array{path: string, bytes: int, created: bool} */
+    public function write(string $path, string $content): array
+    {
+        $this->prepare();
+        $path = $this->relative($path);
+        if (strlen($content) > self::MAX_WRITE_BYTES) {
+            throw new OperationException('invalid', 'That is too much for one file ('.self::MAX_WRITE_BYTES.' bytes at most). Write it in parts with edit_file.');
+        }
+
+        $target = $this->target($path);
+        $created = ! is_file($target);
+        file_put_contents($target, $content);
+        // Told to git without staging it, so the read tools list and search the new file.
+        $created && $this->git(['add', '--intent-to-add', '--', $path], $this->root);
+
+        return ['path' => $path, 'bytes' => strlen($content), 'created' => $created];
+    }
+
+    /** @return array{path: string, replaced: int} */
+    public function edit(string $path, string $old, string $new, bool $all = false): array
+    {
+        $this->prepare();
+        $path = $this->relative($path);
+        $target = $this->target($path);
+        if (! is_file($target)) {
+            throw new OperationException('not_found', "No such file: {$path}. Create it with write_file.");
+        }
+        if ($old === '') {
+            throw new OperationException('invalid', 'Give the exact text to replace.');
+        }
+
+        $content = (string) file_get_contents($target);
+        $found = substr_count($content, $old);
+        if ($found === 0) {
+            throw new OperationException('invalid', 'That text is not in the file. Read the file again and copy the text exactly, with its spaces and line breaks.');
+        }
+        if ($found > 1 && ! $all) {
+            throw new OperationException('invalid', "That text is in the file {$found} times. Give more of the text around it so it is found once, or set replace_all.");
+        }
+
+        $updated = $all ? str_replace($old, $new, $content) : substr_replace($content, $new, (int) strpos($content, $old), strlen($old));
+        if (strlen($updated) > self::MAX_WRITE_BYTES) {
+            throw new OperationException('invalid', 'The file would be too large after this change.');
+        }
+        file_put_contents($target, $updated);
+
+        return ['path' => $path, 'replaced' => $all ? $found : 1];
+    }
+
+    /**
+     * Run one shell command in the copy. The command is a model's text, so the caller must have a person's approval for
+     * exactly this command first. It runs with none of the server's environment: no keys, no database settings, and a
+     * home folder of its own.
+     *
+     * @return array{exit_code: int|null, output: string, truncated: bool, timed_out: bool}
+     */
+    public function run(string $command, int $timeout = 120): array
+    {
+        $this->prepare();
+        $home = self::base().'/home/'.$this->factory->id;
+        @mkdir($home, 0775, true);
+
+        // Every variable the server has is taken away, then the few a command needs are given back.
+        $env = array_fill_keys(array_keys(getenv()), false);
+        $env = ['PATH' => (string) getenv('PATH'), 'HOME' => $home, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1'] + $env;
+
+        try {
+            $result = Process::path($this->root)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);
+        } catch (ProcessTimedOutException $e) {
+            return ['exit_code' => null, 'output' => self::clip((string) $e->result->output().$e->result->errorOutput())[0], 'truncated' => true, 'timed_out' => true];
+        }
+
+        [$output, $truncated] = self::clip(trim($result->output()."\n".$result->errorOutput()));
+
+        return ['exit_code' => $result->exitCode(), 'output' => $output, 'truncated' => $truncated, 'timed_out' => false];
+    }
+
+    /** What has changed in the copy since it was made, for a person deciding whether to take it. */
+    public function status(): string
+    {
+        return $this->exists() ? trim($this->git(['status', '--short'], $this->root)) : '';
+    }
+
+    /** @return array{0: string, 1: bool} the end of long output is what matters most, so the start is what is cut */
+    private static function clip(string $output): array
+    {
+        return mb_strlen($output) > self::MAX_OUTPUT_CHARS ? ['[earlier output cut]'."\n".mb_substr($output, -self::MAX_OUTPUT_CHARS), true] : [$output, false];
+    }
+
+    /** A normal relative path that is not a secret. No absolute paths, no parent steps, no dot-git. */
+    private function relative(string $path): string
+    {
+        if ($path === '' || str_contains($path, "\0") || str_contains($path, '\\') || str_starts_with($path, '/') || str_starts_with($path, ':')) {
+            throw new OperationException('invalid', 'Use a path inside the project, such as "app/Models/Order.php".');
+        }
+
+        $parts = [];
+        foreach (explode('/', $path) as $part) {
+            if ($part === '..' || $part === '.git') {
+                throw new OperationException('denied', 'That path is not available.');
+            }
+            if ($part !== '' && $part !== '.') {
+                $parts[] = $part;
+            }
+        }
+
+        $name = (string) end($parts);
+        foreach (self::DENIED_NAMES as $pattern) {
+            if (fnmatch($pattern, $name) && ! in_array($name, ['.env.example', '.env.sample', '.env.dist'], true)) {
+                throw new OperationException('denied', 'That file usually holds secrets, so it is not written here.');
+            }
+        }
+
+        return $parts === [] ? throw new OperationException('invalid', 'Name a file.') : implode('/', $parts);
+    }
+
+    /** The full path to write, with its folder made and proven to be inside the copy. A link pointing outside is refused. */
+    private function target(string $relative): string
+    {
+        $root = (string) realpath($this->root);
+        $folder = $this->root.'/'.dirname($relative);
+        is_dir($folder) || @mkdir($folder, 0775, true);
+        $real = realpath($folder);
+
+        if ($real === false || ($real !== $root && ! str_starts_with($real, $root.'/'))) {
+            throw new OperationException('denied', 'That path is not available.');
+        }
+
+        $target = $real.'/'.basename($relative);
+        if (is_link($target) || is_dir($target)) {
+            throw new OperationException('denied', 'That path is not a file that can be written.');
+        }
+
+        return $target;
+    }
+
+    /** @param list<string> $args */
+    private function git(array $args, string $cwd): string
+    {
+        $result = Process::path($cwd)->env(['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'])->timeout(300)->run(['git', ...$args]);
+        if (! $result->successful()) {
+            throw new OperationException('invalid', 'git failed: '.trim($result->errorOutput() ?: $result->output()));
+        }
+
+        return $result->output();
+    }
+}

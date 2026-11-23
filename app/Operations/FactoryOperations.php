@@ -23,6 +23,7 @@ use App\Services\CronRunner;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
 use App\Tools\ToolRegistry;
+use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -751,6 +752,46 @@ final class FactoryOperations
         if ($agent->factory_id !== $this->factory->id) {
             throw new OperationException('not_found', 'No such agent in this factory.');
         }
+    }
+
+    // --- coding tools --------------------------------------------------------------------------------------
+
+    /** @return array<string, mixed> */
+    public function codeWrite(Actor $actor, string $path, string $content): array
+    {
+        $result = WorkingCopy::for($this->factory)->write($path, $content);
+        $this->record($actor, 'code.written', ($result['created'] ? 'File created' : 'File replaced')." in the working copy: {$result['path']}");
+
+        return $result + ['note' => 'Written to this factory\'s working copy. The project itself is unchanged until a person takes the work.'];
+    }
+
+    /** @return array<string, mixed> */
+    public function codeEdit(Actor $actor, string $path, string $old, string $new, bool $all = false): array
+    {
+        $result = WorkingCopy::for($this->factory)->edit($path, $old, $new, $all);
+        $this->record($actor, 'code.edited', "File changed in the working copy: {$result['path']}");
+
+        return $result;
+    }
+
+    /**
+     * Run a command in the working copy. A command is a model's own text and can do anything a shell can, so an agent
+     * needs a person's approval for exactly this command, every time.
+     *
+     * @return array<string, mixed>
+     */
+    public function codeRun(Actor $actor, string $command, int $timeout = 120): array
+    {
+        $command = trim($command);
+        if ($command === '') {
+            throw new OperationException('invalid', 'Give a command to run.');
+        }
+
+        $this->requireApproval($actor, 'code.run '.($actor->isAgent() ? $actor->agent->id : 0).' '.sha1($command), 'Run in the working copy: '.Str::limit($command, 400));
+        $result = WorkingCopy::for($this->factory)->run($command, $timeout);
+        $this->record($actor, 'code.ran', 'Command run in the working copy (exit '.($result['exit_code'] ?? 'none').'): '.Str::limit($command, 120));
+
+        return ['command' => $command] + $result;
     }
 
     // --- preferences ---------------------------------------------------------------------------------------

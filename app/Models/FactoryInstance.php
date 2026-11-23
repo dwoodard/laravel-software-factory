@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Contracts\ProjectScoped;
 use App\Support\AgentPresets;
 use App\Tools\ToolRegistry;
+use App\Workspaces\WorkingCopy;
 use Database\Factories\FactoryInstanceFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,6 +27,7 @@ final class FactoryInstance extends Model implements ProjectScoped
     protected static function booted(): void
     {
         self::deleting(fn (self $factory) => $factory->purge());
+        self::deleted(fn (self $factory) => WorkingCopy::for($factory)->destroy());
     }
 
     /**
@@ -147,6 +149,8 @@ final class FactoryInstance extends Model implements ProjectScoped
         return ToolDefinition::query()
             ->when(! in_array('*', $defaults, true), fn ($q) => $q->whereIn('name', [...$defaults, ...$extra]))
             ->when(! $team, fn ($q) => $q->whereNotIn('name', ToolRegistry::TEAM))
+            // The coding tools are never a default, even when the defaults are everything.
+            ->whereNotIn('name', array_diff(ToolRegistry::OPT_IN, in_array('*', $defaults, true) ? [] : [...$defaults, ...$extra]))
             ->pluck('id');
     }
 
