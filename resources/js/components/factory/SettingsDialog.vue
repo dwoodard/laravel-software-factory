@@ -291,6 +291,9 @@ const removePreference = (p: PreferenceView) => router.delete(`${props.base}/pre
 const openJob = (job: JobView) => { open.value = false; router.get(props.base ?? '', { item: job.item }); };
 const jobTime = (job: JobView) => (job.started_at && job.finished_at ? `${Math.max(0, Math.round((new Date(job.finished_at).getTime() - new Date(job.started_at).getTime()) / 1000))}s` : '');
 
+// The factory tools an agent on the Claude CLI is given: the ones switched on, without the file readers the CLI has itself.
+const cliToolCount = computed(() => (props.settings?.tools ?? []).filter((t) => t.enabled && t.approved && !['list_files', 'read_file', 'search_files'].includes(t.name)).length);
+
 const err = (key: string) => props.errors[key];
 </script>
 
@@ -388,8 +391,15 @@ const err = (key: string) => props.errors[key];
                     </form>
 
                     <!-- Model -->
-                    <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
-                        <p class="text-xs text-muted-foreground">Running on the {{ form.runtime === 'laravel-ai' ? 'factory agent' : form.runtime === 'codex-cli' ? 'Codex CLI' : 'Claude CLI' }}. Change that in <button type="button" class="underline" @click="tab = 'harness'">Harness</button>.</p>
+                    <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ runtime: form.runtime, provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
+                        <label class="block">Harness (what runs this agent)
+                            <select v-model="form.runtime" class="mt-1 w-full rounded-md border bg-background px-2 py-1" aria-label="Harness" @change="form.model = ''">
+                                <option value="laravel-ai">Factory agent (API keys and local models)</option>
+                                <option value="codex-cli">Codex CLI (signed-in ChatGPT account)</option>
+                                <option value="claude-cli">Claude CLI (signed-in Claude account)</option>
+                            </select>
+                        </label>
+                        <p v-if="form.runtime !== settings?.agent?.runtime" class="text-xs text-amber-700 dark:text-amber-400">Not saved yet. Pick a model for this harness and press Save.</p>
 
                         <template v-if="form.runtime === 'laravel-ai'">
                             <p class="text-muted-foreground">
@@ -429,8 +439,13 @@ const err = (key: string) => props.errors[key];
 
                         </template>
                         <template v-else>
-                            <p class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400">
-                                This runs the vendor's own CLI as the server user, read-only on a copy of the project. The factory's tools, subagents and tool chips are not available, and usage is not metered here.
+                            <p v-if="form.runtime === 'claude-cli'" class="rounded-md border p-3 text-muted-foreground" data-testid="harness-note">
+                                This runs the Claude CLI as the server user. Its own file tools only read, on a copy of the project.
+                                It also gets the {{ cliToolCount }} factory tool{{ cliToolCount === 1 ? '' : 's' }} switched on in <button type="button" class="underline" @click="tab = 'tools'">Tools</button>, checked by the server on every call.
+                                Its usage is counted by your Claude account, not here.
+                            </p>
+                            <p v-else class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400" data-testid="harness-note">
+                                This runs the Codex CLI as the server user, read-only on a copy of the project. The factory's tools, the team tools and subagents are not available on Codex, and its usage is counted by your ChatGPT account, not here.
                             </p>
                             <div v-if="checkingRuntime && !runtimeStatus" class="text-xs text-muted-foreground">Checking sign-in…</div>
                             <div v-else-if="runtimeStatus?.signed_in" class="rounded-md border p-3 text-xs">
