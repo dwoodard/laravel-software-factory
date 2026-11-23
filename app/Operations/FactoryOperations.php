@@ -377,9 +377,13 @@ final class FactoryOperations
         return $conversation;
     }
 
-    /** Hand a message to the agent. Only one answer is in progress at a time. */
-    /** @param  list<string>  $images  paths of attached pictures on the private disk */
-    public function conversationSend(Actor $actor, Conversation $conversation, string $message, array $images = []): void
+    /**
+     * Hand a message to the agent. Only one answer is in progress at a time.
+     *
+     * @param  list<string>  $images  paths of attached pictures on the private disk
+     * @param  bool  $report  true when the answer to this message is owed to the conversation this one was opened from
+     */
+    public function conversationSend(Actor $actor, Conversation $conversation, string $message, array $images = [], bool $report = false): void
     {
         $user = $actor->user ?? throw new OperationException('denied', 'Only a person can message the agent.');
         if ($conversation->factory_id !== $this->factory->id) {
@@ -397,7 +401,7 @@ final class FactoryOperations
 
         $this->claimTurn($conversation, $message, 'The agent is still answering the last message.');
 
-        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images);
+        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images, $report);
         $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
     }
 
@@ -475,6 +479,9 @@ final class FactoryOperations
 
     /** The same from a run, which has no conversation for the answer to come back to. */
     public const HANDOFF_FROM_RUN = '[Handoff from your team lead, %s, in a run with no person watching. Do this work and record the result as the message asks: your answer is kept here and is not sent back to the lead.]';
+
+    /** What a member's question looks like to the teammate it asks. The Agent pane reads it back to show who sent it. */
+    public const QUESTION = '[Question from your teammate, %s. Answer it from your own lane, with the result and what you checked. Your answer is sent back to them.]';
 
     /** @return Collection<int, Agent> the lead first, then members in the order they joined */
     public function team()
@@ -676,10 +683,7 @@ final class FactoryOperations
             throw new OperationException('invalid', "{$member->handle} has no lane yet, so it cannot be handed work. Give it one with update_team_member (one or two sentences on the work it owns), then hand the work over.");
         }
 
-        $max = (int) config('factory.team.max_handoffs_per_hour');
-        if ($this->factory->events()->where('kind', 'team.handoff')->where('created_at', '>', now()->subHour())->count() >= $max) {
-            throw new OperationException('denied', "A team may make {$max} handoffs per hour. ".($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.'));
-        }
+        $this->withinHandoffLimit($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.');
 
         $mine = $this->factory->conversations()->where('agent_id', $member->id);
         $conversation = match (true) {
@@ -699,6 +703,62 @@ final class FactoryOperations
         $this->record($actor, 'team.handoff', "Handed to {$member->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
 
         return $conversation;
+    }
+
+    /**
+     * A member asks another member. It goes into a conversation between the two, opened from the asker's own
+     * conversation and reused for later questions from it, so the two can go back and forth. This returns at once: the
+     * teammate answers in its own turn and the answer is sent to the asker's conversation, where the asker carries on.
+     *
+     * A member that is answering a teammate cannot ask anyone from there, so a question never starts a chain. Questions
+     * count as handoffs for the hourly limit, so two members cannot message each other without end.
+     */
+    public function teamAsk(Actor $actor, Agent $teammate, string $message, Conversation $from, User $user): Conversation
+    {
+        $asker = $actor->agent;
+        if (! $asker || $asker->isLead()) {
+            throw new OperationException('denied', 'Only a member asks a teammate. As the lead, hand work over with message_team_member.');
+        }
+        $this->ownAgent($asker);
+        $this->ownAgent($teammate);
+        if ($from->factory_id !== $this->factory->id || $from->agent_id !== $asker->id) {
+            throw new OperationException('invalid', 'Ask a teammate from your own conversation.');
+        }
+        if ($teammate->isLead()) {
+            throw new OperationException('invalid', 'You cannot ask the lead: what you answer is what the lead reads. Put the question in your answer.');
+        }
+        if ($teammate->id === $asker->id) {
+            throw new OperationException('invalid', 'That is you. Ask another member, by its handle.');
+        }
+        if ($from->parent_conversation_id && ! $from->parent?->agent?->isLead()) {
+            throw new OperationException('denied', 'You are answering a teammate here, so you cannot ask another one from this conversation. Say in your answer what you would need and from whom.');
+        }
+        if (blank($teammate->lane)) {
+            throw new OperationException('invalid', "{$teammate->handle} has no lane yet, so it cannot be asked. Say so in your answer.");
+        }
+
+        $this->withinHandoffLimit('Say so in your answer and ask nothing more for now.');
+
+        $conversation = $this->factory->conversations()->where('agent_id', $teammate->id)->where('parent_conversation_id', $from->id)->orderByDesc('updated_at')->orderByDesc('created_at')->first();
+        if (! $conversation) {
+            $conversation = $this->factory->conversations()->create(['agent_id' => $teammate->id, 'parent_conversation_id' => $from->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
+            app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
+        }
+
+        $this->claimTurn($conversation, $message, "{$teammate->handle} is still answering your last question. Its answer will arrive as a message.");
+        ReplyToConversation::dispatch($conversation->id, $user->id, sprintf(self::QUESTION, $asker->name)."\n".$message, [], true);
+        $this->record($actor, 'team.handoff', "{$asker->handle} asked {$teammate->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
+
+        return $conversation;
+    }
+
+    /** Handoffs and questions between members are counted together, per factory and hour. */
+    private function withinHandoffLimit(string $then): void
+    {
+        $max = (int) config('factory.team.max_handoffs_per_hour');
+        if ($this->factory->events()->where('kind', 'team.handoff')->where('created_at', '>', now()->subHour())->count() >= $max) {
+            throw new OperationException('denied', "A team may make {$max} handoffs per hour. {$then}");
+        }
     }
 
     /**

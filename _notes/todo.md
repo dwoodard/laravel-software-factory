@@ -132,6 +132,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Unreadable tool call after a change: the agent is told which calls already ran and carries on (conversations). If that also fails, the error says in plain words what stands
 - [x] A lane before a handoff: `message_team_member` refuses a member with no lane and tells the lead to set one with `update_team_member`
 - [x] The answer the lead receives carries a `member_work` block: the tools the member called in that turn and the files it read, from the tool call record. The person still sees the answer alone
+- [x] Members ask each other: `ask_teammate` (members only) opens a conversation between two members; the answer comes back to the asker, who carries on, and the asker reports to the lead once, after it. A member answering a teammate cannot ask on, and questions count toward the 30 handoffs per hour. Seen with a real model (`gpt-oss-20b`, 2026-11-22): the reviewer asked the tester, carried on with its answer, and the lead got one report with `ask_teammate` in the work block. The model asked only when told to: left to itself it searched for the tests with its own tools, and the lead split the work between the two members instead
 - [ ] Page ownership: only the owner and the lead change a page; moving a page keeps who wrote it
 - [ ] The lead stops or steers a member that is in the middle of an answer
 - [ ] The lead asks the person for a decision as a question list (today it asks in plain chat)

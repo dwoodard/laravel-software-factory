@@ -111,8 +111,8 @@ final class MessagePresenter
     }
 
     /**
-     * Messages the team sends itself are stored as user messages too: the lead's handoff in a member's conversation, and
-     * the member's answer in the lead's. Each is shown under the sender's name, but only when the two conversations
+     * Messages the team sends itself are stored as user messages too: the lead's handoff or a teammate's question in a
+     * member's conversation, and the member's answer in the conversation it came from. Each is shown under the sender's name, but only when the two conversations
      * really are linked, so a person typing the same words gets no such label.
      *
      * @return array{author: string, content: string, handoff?: string}|null
@@ -124,6 +124,12 @@ final class MessagePresenter
             return ['author' => "{$m[1]} (lead)", 'content' => $m[2]];
         }
 
+        // A member's question to a teammate, in the teammate's conversation.
+        $question = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::QUESTION, '/')).'\n(.*)\z/s';
+        if ($this->conversation->parent_conversation_id && preg_match($question, $content, $m)) {
+            return ['author' => "{$m[1]} (teammate)", 'content' => $m[2]];
+        }
+
         // A handoff from a run has no conversation to be linked to. The record of the handoff is what proves it.
         $fromRun = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::HANDOFF_FROM_RUN, '/')).'\n(.*)\z/s';
         if (! $this->conversation->parent_conversation_id && preg_match($fromRun, $content, $m)
@@ -131,8 +137,9 @@ final class MessagePresenter
             return ['author' => "{$m[1]} (lead, from a run)", 'content' => $m[2]];
         }
 
-        $reply = '/\A'.str_replace('%s', '(.+?)', preg_quote(ReportToLead::HEADER, '/')).'(?:\n<member_work>\n.*?\n<\/member_work>)?\n<member_reply>\n(.*)\n<\/member_reply>\z/s';
-        if (! preg_match($reply, $content, $m)) {
+        $body = '(?:\n<member_work>\n.*?\n<\/member_work>)?\n<member_reply>\n(.*)\n<\/member_reply>\z/s';
+        $header = fn (string $text) => '/\A'.str_replace('%s', '(.+?)', preg_quote($text, '/'));
+        if (! preg_match($header(ReportToLead::HEADER).$body, $content, $m) && ! preg_match($header(ReportToLead::TEAMMATE_HEADER).$body, $content, $m)) {
             return null;
         }
 
@@ -226,6 +233,7 @@ final class MessagePresenter
             'list_team' => $plural($n('team'), 'agent').' on the team',
             'add_team_member' => 'added '.$s('handle'),
             'message_team_member' => 'handed to '.$s('member'),
+            'ask_teammate' => 'asked '.$s('member'),
             'update_team_member' => 'changed '.$s('member').': '.(implode(', ', [...(array) ($r['updated'] ?? []), ...array_map(fn ($t) => '+'.$t, (array) ($r['tools_on'] ?? [])), ...array_map(fn ($t) => '-'.$t, (array) ($r['tools_off'] ?? []))]) ?: 'nothing'),
             'remove_team_member' => 'removed '.$s('removed'),
             'read_member_conversation' => $s('member').' '.$s('status').', '.$plural($n('tool_calls'), 'tool call'),

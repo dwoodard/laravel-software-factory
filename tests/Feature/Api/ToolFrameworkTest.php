@@ -54,12 +54,12 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(34)->and(ToolDefinition::where('approved', true)->count())->toBe(34)
+    expect(ToolDefinition::count())->toBe(35)->and(ToolDefinition::where('approved', true)->count())->toBe(35)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
 
-test('a new factory agent starts with every tool but the coding tools while the default is the wildcard', function () {
+test('a new factory agent starts with every tool but the coding tools and the member tools while the default is the wildcard', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
     Sanctum::actingAs($me);
@@ -67,8 +67,8 @@ test('a new factory agent starts with every tool but the coding tools while the 
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'F', 'slug' => 'f'])->assertCreated()->json('data.id');
     $enabled = FactoryInstance::find($id)->agents()->first()->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
 
-    // Every tool but the coding tools, which a person switches on for the agent that should have them.
-    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff(ToolRegistry::OPT_IN)->sort()->values()->all());
+    // Every tool but the coding tools, which a person switches on for the agent that should have them, and the tools only a member uses: this agent is the lead.
+    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff(ToolRegistry::OPT_IN)->diff(ToolRegistry::MEMBER)->sort()->values()->all());
 
     // A named list limits it again.
     config(['factory.default_tools' => ['list_pages']]);
