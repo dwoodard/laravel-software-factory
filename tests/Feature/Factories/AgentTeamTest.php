@@ -157,7 +157,7 @@ test('a member creates a factory from the list, and only an owner deletes one', 
     $first = $project->factories()->where('slug', 'billing')->firstOrFail();
     $second = $project->factories()->where('slug', 'billing-2')->firstOrFail();
     expect($first->mission)->toStartWith('Review proposed changes')->and($first->lead()->name)->toBe('Reviewer')->and($first->lead()->isLead())->toBeTrue()
-        ->and($second->mission)->toBe('Second one')->and($second->agents()->count())->toBe(1);
+        ->and($second->mission)->toBe('Second one')->and($second->agents()->count())->toBe(1)->and($second->lead()->name)->toBe('Lead');
 
     $this->actingAs(User::factory()->create())->post("/projects/{$project->id}/factories", ['name' => 'Nope'])->assertNotFound();
     $this->actingAs($colleague)->delete("/factories/{$first->uuid}")->assertForbidden();

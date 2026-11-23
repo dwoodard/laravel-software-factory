@@ -14,7 +14,7 @@ return [
     'default_provider' => env('FACTORY_AI_PROVIDER', 'ollama'),
     'default_model' => env('FACTORY_AI_MODEL'),
     'default_agent' => [
-        'name' => 'Agent',
+        'name' => 'Lead',
         'runtime' => env('FACTORY_AGENT_RUNTIME', 'laravel-ai'),
         'provider' => env('FACTORY_AGENT_PROVIDER'),
         'model' => env('FACTORY_AGENT_MODEL'),
