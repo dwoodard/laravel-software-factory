@@ -5,8 +5,10 @@ namespace App\Support;
 use App\Jobs\ReportToLead;
 use App\Models\Conversation;
 use App\Models\FactoryEvent;
+use App\Models\Room;
 use App\Models\SubagentRun;
 use App\Operations\FactoryOperations;
+use App\Operations\TeamRooms;
 use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
 use Illuminate\Support\Str;
@@ -67,7 +69,7 @@ final class MessagePresenter
             $content = (string) preg_replace('/\n\n\[Automatic note: your first try at this message stopped.*\]\z/s', '', $content);
         }
 
-        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->teamMessage($message, $content)) : null;
+        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->roomDelivery($content) ?? $this->teamMessage($message, $content)) : null;
         $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {
             return null;
@@ -82,6 +84,8 @@ final class MessagePresenter
             'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : $this->agentName),
             // The conversation between the lead and a member that this message came from, so the chat can link to it.
             'handoff' => $subagent['handoff'] ?? null,
+            // The team conversation this message brought news from, such as "C-1", so the chat can open it.
+            'room' => $subagent['room'] ?? null,
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
             'images' => $this->images($message),
             'tools' => $tools,
@@ -108,6 +112,31 @@ final class MessagePresenter
         }
 
         return ['author' => "Subagent {$run->id}".($run->status === 'completed' ? '' : " ({$run->status})"), 'content' => $m[3]];
+    }
+
+    /**
+     * What was said in a team conversation reaches an agent as one stored user message. It is shown as that
+     * conversation's messages, each under its sender, but only when this conversation really is the agent's place in
+     * that room, so a person typing the same words gets no such label.
+     *
+     * @return array{author: string, content: string, room: string}|null
+     */
+    private function roomDelivery(string $content): ?array
+    {
+        $header = '/\A'.str_replace('%s', '(.+?)', preg_quote(TeamRooms::HEADER, '/')).'((?:\n<message from="[^"\n]*" to="[^"\n]*">\n.*?\n<\/message>)+)\z/s';
+        if (! preg_match($header, $content, $m) || ! preg_match('/\AC-(\d+)\z/', $m[1], $ref)) {
+            return null;
+        }
+
+        $room = Room::query()->where('factory_id', $this->conversation->factory_id)->where('number', (int) $ref[1])
+            ->whereHas('members', fn ($q) => $q->where('conversation_id', $this->conversation->id))->first();
+        if (! $room) {
+            return null;
+        }
+
+        preg_match_all('/\n<message from="([^"\n]*)" to="([^"\n]*)">\n(.*?)\n<\/message>/s', $m[6], $messages, PREG_SET_ORDER);
+
+        return ['author' => "{$room->ref()} {$room->title}", 'room' => $room->ref(), 'content' => implode("\n\n", array_map(fn (array $x) => "**{$x[1]}** to {$x[2]}\n\n{$x[3]}", $messages))];
     }
 
     /**
@@ -234,6 +263,8 @@ final class MessagePresenter
             'add_team_member' => 'added '.$s('handle'),
             'message_team_member' => 'handed to '.$s('member'),
             'ask_teammate' => 'asked '.$s('member'),
+            'team_send' => 'sent in '.$s('conversation').' to '.implode(', ', (array) ($r['to'] ?? [])),
+            'team_read' => isset($r['conversations']) ? $plural($n('conversations'), 'conversation') : $s('conversation').', '.$plural($n('messages'), 'message'),
             'update_team_member' => 'changed '.$s('member').': '.(implode(', ', [...(array) ($r['updated'] ?? []), ...array_map(fn ($t) => '+'.$t, (array) ($r['tools_on'] ?? [])), ...array_map(fn ($t) => '-'.$t, (array) ($r['tools_off'] ?? []))]) ?: 'nothing'),
             'remove_team_member' => 'removed '.$s('removed'),
             'read_member_conversation' => $s('member').' '.$s('status').', '.$plural($n('tool_calls'), 'tool call'),

@@ -47,6 +47,18 @@ const list = ref<HTMLElement>();
 
 const open = (id: string) =>
     router.get(props.base, { conversation: id }, { preserveScroll: true });
+// A team conversation opens in the focus pane, beside this chat.
+const openRoom = (ref: string) =>
+    router.get(
+        props.base,
+        {
+            open: ref,
+            ...(props.conversation
+                ? { conversation: props.conversation.id }
+                : {}),
+        },
+        { preserveScroll: true },
+    );
 const start = () => router.post(`${props.base}/conversations`);
 
 const removeConversation = async () => {
@@ -522,6 +534,13 @@ watch(
                     >
                         <MarkdownContent :source="m.content" />
                     </div>
+                    <button
+                        v-if="m.room"
+                        class="text-xs text-muted-foreground underline hover:text-foreground"
+                        @click="openRoom(m.room)"
+                    >
+                        Open {{ m.room }}
+                    </button>
                     <button
                         v-if="m.handoff"
                         class="text-xs text-muted-foreground underline hover:text-foreground"

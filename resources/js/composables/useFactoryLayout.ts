@@ -9,6 +9,9 @@ export const SPLIT = { min: 240, fallback: 560 } as const;
 
 export type SettingsTab =
     | 'agent'
+    | 'collaboration'
+    | 'conversations'
+    | 'convo'
     | 'context'
     | 'model'
     | 'prompt'
@@ -59,6 +62,9 @@ export function useFactoryLayout() {
 
 export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     s: 'agent',
+    i: 'collaboration',
+    v: 'conversations',
+    k: 'convo',
     m: 'model',
     c: 'context',
     p: 'prompt',

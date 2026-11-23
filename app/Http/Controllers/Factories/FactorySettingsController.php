@@ -12,6 +12,7 @@ use App\Models\WorkflowRun;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Operations\TeamRooms;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\CliRuntime;
@@ -86,11 +87,17 @@ class FactorySettingsController extends Controller
         // The popup steps from one agent to the next with ?m=. Remembering it makes the next save act on the agent shown.
         $agent && $request->query('m') && SelectedAgent::remember($request, $factory, $agent);
 
+        $rooms = TeamRooms::for($factory);
+
         return response()->json([
             'settings' => self::payload($factory, $agent),
             'team' => FactoryOperations::for($factory)->team()->map(fn (Agent $a) => ['handle' => $a->handle, 'name' => $a->name])->values(),
             // The whole prompt as the agent is given it, section by section, with a size estimated from length.
             'prompt' => $agent ? array_map(fn (array $section) => $section + ['tokens' => (int) ceil(mb_strlen($section['text']) / 4)], FactoryAgent::sections($agent, $conversation)) : [],
+            // The Team section: the name the team calls this person, every team conversation, and the rules for how the team talks.
+            'collaboration' => ['name' => $rooms->personName($request->user()), 'account' => $request->user()->name],
+            'rooms' => $rooms->list(),
+            'conversation_prompt' => ['text' => $rooms->prompt(), 'custom' => filled($factory->conversation_prompt), 'template' => TeamRooms::TEMPLATE, 'tokens' => (int) ceil(mb_strlen($rooms->prompt()) / 4)],
             'preferences' => FactoryOperations::for($factory)->preferences()->map(fn (Preference $p) => ['id' => $p->id, 'text' => $p->text, 'by' => $p->created_by])->values(),
             'jobs' => self::jobsPayload($factory),
             'approvals' => FactoryController::approvalsPayload($factory),

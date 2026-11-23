@@ -28,7 +28,7 @@ final class MessageTeamMember implements FactoryTool
 
     public function description(): string
     {
-        return 'Hand work to a team member, or ask it a question. Write the message so it makes sense on its own: the member does not see your conversation with the person. It returns at once and does not wait: tell the person who you asked, then end your turn. The answer arrives later as a message. A later handoff to the same member continues your conversation with it. Only for a new piece of work that has nothing to do with the last, set conversation to "new" so the member starts clean. To ask several members, call this once for each. In a scheduled job or other run there is nobody to report to and the answer does not come back: tell the member in the message where to record its result, such as a page. Only the team lead can do this.';
+        return 'Hand one piece of work to one team member in private, or ask it a question. For several members, the whole team, or a chat the person can follow, use team_send instead. Write the message so it makes sense on its own: the member does not see your conversation with the person. It returns at once and does not wait: tell the person who you asked, then end your turn. The answer arrives later as a message. A later handoff to the same member continues your conversation with it. Only for a new piece of work that has nothing to do with the last, set conversation to "new" so the member starts clean. To ask several members, call this once for each. In a scheduled job or other run there is nobody to report to and the answer does not come back: tell the member in the message where to record its result, such as a page. Only the team lead can do this.';
     }
 
     public function readOnly(): bool

@@ -174,7 +174,7 @@ test('preferences are written down by a person or an agent, and every agent of t
     expect((new FactoryAgent($member->fresh()))->instructions())->toContain('- Keep pages short.')->toContain('- Dates in ISO form.');
 
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings?m=docs")->assertOk()
-        ->assertJsonCount(2, 'preferences')->assertJsonPath('prompt.0.key', 'custom')->assertJsonPath('prompt.1.key', 'team')->assertJsonPath('prompt.2.key', 'preferences');
+        ->assertJsonCount(2, 'preferences')->assertJsonPath('prompt.0.key', 'custom')->assertJsonPath('prompt.1.key', 'team')->assertJsonPath('prompt.2.key', 'conversation')->assertJsonPath('prompt.3.key', 'preferences');
 
     app(ToolExecutor::class)->execute(ToolRegistry::find('delete_user_preference'), new ToolContext($factory, $lead), ['id' => $made['id']]);
     $first = FactoryOperations::for($factory)->preferences()->sole();

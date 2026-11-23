@@ -47,6 +47,35 @@ export type Handoff = {
     handle: string | null;
 };
 
+/** A team conversation: one thread several agents and people post into. */
+export type RoomSummary = {
+    /** The name it goes by, such as "C-1". */
+    ref: string;
+    title: string;
+    status: 'open' | 'closed' | 'archived';
+    at: string | null;
+    /** More than two agents in it. */
+    group: boolean;
+    count: number;
+    members: { handle: string; name: string; role: 'lead' | 'member' }[];
+    /** A member is answering something from it now. */
+    working: boolean;
+    last: { author: string; text: string } | null;
+};
+
+export type RoomMessage = {
+    id: number;
+    author: string;
+    handle: string | null;
+    role: 'lead' | 'member' | 'person';
+    /** Handles of the members it asks to respond. Empty means nobody was named. */
+    to: string[];
+    text: string;
+    at: string | null;
+};
+
+export type RoomView = RoomSummary & { messages: RoomMessage[] };
+
 export type AgentSummary = {
     handle: string;
     role: 'lead' | 'member';
@@ -75,6 +104,8 @@ export type ChatMessage = {
     subagent: boolean;
     /** The conversation between the lead and a member that this message came from. */
     handoff: string | null;
+    /** The team conversation this message brought news from, such as "C-1". */
+    room: string | null;
     at: string | null;
     images: { url: string; name: string }[];
     tools: ToolActivity[];

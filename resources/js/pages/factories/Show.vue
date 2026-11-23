@@ -9,6 +9,7 @@ import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
+import TeamRoom from '@/components/factory/TeamRoom.vue';
 import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
 import {
     registerCommands,
@@ -29,6 +30,8 @@ import type {
     MemberPreset,
     PageNode,
     PageView,
+    RoomSummary,
+    RoomView,
     SelectedItem,
     TeamMember,
     WorkItemSummary,
@@ -47,6 +50,9 @@ const props = defineProps<{
     teamLimit: number;
     presets: MemberPreset[];
     handoffs: Handoff[];
+    rooms: RoomSummary[];
+    room: RoomView | null;
+    me: string;
     can: { manage: boolean };
     conversations: ConversationSummary[];
     conversation: Conversation | null;
@@ -100,6 +106,9 @@ const liveProps = () => [
     'agent',
     'team',
     'handoffs',
+    'rooms',
+    'room',
+    'me',
     'conversations',
     'conversation',
     'workItems',
@@ -217,6 +226,15 @@ const commands = computed<Command[]>(() => {
         label: 'New conversation',
         run: () => router.post(`${base.value}/conversations`),
     });
+    for (const r of props.rooms) {
+        list.push({
+            id: `room:${r.ref}`,
+            group: 'Team conversation',
+            label: `${r.ref} ${r.title}`,
+            hint: r.status,
+            run: () => router.get(base.value, { open: r.ref, ...cid() }),
+        });
+    }
     for (const c of props.conversations) {
         list.push({
             id: `conv:${c.id}`,
@@ -269,11 +287,11 @@ const commands = computed<Command[]>(() => {
                 ),
         });
     }
-    if (props.page || props.selectedItem) {
+    if (props.page || props.selectedItem || props.room) {
         list.push({
             id: 'close',
             group: 'View',
-            label: 'Close the open page or work item',
+            label: 'Close the open page, work item or team conversation',
             hint: "'",
             run: () => router.get(base.value, cid()),
         });
@@ -448,6 +466,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :selected-page-id="page?.id ?? null"
                     :conversation-id="conversation?.id ?? null"
                     :handoffs="handoffs"
+                    :rooms="rooms"
+                    :open-room="room?.ref ?? null"
                     :is-lead="agent?.role === 'lead'"
                 />
                 <PaneResizer
@@ -461,8 +481,15 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     @reset="resetSplit"
                 />
             </template>
+            <TeamRoom
+                v-if="panels.focus && room"
+                :base="base"
+                :room="room"
+                :me="me"
+                :can-manage="can.manage"
+            />
             <FactoryFocus
-                v-if="panels.focus"
+                v-else-if="panels.focus"
                 :base="base"
                 :factory="factory"
                 :agent="agent"

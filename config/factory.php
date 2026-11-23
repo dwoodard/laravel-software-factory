@@ -52,6 +52,8 @@ return [
     'team' => [
         'max_members' => (int) env('FACTORY_TEAM_MAX_MEMBERS', 8),
         'max_handoffs_per_hour' => (int) env('FACTORY_TEAM_MAX_HANDOFFS', 30),
+        // Messages agents send in team conversations, per factory. Every one can start a turn for each member it names, so this is what stops a conversation that goes in circles.
+        'max_messages_per_hour' => (int) env('FACTORY_TEAM_MAX_MESSAGES', 120),
         // Switched off for the lead when its team gets its first member, so the work goes to the members. A person can switch them back on in Settings, Tools.
         'lead_gives_up' => ['list_files', 'read_file', 'search_files', 'delegate_task', 'get_subagent_run'],
     ],
@@ -83,6 +85,7 @@ return [
         ['/', 'Go to the message box'],
         ['Cmd+, or ,', 'Open settings (Ctrl+, off macOS). Cmd+, also works while typing'],
         ['S', 'Settings: agent (name and lane)'],
+        ['I V K', 'Settings, the team: collaboration, conversations, conversation prompt'],
         ['C M P T', 'Settings, the core four: context, model, prompt, tools'],
         ['R J G L', 'Settings: cron, jobs, subagents, preferences'],
         ['A O E U N', 'Settings: approvals, activity, traces, usage, harness'],

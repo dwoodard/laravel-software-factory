@@ -58,6 +58,10 @@ final class FactoryInstance extends Model implements ProjectScoped
             DB::table('factory_step_runs')->whereIn('id', $steps)->delete();
             DB::table('factory_workflow_runs')->whereIn('id', $runs)->delete();
             $own('factory_work_items')->delete();
+            $rooms = $own('factory_rooms')->pluck('id');
+            DB::table('factory_room_messages')->whereIn('room_id', $rooms)->delete();
+            DB::table('factory_room_members')->whereIn('room_id', $rooms)->delete();
+            $own('factory_rooms')->delete();
             $own('factory_conversations')->update(['parent_conversation_id' => null]);
             $own('factory_conversations')->delete();
             $own('factory_preferences')->delete();
@@ -66,6 +70,12 @@ final class FactoryInstance extends Model implements ProjectScoped
             DB::table('factory_agent_tool')->whereIn('agent_id', $agents)->delete();
             $own('factory_agents')->delete();
         });
+    }
+
+    /** @return HasMany<Room, $this> */
+    public function rooms(): HasMany
+    {
+        return $this->hasMany(Room::class, 'factory_id');
     }
 
     /** @return HasMany<Agent, $this> */

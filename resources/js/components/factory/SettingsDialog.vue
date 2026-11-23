@@ -8,6 +8,7 @@ import AppearanceTabs from '@/components/AppearanceTabs.vue';
 import ContextMarkers from '@/components/factory/ContextMarkers.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
+import TeamSettings from '@/components/factory/TeamSettings.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +28,7 @@ import type {
     CronView,
     JobView,
     PreferenceView,
+    RoomSummary,
     PromptSection,
     SettingsPayload,
     SubagentDefaults,
@@ -46,6 +48,14 @@ const props = defineProps<{
     team?: { handle: string; name: string }[];
     prompt?: PromptSection[];
     preferences?: PreferenceView[];
+    collaboration?: { name: string; account: string };
+    rooms?: RoomSummary[];
+    conversationPrompt?: {
+        text: string;
+        custom: boolean;
+        template: string;
+        tokens: number;
+    };
     jobs?: JobView[];
     /** The conversation open on the factory page behind the popup, which Compact now acts on. */
     conversationId?: string | null;
@@ -134,6 +144,15 @@ const visibleTraces = computed(() => {
 
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
+    // The team as a whole: these are the same whichever agent is open.
+    {
+        group: 'Team',
+        items: [
+            ['collaboration', 'Collaboration', 'I'],
+            ['conversations', 'Conversations', 'V'],
+            ['convo', 'Convo Prompt', 'K'],
+        ],
+    },
     // The four things that decide what an agent does: what it remembers, what answers, what it is told, what it can call.
     {
         group: 'Core four',
@@ -164,6 +183,9 @@ const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
 
 const FACTORY_TABS: SettingsTab[] = [
     'agent',
+    'collaboration',
+    'conversations',
+    'convo',
     'model',
     'context',
     'prompt',
@@ -2173,6 +2195,24 @@ const err = (key: string) => props.errors[key];
                             </li>
                         </ul>
                     </div>
+
+                    <!-- Team: collaboration, conversations, conversation prompt -->
+                    <TeamSettings
+                        v-else-if="
+                            base &&
+                            (tab === 'collaboration' ||
+                                tab === 'conversations' ||
+                                tab === 'convo')
+                        "
+                        :base="base"
+                        :tab="tab"
+                        :can-manage="canManage"
+                        :collaboration="collaboration"
+                        :rooms="rooms"
+                        :conversation-prompt="conversationPrompt"
+                        @refresh="emit('refresh')"
+                        @close="open = false"
+                    />
 
                     <!-- Preferences -->
                     <div v-else-if="tab === 'preferences'" class="space-y-3">

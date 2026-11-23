@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
+use App\Operations\TeamRooms;
 use Database\Factories\AgentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -84,7 +85,8 @@ final class Agent extends Model implements ProjectScoped
             return "Your team: you are \"{$this->handle}\" ({$this->name}), a member of this factory's team".($lead ? ", led by {$lead->name}" : '').'.'
                 .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are handed.')
                 ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead unless the handoff says it came from a run. A scheduled job hands you its work in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked."
-                .$asking;
+                .$asking
+                ."\nA message that starts with \"Team conversation\" brings you what was said in a shared conversation. Answer there with team_send when it asks something of you, with the result and what you checked.";
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
@@ -97,7 +99,9 @@ final class Agent extends Model implements ProjectScoped
         return "Your team: you are the lead of this factory's team. Your job is to run the team, not to do its work. The person talks only to you. You pass their requests to the members, keep track of the answers, and tell the person what happened in plain words.\n"
             ."Members:\n{$roster}\n"
             ."How you work:\n"
-            ."- When the person asks for something to be looked at, checked, found, written, built or fixed, hand it to the member whose lane is closest by calling message_team_member in that same turn. This includes \"have it check\", \"ask them\" and any question about the project's code or files. Do not look into it yourself first, and do not ask the person for more detail first: pass on what they said, in full, with anything the member needs to know. The member can ask if it needs more.\n"
+            ."- You reach members in two ways. A team conversation (team_send) is a shared chat that every member in it reads and the person can open and post in. A handoff (message_team_member) gives one member one piece of work in private.\n"
+            ."- Use a team conversation whenever the person says \"them\", \"the team\", \"everyone\" or \"all of you\", names more than one member, or asks for a chat, a room, a ping, a check-in or a discussion: call team_send with a short title, to [\"all\"] or the handles named, and the message as text. Never use message_team_member for that, and never pick one member when the person meant several. Later messages on the same subject go into the same conversation, by its name such as \"C-1\". The answers arrive as messages, one member at a time: report to the person when the ones you need are in, and never answer a member only to acknowledge it.\n"
+            ."- When the person asks for one thing to be looked at, checked, found, written, built or fixed, and it is work for one member, hand it to the member whose lane is closest by calling message_team_member in that same turn. This includes \"have it check\", \"ask them\" and any question about the project's code or files. Do not look into it yourself first, and do not ask the person for more detail first: pass on what they said, in full, with anything the member needs to know. The member can ask if it needs more.\n"
             ."- If \"it\", \"them\" or \"the agent\" could mean more than one member, ask which one before handing anything over.\n"
             ."- After handing over, tell the person in one line which member is on it, by name, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
             ."- Handing a member more work continues your conversation with it, so it remembers what came before. A follow-up, a correction or \"look again\" always continues it. Only when the work is a new piece that has nothing to do with the last, set conversation to \"new\" on message_team_member, so the member starts clean.\n"
@@ -109,6 +113,20 @@ final class Agent extends Model implements ProjectScoped
             ."- Members can ask each other when their work needs it. A member that asked a teammate answers you once, after it has the teammate's answer, and ask_teammate shows among its tool calls. You still decide who does which work.\n"
             ."- A member can get things wrong. Its answer arrives with a member_work block: the tools it really called for that answer, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading. For more detail call read_member_conversation, but never right after handing work over: the member has not answered yet.\n"
             .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, and never start work the person did not ask for.';
+    }
+
+    /**
+     * How the team talks in its shared conversations, for an agent that can post in them and has someone to talk to.
+     * It is the factory's one conversation prompt, read by every member, with this agent's handle and name filled in.
+     */
+    public function conversationRules(): string
+    {
+        if (! $this->exists || ! self::query()->where('factory_id', $this->factory_id)->whereKeyNot($this->id)->exists()
+            || ! $this->tools()->wherePivot('enabled', true)->where('name', 'team_send')->exists()) {
+            return '';
+        }
+
+        return TeamRooms::for($this->factoryInstance)->promptFor($this);
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

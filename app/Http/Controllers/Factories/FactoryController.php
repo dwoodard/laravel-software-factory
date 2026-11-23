@@ -12,6 +12,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
+use App\Operations\TeamRooms;
 use App\Services\Activity;
 use App\Services\Compaction;
 use App\Services\Cost;
@@ -174,6 +175,10 @@ class FactoryController extends Controller
                 'id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status, 'at' => $c->updated_at?->toIso8601String(),
                 'member' => ($member = $team->firstWhere('id', $c->agent_id)) ? $member->name : 'Removed member', 'handle' => $member?->handle,
             ])->values(),
+            // The team's shared conversations, and the one that is open in the focus pane (?open=C-1).
+            'rooms' => collect($rooms = TeamRooms::for($factory)->list())->where('status', '!=', 'archived')->values(),
+            'room' => ($open = collect($rooms)->firstWhere('ref', strtoupper((string) $request->query('open')))) ? TeamRooms::for($factory)->view($factory->rooms()->where('number', (int) substr($open['ref'], 2))->firstOrFail()) : null,
+            'me' => TeamRooms::for($factory)->personName($request->user()),
             'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
