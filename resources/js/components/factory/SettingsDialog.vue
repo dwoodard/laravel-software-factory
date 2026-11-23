@@ -379,7 +379,7 @@ const err = (key: string) => props.errors[key];
                             </select>
                         </label>
                         <dl class="grid grid-cols-[9rem_1fr] gap-y-1 rounded-md border p-3">
-                            <dt class="text-muted-foreground">Tools</dt><dd>{{ form.runtime === 'laravel-ai' ? 'The factory tools switched on in Tools, checked by the server on every call' : 'The CLI\'s own read-only tools. The factory tools and the team tools are not available' }}</dd>
+                            <dt class="text-muted-foreground">Tools</dt><dd>{{ form.runtime === 'laravel-ai' ? 'The factory tools switched on in Tools, checked by the server on every call' : form.runtime === 'claude-cli' ? 'The CLI\'s own tools for reading files, plus the factory tools switched on in Tools, checked by the server on every call' : 'The CLI\'s own read-only tools. The factory tools and the team tools are not available on Codex' }}</dd>
                             <dt class="text-muted-foreground">Memory</dt><dd>{{ form.runtime === 'laravel-ai' ? 'Kept by the factory, and summarized when the window fills (Context)' : 'Kept by the CLI in its own session' }}</dd>
                             <dt class="text-muted-foreground">Model</dt><dd>{{ form.runtime === 'laravel-ai' ? 'Any configured provider, picked in Model' : 'The models your signed-in account offers, picked in Model' }}</dd>
                         </dl>

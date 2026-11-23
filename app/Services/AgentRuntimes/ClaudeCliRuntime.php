@@ -3,6 +3,8 @@
 namespace App\Services\AgentRuntimes;
 
 use App\Models\Agent;
+use App\Services\AgentToolServer;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -57,10 +59,47 @@ final class ClaudeCliRuntime extends CliRuntime
         return $images ? $message."\n\nAttached pictures (open them with Read):\n".implode("\n", $images) : $message;
     }
 
+    /** The Claude CLI can be started with a tool server, so its agents get the factory tools switched on for them. */
+    protected function toolsFor(Agent $agent): array
+    {
+        return AgentToolServer::toolsFor($agent);
+    }
+
+    /** @var list<string> */
+    private array $configFiles = [];
+
+    /**
+     * Where the CLI finds the tool server. It is a file only this user can read, because it holds the turn's token, and
+     * a command line is visible to everyone on the machine.
+     */
+    private function toolServerConfig(string $token): string
+    {
+        $path = storage_path('app/factory/cli-tools/'.bin2hex(random_bytes(12)).'.json');
+        File::ensureDirectoryExists(dirname($path), 0700);
+        file_put_contents($path, (string) json_encode(['mcpServers' => [AgentToolServer::SERVER => [
+            'type' => 'stdio', 'command' => PHP_BINARY, 'args' => [base_path('artisan'), 'factory:mcp'], 'env' => ['FACTORY_AGENT_TOOLS_TOKEN' => $token],
+        ]]]));
+        chmod($path, 0600);
+
+        return $this->configFiles[] = $path;
+    }
+
+    protected function afterTurn(): void
+    {
+        foreach ($this->configFiles as $path) {
+            @unlink($path);
+        }
+        $this->configFiles = [];
+    }
+
     protected function command(Agent $agent, ?string $session, array $images, bool $persist): array
     {
         // Only the three read tools, no MCP servers, no user or project settings (so no hooks), and nothing that asks for permission.
         $command = [$this->binary(), '-p', '--output-format', 'json', '--tools', self::TOOLS, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--setting-sources', ''];
+        // The factory tools the agent has been given, served for this turn by a tool server the CLI starts itself.
+        if ($this->toolToken) {
+            array_push($command, '--mcp-config', $this->toolServerConfig($this->toolToken), '--allowedTools', 'mcp__'.AgentToolServer::SERVER);
+        }
         $persist || $command[] = '--no-session-persistence';
         $session && array_push($command, '--resume', $session);
         $agent->model && array_push($command, '--model', $agent->model);

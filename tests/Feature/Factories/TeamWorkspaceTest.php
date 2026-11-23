@@ -248,16 +248,19 @@ test('a lead on a CLI is told who is on the team and how each runs, and that it 
     $facts = $lead->fresh()->teamFacts();
     expect($facts)->toContain('Your team right now')->toContain('- lead (Lead), the lead: runs on claude-cli, model haiku')
         ->toContain('- docs (Docs), a member: runs on the factory agent, model ollama small. Lane: Writes the docs.')
-        ->toContain('cannot hand work to a member');
+        ->toContain('none of the team tools are switched on');
 
     // It goes with every message, because a resumed CLI session keeps the instructions it started with.
     $withTeam = new ReflectionMethod(CliRuntime::class, 'withTeam');
     $sent = $withTeam->invoke(app(ClaudeCliRuntime::class), $lead->fresh(), 'Who is on the team?');
-    expect($sent)->toContain('runs on claude-cli, model haiku')->toEndWith("\n\nWho is on the team?")->not->toContain('message_team_member in that same turn');
+    expect($sent)->toContain('runs on claude-cli, model haiku')->toEndWith("\n\nWho is on the team?")->toContain('hand work to a member with message_team_member')->toContain('You have factory tools in this turn');
 
-    // A member's message is sent as written, and so is a lead's that has nobody on its team.
-    $member = $factory->agents()->where('handle', 'docs')->firstOrFail();
+    // Without its team tools the lead is told it cannot act.
+    DB::table('factory_agent_tool')->where('agent_id', $lead->id)->update(['enabled' => false]);
+    expect($withTeam->invoke(app(ClaudeCliRuntime::class), $lead->fresh(), 'Hi'))->toContain('none of the team tools are switched on')->not->toContain('You have factory tools');
+
+    // An agent with no tools and no team gets its message as written.
     [, $alone] = workspaceFactory();
-    expect($withTeam->invoke(app(ClaudeCliRuntime::class), $member, 'Hello'))->toBe('Hello')
-        ->and($withTeam->invoke(app(ClaudeCliRuntime::class), $alone->lead(), 'Hello'))->toBe('Hello');
+    DB::table('factory_agent_tool')->where('agent_id', $alone->lead()->id)->update(['enabled' => false]);
+    expect($withTeam->invoke(app(ClaudeCliRuntime::class), $alone->lead(), 'Hello'))->toBe('Hello');
 });
