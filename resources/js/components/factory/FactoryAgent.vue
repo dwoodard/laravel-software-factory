@@ -281,6 +281,10 @@ watch(
                         <button class="hover:text-foreground" @click="startDraft(m)">Create work item</button>
                     </div>
                 </template>
+                <details v-if="conversation?.compacted_through === m.id" class="!mt-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground" data-testid="compaction-divider">
+                    <summary class="cursor-pointer">Everything above was summarized to make room. The agent now works from the summary.</summary>
+                    <MarkdownContent v-if="conversation.summary" :source="conversation.summary" class="mt-2" />
+                </details>
             </div>
 
             <p v-if="conversation?.turn_status === 'stopping'" class="text-xs text-muted-foreground">Stopping. The answer ends at its next step.</p>

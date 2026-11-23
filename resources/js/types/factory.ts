@@ -77,6 +77,9 @@ export type FileCitation = { path: string; start: number | null; end: number | n
 export type Conversation = ConversationSummary & {
     pending_input: string | null;
     turn_error: string | null;
+    /** Messages up to this one were summarized, so the agent no longer sees them word for word. */
+    compacted_through: string | null;
+    summary: string | null;
     messages: ChatMessage[];
 };
 
@@ -151,6 +154,27 @@ export type ContextInfo = {
     force_at_pct: number;
     bar: 'inline' | 'full' | 'hidden';
     estimated: boolean;
+    /** Whether older messages are summarized when the window fills. Off for a CLI runtime, which keeps its own memory. */
+    compaction: boolean;
+    /** Whether this conversation has been summarized at least once. */
+    compacted: boolean;
+};
+
+/** One part of what an agent is told before the conversation. */
+export type PromptSection = { key: 'custom' | 'team' | 'preferences' | 'summary'; title: string; source: string; text: string; tokens: number };
+
+export type PreferenceView = { id: number; text: string; by: string };
+
+export type JobView = {
+    id: number;
+    item: number;
+    title: string | null;
+    agent: string | null;
+    status: string;
+    scheduled: boolean;
+    started_at: string | null;
+    finished_at: string | null;
+    error: string | null;
 };
 
 export type AgentSettings = {
@@ -165,7 +189,7 @@ export type AgentSettings = {
     reasoning: string | null;
     defaults: { provider: string | null; model: string | null };
     tools_supported: boolean;
-    context: { window: number; compact_at_pct: number; force_at_pct: number; bar: 'inline' | 'full' | 'hidden' };
+    context: { window: number; compact_at_pct: number; force_at_pct: number; bar: 'inline' | 'full' | 'hidden'; compaction: boolean };
 };
 
 export type ToolSetting = {

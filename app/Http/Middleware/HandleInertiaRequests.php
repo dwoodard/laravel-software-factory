@@ -49,6 +49,8 @@ class HandleInertiaRequests extends Middleware
                     ->flatMap(fn (Project $p) => $p->factories->map(fn ($f) => ['uuid' => $f->uuid, 'name' => $f->name, 'project' => $p->name]))->values()->all()
                 : [],
             'hotkeys' => config('factory.hotkeys'),
+            // What the last action reported back, read once by the page that asked for it.
+            'flash' => fn () => ['compacted' => $request->hasSession() ? $request->session()->get('compacted') : null],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }
