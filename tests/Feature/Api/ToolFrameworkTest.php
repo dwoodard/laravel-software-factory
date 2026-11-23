@@ -152,6 +152,8 @@ test('write_page creates and updates pages as the agent', function () {
 
 test('the agent is offered only its approved and enabled tools, and calls go through the executor', function () {
     $context = toolContext(['list_work_items', 'create_work_item']);
+    // A hosted provider, so whether tools are offered does not depend on which local model this machine has.
+    config(['factory.default_provider' => 'anthropic', 'ai.providers.anthropic.driver' => 'anthropic']);
     $context->agent->tools()->updateExistingPivot(ToolDefinition::where('name', 'create_work_item')->value('id'), ['enabled' => false]);
 
     $tools = collect((new FactoryAgent($context->agent, $context))->tools());
