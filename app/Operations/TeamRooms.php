@@ -10,6 +10,7 @@ use App\Models\Room;
 use App\Models\RoomMember;
 use App\Models\RoomMessage;
 use App\Models\User;
+use App\Support\Evidence;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -161,6 +162,15 @@ final class TeamRooms
             }
             $recipients = $recipients->filter(fn (Agent $a) => $members->has($a->id))->values();
         }
+        // Only the lead and people address everyone. A member that names every other member is answering, not asking each
+        // of them, and giving them all a turn for it is how a conversation starts going in circles. Its message goes to
+        // whoever asked, and the others read it later.
+        $broadcast = ! $author->isLead() && $recipients->count() > 1 && $recipients->count() >= $members->count() - 1;
+        if ($broadcast) {
+            $recipients = collect();
+            $to = [];
+        }
+
         // An answer with nobody named goes to whoever asked: the sender of the last message that named this member, or of the last one at all.
         $toPerson = $toPeople !== [];
         if ($recipients->isEmpty() && $to === []) {
@@ -169,7 +179,7 @@ final class TeamRooms
             $asker = $asked?->agent_id ? $team->firstWhere('id', $asked->agent_id) : null;
             $asker && $members->has($asker->id) && $recipients = collect([$asker]);
             // A person asked. They read the conversation themselves, so no member is given a turn for the answer.
-            if ($asked !== null && $asked->agent_id === null) {
+            if ($asked !== null && $asked->user_id !== null) {
                 $toPerson = true;
                 $toPeople = [(string) $asked->author];
             }
@@ -184,12 +194,13 @@ final class TeamRooms
             $mine->update(['conversation_id' => $from->id]);
         }
 
-        return $this->store($actor, $room, $author, null, $author->name, $recipients, $text, people: $toPeople);
+        return $this->store($actor, $room, $author, null, $author->name, $recipients, $text, people: $toPeople, work: $from && $from->agent_id === $author->id && ! $author->isLead() ? Evidence::work($from) : null);
     }
 
     /**
      * A person posts into a team conversation. The members it names with @handle or @all are asked to respond. With no
-     * name in it, every member reads it now and judges by the team's rules whether it is theirs to answer.
+     * name in it, it goes to the members this person named in the last quarter of an hour. Failing that, every member
+     * reads it now and judges by the team's rules whether it is theirs to answer.
      */
     public function post(Actor $actor, Room $room, string $text): RoomMessage
     {
@@ -203,6 +214,12 @@ final class TeamRooms
         $named = collect($m[1])->map(fn (string $h): string => strtolower($h))->unique();
         $recipients = $named->contains('all') ? $agents : $agents->filter(fn (Agent $a) => $named->contains($a->handle))->values();
 
+        // A post that names nobody, soon after one of this person's that did, goes on to the same members: "ok, do that" is for whoever was just asked.
+        if ($recipients->isEmpty()) {
+            $last = $room->messages()->where('user_id', $user->id)->where('created_at', '>', now()->subMinutes(15))->orderByDesc('id')->first();
+            $recipients = $last ? $agents->filter(fn (Agent $a) => in_array($a->handle, $last->recipients(), true))->values() : $recipients;
+        }
+
         return $this->store($actor, $room, null, $user, $this->personName($user), $recipients, $text, everyoneReads: $recipients->isEmpty() ? $agents : null);
     }
 
@@ -210,10 +227,11 @@ final class TeamRooms
      * @param  Collection<int, Agent>  $recipients
      * @param  Collection<int, Agent>|null  $everyoneReads  members to deliver to when nobody was named
      * @param  list<string>  $people  names of the people the message is for, shown with it
+     * @param  string|null  $work  what the sender did in its turn before sending, from the record of its tool calls
      */
-    private function store(Actor $actor, Room $room, ?Agent $author, ?User $user, string $name, Collection $recipients, string $text, ?Collection $everyoneReads = null, array $people = []): RoomMessage
+    private function store(Actor $actor, Room $room, ?Agent $author, ?User $user, string $name, Collection $recipients, string $text, ?Collection $everyoneReads = null, array $people = [], ?string $work = null): RoomMessage
     {
-        $message = $room->messages()->create(['agent_id' => $author?->id, 'user_id' => $user?->id, 'author' => $name, 'to' => [...$recipients->map(fn (Agent $a) => $a->handle)->values()->all(), ...$people], 'text' => $text]);
+        $message = $room->messages()->create(['agent_id' => $author?->id, 'user_id' => $user?->id, 'author' => $name, 'to' => [...$recipients->map(fn (Agent $a) => $a->handle)->values()->all(), ...$people], 'text' => $text, 'work' => $work]);
         // A new message brings a closed or archived conversation back.
         $room->update(['status' => 'open', 'updated_at' => now()]);
 
@@ -281,6 +299,22 @@ final class TeamRooms
     }
 
     /**
+     * A member's turn failed in the conversation where a room's messages reach it. The room is told, addressed to the
+     * lead, so nobody waits for an answer that is not coming. A failed turn of the lead is shown to the person instead.
+     */
+    public function tellFailure(Conversation $conversation, string $error): void
+    {
+        $member = RoomMember::query()->where('conversation_id', $conversation->id)->whereHas('room', fn ($q) => $q->where('factory_id', $this->factory->id))->orderByDesc('updated_at')->first();
+        $agent = $member ? Agent::query()->find($member->agent_id) : null;
+        $lead = $this->factory->lead();
+        if (! $member || ! $agent || $agent->isLead() || ! $lead) {
+            return;
+        }
+
+        $this->store(Actor::agent($agent), $member->room, $agent, null, "{$agent->name} (could not answer)", collect([$lead]), 'I could not answer: '.Str::limit($error, 600));
+    }
+
+    /**
      * Give one member everything in a room it has not read, as one message in its own conversation, which starts its
      * turn. Returns "busy" when that conversation is still answering, so the caller can try again later.
      */
@@ -335,10 +369,13 @@ final class TeamRooms
 
         return sprintf(self::HEADER, $room->ref(), str_replace('"', "'", $room->title), $in, $agent->handle, sprintf($agent->isLead() ? self::LEAD_DOES : self::MEMBER_DOES, $room->ref()))
             .$unread->map(function (RoomMessage $m) use ($handles): string {
-                $from = $m->agent_id === null ? "{$m->author}, a person" : ($handles[$m->agent_id] ?? $m->author);
+                $from = $m->user_id !== null ? "{$m->author}, a person" : ($handles[$m->agent_id] ?? $m->author);
                 $to = $m->recipients() === [] ? 'nobody by name' : implode(', ', $m->recipients());
 
-                return "\n<message from=\"{$from}\" to=\"{$to}\">\n".Str::limit($m->text, 4000)."\n</message>";
+                // What the sender really did first comes from the record, never from what it says.
+                $work = filled($m->work) ? "\n<work>{$m->work}</work>" : '';
+
+                return "\n<message from=\"{$from}\" to=\"{$to}\">\n".Str::limit($m->text, 4000)."{$work}\n</message>";
             })->implode('');
     }
 
@@ -376,8 +413,8 @@ final class TeamRooms
         $team = $this->factory->agents()->get()->keyBy('id');
 
         return $summary + ['messages' => $room->messages()->orderByDesc('id')->limit(200)->get()->reverse()->values()->map(fn (RoomMessage $m) => [
-            'id' => $m->id, 'author' => $m->author, 'handle' => $m->agent_id === null ? null : $team->get($m->agent_id)?->handle, 'role' => $m->agent_id === null ? 'person' : ($team->get($m->agent_id)->role ?? 'member'),
-            'to' => $m->recipients(), 'text' => $m->text, 'at' => $m->getAttribute('created_at')?->toIso8601String(),
+            'id' => $m->id, 'author' => $m->author, 'handle' => $team->get($m->agent_id)?->handle, 'role' => $m->user_id !== null ? 'person' : ($team->get($m->agent_id)->role ?? 'member'),
+            'to' => $m->recipients(), 'text' => $m->text, 'work' => $m->work, 'at' => $m->getAttribute('created_at')?->toIso8601String(),
         ])->all()];
     }
 }

@@ -12,7 +12,7 @@ import { plainTitle } from '@/lib/markdown';
 import type {
     AgentSummary,
     FactorySummary,
-    Handoff,
+    RoomSummary,
     PageView,
     SelectedItem,
     TeamMember,
@@ -24,7 +24,7 @@ const props = defineProps<{
     factory: FactorySummary;
     agent: AgentSummary | null;
     workItems: WorkItemSummary[];
-    handoffs: Handoff[];
+    rooms: RoomSummary[];
     canManage?: boolean;
     item: SelectedItem | null;
     page: PageView | null;
@@ -61,9 +61,7 @@ const pagesMade = computed(
     () => (props.team ?? []).find((m) => m.current)?.pages ?? 0,
 );
 const isEmpty = computed(() =>
-    props.agent?.role === 'lead'
-        ? !props.handoffs.length
-        : pagesMade.value === 0,
+    props.agent?.role === 'lead' ? !props.rooms.length : pagesMade.value === 0,
 );
 
 // A starter goes to the open conversation, or opens one and sends its first message.
@@ -414,7 +412,7 @@ const time = (value: string | null) =>
                 <p class="mt-2 text-sm text-muted-foreground">
                     {{
                         agent.role === 'lead'
-                            ? 'The lead hands work to the member whose lane fits. Every handoff shows up here as a conversation.'
+                            ? 'The lead passes work to the members in team conversations. Each one shows up in the list on the left.'
                             : agent.lane
                               ? `${agent.name} has made no pages yet. Its pages show up here and on its team card.`
                               : `${agent.name} is a blank member with no lane yet. Ask it what it should own, or give it a lane in Settings.`

@@ -36,17 +36,6 @@ export type CostToday = {
     unpriced_tokens: number;
 };
 
-export type Handoff = {
-    /** Where the lead handed it over: in a chat with a person, or in a scheduled job. */
-    origin: 'chat' | 'job';
-    id: string;
-    title: string;
-    turn_status: 'idle' | 'thinking' | 'stopping' | 'failed';
-    at: string | null;
-    member: string;
-    handle: string | null;
-};
-
 /** A team conversation: one thread several agents and people post into. */
 export type RoomSummary = {
     /** The name it goes by, such as "C-1". */
@@ -71,6 +60,8 @@ export type RoomMessage = {
     /** Handles of the members it asks to respond. Empty means nobody was named. */
     to: string[];
     text: string;
+    /** The tools the sender called in that turn before it sent this, from the record. Null for a person. */
+    work: string | null;
     at: string | null;
 };
 
@@ -100,10 +91,8 @@ export type ChatMessage = {
     role: 'user' | 'assistant';
     content: string;
     author: string;
-    /** An automatic message (a subagent's result, a handoff or a member's answer), which the chat renders as markdown. */
+    /** An automatic message (a subagent's result or news from a team conversation), which the chat renders as markdown. */
     subagent: boolean;
-    /** The conversation between the lead and a member that this message came from. */
-    handoff: string | null;
     /** The team conversation this message brought news from, such as "C-1". */
     room: string | null;
     at: string | null;

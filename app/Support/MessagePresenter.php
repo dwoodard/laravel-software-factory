@@ -2,12 +2,9 @@
 
 namespace App\Support;
 
-use App\Jobs\ReportToLead;
 use App\Models\Conversation;
-use App\Models\FactoryEvent;
 use App\Models\Room;
 use App\Models\SubagentRun;
-use App\Operations\FactoryOperations;
 use App\Operations\TeamRooms;
 use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
@@ -69,7 +66,7 @@ final class MessagePresenter
             $content = (string) preg_replace('/\n\n\[Automatic note: your first try at this message stopped.*\]\z/s', '', $content);
         }
 
-        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->roomDelivery($content) ?? $this->teamMessage($message, $content)) : null;
+        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->roomDelivery($content)) : null;
         $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {
             return null;
@@ -82,8 +79,6 @@ final class MessagePresenter
             // True only for a verified subagent result. The chat renders those as markdown, and a person's own text as plain text.
             'subagent' => $subagent !== null,
             'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : $this->agentName),
-            // The conversation between the lead and a member that this message came from, so the chat can link to it.
-            'handoff' => $subagent['handoff'] ?? null,
             // The team conversation this message brought news from, such as "C-1", so the chat can open it.
             'room' => $subagent['room'] ?? null,
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
@@ -136,45 +131,7 @@ final class MessagePresenter
 
         preg_match_all('/\n<message from="([^"\n]*)" to="([^"\n]*)">\n(.*?)\n<\/message>/s', $m[6], $messages, PREG_SET_ORDER);
 
-        return ['author' => "{$room->ref()} {$room->title}", 'room' => $room->ref(), 'content' => implode("\n\n", array_map(fn (array $x) => "**{$x[1]}** to {$x[2]}\n\n{$x[3]}", $messages))];
-    }
-
-    /**
-     * Messages the team sends itself are stored as user messages too: the lead's handoff or a teammate's question in a
-     * member's conversation, and the member's answer in the conversation it came from. Each is shown under the sender's name, but only when the two conversations
-     * really are linked, so a person typing the same words gets no such label.
-     *
-     * @return array{author: string, content: string, handoff?: string}|null
-     */
-    private function teamMessage(ConversationMessage $message, string $content): ?array
-    {
-        $handoff = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::HANDOFF, '/')).'\n(.*)\z/s';
-        if ($this->conversation->parent_conversation_id && preg_match($handoff, $content, $m)) {
-            return ['author' => "{$m[1]} (lead)", 'content' => $m[2]];
-        }
-
-        // A member's question to a teammate, in the teammate's conversation.
-        $question = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::QUESTION, '/')).'\n(.*)\z/s';
-        if ($this->conversation->parent_conversation_id && preg_match($question, $content, $m)) {
-            return ['author' => "{$m[1]} (teammate)", 'content' => $m[2]];
-        }
-
-        // A handoff from a run has no conversation to be linked to. The record of the handoff is what proves it.
-        $fromRun = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::HANDOFF_FROM_RUN, '/')).'\n(.*)\z/s';
-        if (! $this->conversation->parent_conversation_id && preg_match($fromRun, $content, $m)
-            && FactoryEvent::query()->where('factory_id', $this->conversation->factory_id)->where('kind', 'team.handoff')->where('subject', "conversation:{$this->conversation->id}")->exists()) {
-            return ['author' => "{$m[1]} (lead, from a run)", 'content' => $m[2]];
-        }
-
-        $body = '(?:\n<member_work>\n.*?\n<\/member_work>)?\n<member_reply>\n(.*)\n<\/member_reply>\z/s';
-        $header = fn (string $text) => '/\A'.str_replace('%s', '(.+?)', preg_quote($text, '/'));
-        if (! preg_match($header(ReportToLead::HEADER).$body, $content, $m) && ! preg_match($header(ReportToLead::TEAMMATE_HEADER).$body, $content, $m)) {
-            return null;
-        }
-
-        $from = Conversation::query()->with('agent')->whereKey($m[3])->where('parent_conversation_id', $this->conversation->id)->first();
-
-        return $from ? ['author' => ($from->agent ? $from->agent->name : $m[1]).($m[2] === 'answered' ? '' : ' (could not answer)'), 'content' => $m[4], 'handoff' => $from->id] : null;
+        return ['author' => "{$room->ref()} {$room->title}", 'room' => $room->ref(), 'content' => implode("\n\n", array_map(fn (array $x) => "**{$x[1]}** to {$x[2]}\n\n".preg_replace('/\n<work>(.*)<\/work>\z/s', "\n\n_$1_", $x[3]), $messages))];
     }
 
     /**
@@ -261,13 +218,10 @@ final class MessagePresenter
             'delete_cron_job' => 'deleted '.$s('deleted'),
             'list_team' => $plural($n('team'), 'agent').' on the team',
             'add_team_member' => 'added '.$s('handle'),
-            'message_team_member' => 'handed to '.$s('member'),
-            'ask_teammate' => 'asked '.$s('member'),
             'team_send' => 'sent in '.$s('conversation').' to '.implode(', ', (array) ($r['to'] ?? [])),
             'team_read' => isset($r['conversations']) ? $plural($n('conversations'), 'conversation') : $s('conversation').', '.$plural($n('messages'), 'message'),
             'update_team_member' => 'changed '.$s('member').': '.(implode(', ', [...(array) ($r['updated'] ?? []), ...array_map(fn ($t) => '+'.$t, (array) ($r['tools_on'] ?? [])), ...array_map(fn ($t) => '-'.$t, (array) ($r['tools_off'] ?? []))]) ?: 'nothing'),
             'remove_team_member' => 'removed '.$s('removed'),
-            'read_member_conversation' => $s('member').' '.$s('status').', '.$plural($n('tool_calls'), 'tool call'),
             'set_theme' => $s('theme'),
             'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
             'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),

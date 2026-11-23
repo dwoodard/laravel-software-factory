@@ -41,7 +41,7 @@ abstract class CliRuntime implements AgentRuntime
 
         $tools = $this->toolsFor($agent);
         // A lead with its team tools is told how to run the team, as on the factory agent.
-        if ($agent->exists && $agent->isLead() && isset($tools['message_team_member'])) {
+        if ($agent->exists && $agent->isLead() && isset($tools['update_team_member'])) {
             $team = "\n\n".$agent->teamRules();
         }
 
@@ -65,7 +65,7 @@ abstract class CliRuntime implements AgentRuntime
         $tools !== [] && $notes[] = 'You have factory tools in this turn, whatever you were told earlier: '.implode(', ', array_keys($tools)).'. Their names start with mcp__factory__.';
         // A lead with nobody on its team has nothing to be told.
         if ($agent->exists && $agent->isLead() && Agent::query()->where('factory_id', $agent->factory_id)->whereKeyNot($agent->id)->exists()) {
-            $notes[] = $agent->teamFacts(isset($tools['message_team_member']));
+            $notes[] = $agent->teamFacts(isset($tools['update_team_member']));
         }
 
         return $notes === [] ? $message : "[Note from the factory, not from the person. It is correct even where it differs from what you said earlier.\n".implode("\n", $notes)."]\n\n{$message}";

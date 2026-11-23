@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Conversation;
 use App\Models\ToolCall;
 use App\Tools\ToolContext;
+use Illuminate\Support\Str;
 
 /**
  * What an agent looked at in the turn it is in, taken from the record of its tool calls and never from what it says. It
@@ -37,6 +38,36 @@ final class Evidence
             'listings' => $calls->where('tool', 'list_files')->count(),
             'pages_read' => $calls->where('tool', 'read_page')->count(),
         ];
+    }
+
+    /**
+     * What an agent did in the turn it is in before it messaged the team, in a line or two for whoever reads the message:
+     * each tool with how often it was called, and the files it read. The reader can then tell a checked answer from a guess.
+     */
+    public static function work(Conversation $conversation): string
+    {
+        $since = Conversation::query()->whereKey($conversation->id)->value('updated_at') ?? now();
+        $calls = ToolCall::query()->where('conversation_id', $conversation->id)->where('created_at', '>=', $since)->whereNotIn('tool', ['team_send', 'team_read'])->orderBy('id')->limit(200)->get(['tool', 'status', 'input']);
+        if ($calls->isEmpty()) {
+            return 'No tool calls before this message, so anything it says about the project is unchecked.';
+        }
+
+        $tools = $calls->groupBy('tool')->map(function ($group, $tool) {
+            $failed = $group->where('status', 'failed')->count();
+
+            return "{$tool} {$group->count()}".($failed ? " ({$failed} failed)" : '');
+        })->implode(', ');
+
+        $done = $calls->where('status', 'completed');
+        // A path is text the member wrote, so it is cut down to what a path needs before anyone reads it.
+        $files = array_map(fn (string $path): string => Str::limit((string) preg_replace('/[^\w\-.\/ ]/', '', $path), 120), self::files($done));
+        $read = match (true) {
+            $files !== [] => 'Files read: '.implode(', ', array_slice($files, 0, 10)).(count($files) > 10 ? ', and '.(count($files) - 10).' more' : ''),
+            $done->whereIn('tool', ['search_files', 'read_page'])->isNotEmpty() => null,
+            default => 'It read no files or pages.',
+        };
+
+        return "Tool calls before this message, from the record: {$tools}.".($read ? " {$read}" : '');
     }
 
     /**

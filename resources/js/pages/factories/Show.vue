@@ -26,7 +26,6 @@ import type {
     ConversationSummary,
     CostToday,
     FactorySummary,
-    Handoff,
     MemberPreset,
     PageNode,
     PageView,
@@ -49,7 +48,6 @@ const props = defineProps<{
     team: TeamMember[];
     teamLimit: number;
     presets: MemberPreset[];
-    handoffs: Handoff[];
     rooms: RoomSummary[];
     room: RoomView | null;
     me: string;
@@ -105,7 +103,6 @@ const columns = computed(() => {
 const liveProps = () => [
     'agent',
     'team',
-    'handoffs',
     'rooms',
     'room',
     'me',
@@ -465,7 +462,6 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :selected-id="selectedItem?.id ?? null"
                     :selected-page-id="page?.id ?? null"
                     :conversation-id="conversation?.id ?? null"
-                    :handoffs="handoffs"
                     :rooms="rooms"
                     :open-room="room?.ref ?? null"
                     :is-lead="agent?.role === 'lead'"
@@ -494,7 +490,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :factory="factory"
                 :agent="agent"
                 :work-items="workItems"
-                :handoffs="handoffs"
+                :rooms="rooms"
                 :can-manage="can.manage"
                 :item="selectedItem"
                 :page="page"

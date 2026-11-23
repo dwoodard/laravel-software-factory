@@ -541,15 +541,8 @@ watch(
                     >
                         Open {{ m.room }}
                     </button>
-                    <button
-                        v-if="m.handoff"
-                        class="text-xs text-muted-foreground underline hover:text-foreground"
-                        @click="open(m.handoff)"
-                    >
-                        Open the conversation with {{ m.author }}
-                    </button>
                     <div
-                        v-else-if="m.content && !m.subagent"
+                        v-if="m.content && !m.subagent"
                         class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap"
                     >
                         {{ m.content }}

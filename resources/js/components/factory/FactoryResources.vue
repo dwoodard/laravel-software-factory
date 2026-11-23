@@ -9,12 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
-import type {
-    Handoff,
-    PageNode,
-    RoomSummary,
-    WorkItemSummary,
-} from '@/types/factory';
+import type { PageNode, RoomSummary, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -23,36 +18,23 @@ const props = defineProps<{
     selectedId: number | null;
     selectedPageId: number | null;
     conversationId: string | null;
-    handoffs?: Handoff[];
     rooms?: RoomSummary[];
     openRoom?: string | null;
     isLead?: boolean;
 }>();
 
-// The team's shared conversations are the chats of this list. Open is still going, Done was closed. Archived ones are in Settings.
-const roomBucket = (r: RoomSummary): Exclude<Bucket, 'all'> =>
-    r.status === 'closed' ? 'done' : 'open';
-const roomsIn = (b: Bucket) =>
-    (props.rooms ?? []).filter((r) => b === 'all' || roomBucket(r) === b);
-
-// The team's conversations: what the lead handed over. Open is being worked on, Waiting needs a person (it failed), Done was answered.
-type Bucket = 'all' | 'open' | 'waiting' | 'done';
-const bucketOf = (h: Handoff): Exclude<Bucket, 'all'> =>
-    h.turn_status === 'thinking' || h.turn_status === 'stopping'
-        ? 'open'
-        : h.turn_status === 'failed'
-          ? 'waiting'
-          : 'done';
+// The team's conversations are the chats of this list. Open is still going, Done was closed. Archived ones are in Settings.
+type Bucket = 'all' | 'open' | 'done';
 const bucket = useStorage<Bucket>('factory.teamBucket', 'all');
 const BUCKETS: [Bucket, string][] = [
     ['all', 'All'],
     ['open', 'Open'],
-    ['waiting', 'Waiting'],
     ['done', 'Done'],
 ];
-const inBucket = (b: Bucket) =>
-    (props.handoffs ?? []).filter((h) => b === 'all' || bucketOf(h) === b);
-const teamShown = computed(() => inBucket(bucket.value).slice(0, 12));
+const roomBucket = (r: RoomSummary): Exclude<Bucket, 'all'> =>
+    r.status === 'closed' ? 'done' : 'open';
+const roomsIn = (b: Bucket) =>
+    (props.rooms ?? []).filter((r) => b === 'all' || roomBucket(r) === b);
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
 const filter = useStorage('factory.workFilter', 'active');
@@ -147,9 +129,7 @@ const href = (extra: Record<string, string | number | null>) => {
                 :conversation-id="conversationId"
             />
 
-            <template
-                v-if="isLead || (handoffs ?? []).length || (rooms ?? []).length"
-            >
+            <template v-if="isLead || (rooms ?? []).length">
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm"
                 >
@@ -183,7 +163,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         >
                             {{ label }}
                             <span class="tabular-nums">{{
-                                inBucket(b).length + roomsIn(b).length
+                                roomsIn(b).length
                             }}</span>
                         </button>
                     </span>
@@ -254,54 +234,17 @@ const href = (extra: Record<string, string | number | null>) => {
                     </span>
                 </Link>
                 <p
-                    v-if="!(handoffs ?? []).length && !(rooms ?? []).length"
+                    v-if="!(rooms ?? []).length"
                     class="px-4 pb-3 text-sm text-muted-foreground"
                 >
                     The team's conversations show up here.
                 </p>
                 <p
-                    v-else-if="!teamShown.length && !roomsIn(bucket).length"
+                    v-else-if="!roomsIn(bucket).length"
                     class="px-4 pb-3 text-sm text-muted-foreground"
                 >
                     None in this view.
                 </p>
-                <Link
-                    v-for="h in teamShown"
-                    :key="h.id"
-                    :href="`${base}?conversation=${h.id}`"
-                    class="flex items-start justify-between gap-2 border-t px-4 py-2 text-sm hover:bg-muted"
-                    :class="{ 'bg-muted': h.id === conversationId }"
-                    data-testid="team-conversation"
-                >
-                    <span class="min-w-0">
-                        <span class="block truncate"
-                            ><span class="font-medium">{{ h.member }}</span>
-                            <span class="text-muted-foreground"
-                                >· {{ plainTitle(h.title) }}</span
-                            ></span
-                        >
-                        <span class="block text-xs text-muted-foreground">{{
-                            h.origin === 'job'
-                                ? 'from a scheduled job'
-                                : 'from a chat with the lead'
-                        }}</span>
-                    </span>
-                    <span
-                        class="shrink-0 text-xs"
-                        :class="
-                            bucketOf(h) === 'waiting'
-                                ? 'text-destructive'
-                                : 'text-muted-foreground'
-                        "
-                        >{{
-                            bucketOf(h) === 'open'
-                                ? 'working…'
-                                : bucketOf(h) === 'waiting'
-                                  ? 'failed'
-                                  : ago(h.at)
-                        }}</span
-                    >
-                </Link>
             </template>
 
             <header

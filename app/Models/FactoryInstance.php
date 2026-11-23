@@ -33,7 +33,7 @@ final class FactoryInstance extends Model implements ProjectScoped
     /**
      * Remove everything a factory owns, table by table, before its own row goes. Leaving it to the database's cascades
      * fails once a factory has a team: MySQL stops a delete that cascades through more than 30 tables, and every agent,
-     * folder and handoff adds to that count. Doing it here also removes the messages, which the database cannot reach.
+     * folder and conversation adds to that count. Doing it here also removes the messages, which the database cannot reach.
      */
     public function purge(): void
     {
@@ -159,7 +159,6 @@ final class FactoryInstance extends Model implements ProjectScoped
         return ToolDefinition::query()
             ->when(! in_array('*', $defaults, true), fn ($q) => $q->whereIn('name', [...$defaults, ...$extra]))
             ->when(! $team, fn ($q) => $q->whereNotIn('name', ToolRegistry::TEAM))
-            ->when($team, fn ($q) => $q->whereNotIn('name', ToolRegistry::MEMBER))
             // The coding tools are never a default, even when the defaults are everything.
             ->whereNotIn('name', array_diff(ToolRegistry::OPT_IN, in_array('*', $defaults, true) ? [] : [...$defaults, ...$extra]))
             ->pluck('id');

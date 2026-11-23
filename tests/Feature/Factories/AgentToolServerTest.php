@@ -45,7 +45,7 @@ test('a CLI agent is offered the factory tools switched on for it, and no others
 
     $names = array_column(rpc($token, 'tools/list')['result']['tools'], 'name');
     // The lead's own tools, without the file readers a CLI has itself and without the coding tools nobody switched on.
-    expect($names)->toContain('list_team', 'update_team_member', 'message_team_member', 'write_page')
+    expect($names)->toContain('list_team', 'update_team_member', 'team_send', 'write_page')
         ->not->toContain('read_file', 'search_files', 'bash', 'write_file');
 
     $schema = collect(rpc($token, 'tools/list')['result']['tools'])->firstWhere('name', 'update_team_member')['inputSchema'];
@@ -53,7 +53,7 @@ test('a CLI agent is offered the factory tools switched on for it, and no others
 
     // A member's grant never offers the team tools, whatever it asks for.
     $mine = AgentToolServer::grant($member, null, $owner, null, 600);
-    expect(array_column(rpc($mine, 'tools/list')['result']['tools'], 'name'))->not->toContain('update_team_member', 'message_team_member');
+    expect(array_column(rpc($mine, 'tools/list')['result']['tools'], 'name'))->not->toContain('update_team_member', 'add_team_member');
     $refused = rpc($mine, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'lane' => 'Everything.']]);
     expect($refused['result']['isError'])->toBeTrue()->and($member->fresh()->lane)->toBe('Writes the docs.');
 
@@ -110,7 +110,7 @@ test('the claude CLI is started with the tool server for an agent that has tools
 
     $server = $seen['config']['mcpServers']['factory'];
     expect($seen['command'])->toContain('--strict-mcp-config', '--allowedTools', 'mcp__factory')->and($seen['mode'])->toBe('600')
-        ->and($server['args'])->toBe([base_path('artisan'), 'factory:mcp'])->and($seen['offered'])->toContain('message_team_member')
+        ->and($server['args'])->toBe([base_path('artisan'), 'factory:mcp'])->and($seen['offered'])->toContain('team_send')
         // Neither the file nor the grant outlives the turn.
         ->and(file_exists($seen['path']))->toBeFalse()
         ->and(rpc($server['env']['FACTORY_AGENT_TOOLS_TOKEN'], 'tools/list')['error']['code'])->toBe(-32001);

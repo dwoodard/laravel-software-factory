@@ -1,13 +1,16 @@
 <?php
 
 use App\Agents\FactoryAgent;
+use App\Jobs\ReplyToConversation;
 use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\Room;
+use App\Models\ToolCall;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\TeamRooms;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Ai\Models\ConversationMessage;
@@ -84,19 +87,25 @@ test('the lead pings the team in one conversation, each member reads it, and the
         ->and(heard($mine, 'assistant'))->toBe(['Docs is up.'])
         ->and(heard(placeIn($room, $api)))->toHaveCount(1)
         ->and($factory->events()->where('kind', 'team.message')->count())->toBe(2);
+    $this->travel(1)->seconds();
+
+    // A member that names every other member is answering, so its message goes to whoever asked and gives the rest no turn.
+    FactoryAgent::fake(['Noted.']);
+    expect(callTool('team_send', $api, ['conversation' => 'C-1', 'to' => ['lead', 'docs'], 'text' => 'Up as well.'], placeIn($room, $api), $owner)['to'])->toBe(['lead'])
+        ->and(heard(placeIn($room, $docs)))->toHaveCount(1);
 
     // The member that was not named reads what it missed the next time something is delivered to it.
     FactoryAgent::fake(['API is up too.']);
     callTool('team_send', $lead, ['conversation' => 'c-1', 'to' => ['api'], 'text' => 'And you?'], $mine, $owner);
-    expect(heard(placeIn($room, $api))[1])->toContain('<message from="docs" to="lead">', 'Up and idle.', '<message from="lead" to="api">', 'And you?')->not->toContain('Are you up?');
+    expect(heard(placeIn($room, $api))[1])->toContain('<message from="docs" to="lead">', 'Up and idle.', '<message from="lead" to="api">', 'And you?')->not->toContain('Are you up?', 'Up as well.');
 
     // The lead lists and reads the conversation, and sees nothing it has not read.
-    expect(callTool('team_read', $lead, [])['conversations'][0])->toMatchArray(['conversation' => 'C-1', 'members' => ['lead', 'docs', 'api'], 'messages' => 3, 'unread' => 0])
+    expect(callTool('team_read', $lead, [])['conversations'][0])->toMatchArray(['conversation' => 'C-1', 'members' => ['lead', 'docs', 'api'], 'messages' => 4, 'unread' => 0])
         ->and(callTool('team_read', $api, ['conversation' => 'C-1'])['messages'][1])->toBe(['from' => 'docs', 'to' => ['lead'], 'text' => 'Up and idle.']);
 
     // In each agent's own chat the delivery is shown as the room's messages, with the room to open.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$mine->id}")->assertInertia(fn (Assert $page) => $page
-        ->where('conversation.messages.0.author', 'C-1 Team ping')->where('conversation.messages.0.room', 'C-1')->where('conversation.messages.0.content', "**docs** to lead\n\nUp and idle."));
+        ->where('conversation.messages.0.author', 'C-1 Team ping')->where('conversation.messages.0.room', 'C-1')->where('conversation.messages.0.content', "**docs** to lead\n\nUp and idle.\n\n_No tool calls before this message, so anything it says about the project is unchecked._"));
 });
 
 test('a person posts in a conversation: a mention asks that member, and no mention lets every member judge', function () {
@@ -117,15 +126,23 @@ test('a person posts in a conversation: a mention asks that member, and no menti
         ->and(callTool('team_send', $docs, ['conversation' => 'C-1', 'to' => ['Dan'], 'text' => 'Twelve, counted twice.'], placeIn($room, $docs), $owner)['to'])->toBe(['Dan'])
         ->and(heard($mine))->toBe([])->and(heard(placeIn($room, $api)))->toHaveCount(1);
 
+    // A post that names nobody, soon after one that did, goes on to the same member.
+    FactoryAgent::fake(['Done.']);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/messages", ['text' => 'ok do that'])->assertRedirect();
+    expect(heard(placeIn($room, $docs)))->toHaveCount(3)->and(heard(placeIn($room, $docs))[2])->toContain('<message from="Dan, a person" to="docs">', 'ok do that')
+        ->and(heard(placeIn($room, $api)))->toHaveCount(1)->and(heard($mine))->toBe([]);
+
+    // Later, with nobody named, every member reads it and judges whether it is theirs.
+    $this->travel(20)->minutes();
     FactoryAgent::fake(['Not mine.', 'Not mine.', 'Not mine.']);
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/messages", ['text' => 'Who owns the changelog?'])->assertRedirect();
-    expect(heard(placeIn($room, $docs)))->toHaveCount(3)->and(heard(placeIn($room, $api)))->toHaveCount(2)->and(heard($mine))->toHaveCount(1)
+    expect(heard(placeIn($room, $docs)))->toHaveCount(4)->and(heard(placeIn($room, $api)))->toHaveCount(2)->and(heard($mine))->toHaveCount(1)
         ->and(heard($mine)[0])->toContain('to="nobody by name"', 'Who owns the changelog?');
 
     // The page lists the conversation and shows the open one with who wrote what.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?open=C-1")->assertInertia(fn (Assert $page) => $page
-        ->where('me', 'Dan')->has('rooms', 1)->where('rooms.0.ref', 'C-1')->where('rooms.0.group', true)->where('rooms.0.count', 5)->where('rooms.0.members.0.handle', 'lead')
-        ->where('room.title', 'Routes')->has('room.messages', 5)
+        ->where('me', 'Dan')->has('rooms', 1)->where('rooms.0.ref', 'C-1')->where('rooms.0.group', true)->where('rooms.0.count', 6)->where('rooms.0.members.0.handle', 'lead')
+        ->where('room.title', 'Routes')->has('room.messages', 6)
         ->where('room.messages.0.handle', 'lead')->where('room.messages.0.to', ['docs', 'api'])
         ->where('room.messages.1.author', 'Dan')->where('room.messages.1.role', 'person')->where('room.messages.1.to', ['docs']));
 });
@@ -209,4 +226,40 @@ test('a member that is still answering gets the messages later, all in one turn'
     // Deleting the factory takes its conversations with it.
     $this->actingAs($owner)->delete("/factories/{$factory->uuid}")->assertRedirect();
     expect(Room::query()->count())->toBe(0)->and(DB::table('factory_room_messages')->count())->toBe(0);
+});
+
+test('a message carries the tools its sender really called before sending it, and a failed turn is told to the conversation', function () {
+    $owner = User::factory()->create();
+    [$factory, $docs, , $mine] = roomTeam($owner);
+    $lead = $factory->lead();
+    FactoryAgent::fake(['ok']);
+    callTool('team_send', $lead, ['title' => 'Routes', 'to' => ['docs'], 'text' => 'Count the routes.'], $mine, $owner);
+    $room = $factory->rooms()->firstOrFail();
+    $place = placeIn($room, $docs);
+    $call = fn (string $tool, string $status, array $input) => ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $docs->id, 'conversation_id' => $place->id, 'tool' => $tool, 'status' => $status, 'input' => $input]);
+
+    // Calls from an earlier turn are left out. The ones made in this turn are counted from the record.
+    $call('read_file', 'completed', ['path' => 'old/earlier.php']);
+    $this->travel(1)->minutes();
+    $place->update(['turn_status' => 'thinking']);
+    $call('read_file', 'completed', ['files' => [['path' => 'routes/api.php'], ['path' => 'app/<b>Http</b>/Kernel.php']]]);
+    $call('search_files', 'failed', ['pattern' => '[']);
+    FactoryAgent::fake(['Docs counted 12.']);
+    callTool('team_send', $docs, ['conversation' => 'C-1', 'text' => 'There are 12.'], $place, $owner);
+
+    expect($room->messages()->orderByDesc('id')->first()->work)->toBe('Tool calls before this message, from the record: read_file 1, search_files 1 (1 failed). Files read: routes/api.php, app/bHttp/b/Kernel.php')
+        ->and(heard($mine)[0])->toContain("There are 12.\n<work>Tool calls before this message, from the record: read_file 1, search_files 1 (1 failed).")->not->toContain('old/earlier.php')
+        ->and($lead->teamRules())->toContain('work line')
+        // Only a member's message says what it did: the lead and people do not read the project for the team.
+        ->and($room->messages()->orderBy('id')->first()->work)->toBeNull();
+
+    // A member whose turn fails says so in the conversation, to the lead.
+    $place->update(['turn_status' => 'thinking']);
+    $turn = 0;
+    FactoryAgent::fake(function () use (&$turn) {
+        return ++$turn === 1 ? throw new RuntimeException('The model is not loaded.') : 'Docs could not answer.';
+    });
+    (new ReplyToConversation($place->id, $owner->id, 'Again.'))->handle(app(AgentRuntimeRegistry::class));
+    expect($room->messages()->orderByDesc('id')->first()->only(['author', 'text']))->toBe(['author' => 'Docs (could not answer)', 'text' => 'I could not answer: The model is not loaded.'])
+        ->and(heard($mine))->toHaveCount(2);
 });

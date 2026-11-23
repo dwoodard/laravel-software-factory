@@ -48,10 +48,9 @@ return [
     'cron' => [
         'agent_creates_per_hour' => (int) env('FACTORY_CRON_AGENT_CREATES_PER_HOUR', 3),
     ],
-    // A factory's team: one lead and its members. Handoffs are counted per factory, so a lead and a member cannot message each other without end.
+    // A factory's team: one lead and its members.
     'team' => [
         'max_members' => (int) env('FACTORY_TEAM_MAX_MEMBERS', 8),
-        'max_handoffs_per_hour' => (int) env('FACTORY_TEAM_MAX_HANDOFFS', 30),
         // Messages agents send in team conversations, per factory. Every one can start a turn for each member it names, so this is what stops a conversation that goes in circles.
         'max_messages_per_hour' => (int) env('FACTORY_TEAM_MAX_MESSAGES', 120),
         // Switched off for the lead when its team gets its first member, so the work goes to the members. A person can switch them back on in Settings, Tools.

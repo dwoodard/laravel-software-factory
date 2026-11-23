@@ -167,6 +167,18 @@ watch(
                     >
                 </p>
                 <MarkdownContent v-else :source="m.text" />
+                <p
+                    v-if="m.work"
+                    class="mt-1 text-[11px] text-muted-foreground"
+                    :title="m.work"
+                    data-testid="room-work"
+                >
+                    {{
+                        m.work.startsWith('No tool calls')
+                            ? 'No tools used, so unchecked'
+                            : m.work
+                    }}
+                </p>
             </article>
             <p
                 v-if="!room.messages.length"
