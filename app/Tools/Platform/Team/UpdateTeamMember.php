@@ -6,6 +6,7 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
+use App\Tools\ToolRegistry;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
 
@@ -49,7 +50,7 @@ final class UpdateTeamMember implements FactoryTool
             'model' => $schema->string()->description('The model, from list_models.'),
             'reasoning' => $schema->string()->enum(['low', 'medium', 'high'])->description('How much the member thinks.'),
             'runtime' => $schema->string()->enum(['laravel-ai', 'codex-cli', 'claude-cli'])->description('How the member runs: laravel-ai is the factory agent, the others are command line agents. A person must approve a change.'),
-            'enable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch on for the member. A person must approve this.'),
+            'enable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch on for the member. A person must approve this. A member cannot change code until it has the coding tools: when a person asks for a member to write code, have coding access or use the coding tools, switch on '.implode(', ', ToolRegistry::OPT_IN).'.'),
             'disable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch off for the member.'),
         ];
     }

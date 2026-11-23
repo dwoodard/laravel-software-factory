@@ -49,7 +49,8 @@ test('a CLI agent is offered the factory tools switched on for it, and no others
         ->not->toContain('read_file', 'search_files', 'bash', 'write_file');
 
     $schema = collect(rpc($token, 'tools/list')['result']['tools'])->firstWhere('name', 'update_team_member')['inputSchema'];
-    expect($schema['type'])->toBe('object')->and($schema['required'])->toBe(['member'])->and($schema['properties'])->toHaveKey('runtime');
+    expect($schema['type'])->toBe('object')->and($schema['required'])->toBe(['member'])->and($schema['properties'])->toHaveKey('runtime')
+        ->and($schema['properties']['enable_tools']['description'])->toContain('write_file', 'edit_file', 'bash');
 
     // A member's grant never offers the team tools, whatever it asks for.
     $mine = AgentToolServer::grant($member, null, $owner, null, 600);
