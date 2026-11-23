@@ -89,7 +89,7 @@ class FactorySettingsController extends Controller
             'subagent_defaults' => config('factory.subagents'),
             'traces' => TraceReport::for($factory),
             'usage' => ['7' => UsageReport::for($factory, 7), '30' => UsageReport::for($factory, 30)],
-            'theme' => FactoryOperations::for($factory)->theme(),
+            'theme' => FactoryOperations::for($factory)->theme($agent),
             'can_manage' => Gate::allows('update', $factory),
         ]);
     }
@@ -98,7 +98,8 @@ class FactorySettingsController extends Controller
     {
         Gate::authorize('update', $factory);
         $data = $request->validate(['theme' => ['required', Rule::in(FactoryOperations::THEMES)]]);
-        FactoryOperations::for($factory)->themeSet(Actor::human($request->user()), $data['theme']);
+        // The theme is the open agent's own, like every other setting in the popup.
+        FactoryOperations::for($factory)->themeSet(Actor::human($request->user()), $data['theme'], SelectedAgent::for($request, $factory));
 
         return back();
     }

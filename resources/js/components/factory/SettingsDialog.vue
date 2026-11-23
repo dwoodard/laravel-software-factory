@@ -580,8 +580,8 @@ const err = (key: string) => props.errors[key];
                             <AppearanceTabs />
                         </div>
                         <div v-if="base" class="space-y-2">
-                            <h3 class="font-medium">Factory theme</h3>
-                            <p class="text-muted-foreground">The palette of this factory's workspace. It applies for everyone who opens it.</p>
+                            <h3 class="font-medium">Agent theme{{ settings?.agent ? ` · ${settings.agent.name}` : '' }}</h3>
+                            <p class="text-muted-foreground">The palette of the workspace while this agent is open, for everyone. Give each agent its own to tell them apart.</p>
                             <div class="flex gap-2">
                                 <Button v-for="t in ['default', 'midnight', 'deep-ocean', 'neon-blue', 'light-green', 'sunset']" :key="t" size="sm" :variant="theme === t ? 'default' : 'outline'" :disabled="!canManage" @click="router.patch(`${base}/theme`, { theme: t }, saved('Theme changed.'))">{{ t }}</Button>
                             </div>

@@ -350,7 +350,7 @@ test('an agent deletes a scheduled job with the tool, but cannot reach another f
     expect($executor->execute($delete, $context, ['id' => $foreign->id])['error'] ?? null)->not->toBeNull()->and($foreign->fresh())->not->toBeNull();
 });
 
-test('an agent can set the factory theme, but only to a known one', function () {
+test('an agent can set its own theme, but only to a known one', function () {
     $context = toolContext(['set_theme']);
     $executor = app(ToolExecutor::class);
     $tool = app(SetTheme::class);
@@ -359,7 +359,8 @@ test('an agent can set the factory theme, but only to a known one', function () 
         ->and(FactoryOperations::for($context->factory)->theme())->toBe('default');
 
     expect($executor->execute($tool, $context, ['theme' => 'midnight'])['theme'])->toBe('midnight')
-        ->and(FactoryOperations::for($context->factory)->theme())->toBe('midnight')
+        ->and(FactoryOperations::for($context->factory)->theme($context->agent->fresh()))->toBe('midnight')
+        ->and(FactoryOperations::for($context->factory)->theme())->toBe('default')
         ->and($context->factory->events()->where('kind', 'settings.updated')->where('actor', 'agent:Ada')->count())->toBe(1);
 });
 

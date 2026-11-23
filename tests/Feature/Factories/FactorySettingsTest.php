@@ -525,3 +525,19 @@ test('the settings bundle lists the team, and asking for a member makes the next
     $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['name' => 'Docs writer', 'lane' => 'Writes the docs.', 'instructions' => 'Write docs.'])->assertSessionHasNoErrors();
     expect($member->fresh()->name)->toBe('Docs writer')->and($lead->fresh()->name)->toBe($lead->name);
 });
+
+test('each agent has a theme of its own, and one without shows the factory theme', function () {
+    [$owner, $factory] = ownedFactory();
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    FactoryOperations::for($factory)->themeSet(Actor::human($owner), 'sunset');
+
+    // The theme set in the popup goes to the agent that is open.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs")->assertInertia(fn (Assert $page) => $page->where('theme', 'sunset'));
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/theme", ['theme' => 'deep-ocean'])->assertRedirect();
+
+    expect($member->fresh()->theme)->toBe('deep-ocean')->and($lead->fresh()->theme)->toBeNull();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs")->assertInertia(fn (Assert $page) => $page->where('theme', 'deep-ocean'));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('theme', 'deep-ocean');
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=lead")->assertInertia(fn (Assert $page) => $page->where('theme', 'sunset'));
+});

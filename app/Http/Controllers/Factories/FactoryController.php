@@ -163,7 +163,7 @@ class FactoryController extends Controller
             'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by, 'evidence' => $page->evidence ? $page->evidence + ['summary' => Evidence::summary($page->evidence)] : null] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
-            'theme' => FactoryOperations::for($factory)->theme(),
+            'theme' => FactoryOperations::for($factory)->theme($agent),
             'active' => $all->contains('turn_status', 'thinking')
                 || $items->contains(fn (WorkItem $w) => $w->runs->contains(fn ($r) => in_array($r->status, ['pending', 'running'], true))),
         ]);

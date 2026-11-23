@@ -661,7 +661,7 @@ final class FactoryOperations
             'provider' => $agent->provider ?: config('factory.default_provider'), 'model' => $agent->model ?: config('factory.default_model'),
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
             'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'],
-            'theme' => $this->theme(), 'themes' => self::THEMES,
+            'theme' => $this->theme($agent), 'themes' => self::THEMES,
         ];
     }
 
@@ -715,19 +715,33 @@ final class FactoryOperations
 
     public const THEMES = ['default', 'midnight', 'deep-ocean', 'neon-blue', 'light-green', 'sunset'];
 
-    public function themeSet(Actor $actor, string $theme): void
+    /**
+     * A theme belongs to one agent, so a person can tell at a glance which agent they are on. A person sets it for the
+     * agent they have open, and an agent sets its own. With no agent it is the factory's theme, which an agent that has
+     * none of its own shows.
+     */
+    public function themeSet(Actor $actor, string $theme, ?Agent $agent = null): void
     {
         if (! in_array($theme, self::THEMES, true)) {
             throw new OperationException('invalid', 'Unknown theme. Use one of: '.implode(', ', self::THEMES).'.');
         }
 
-        $this->factory->update(['settings' => ['theme' => $theme] + (array) $this->factory->settings]);
-        $this->record($actor, 'settings.updated', "Theme changed to {$theme}");
+        $agent ??= $actor->agent;
+        if (! $agent) {
+            $this->factory->update(['settings' => ['theme' => $theme] + (array) $this->factory->settings]);
+            $this->record($actor, 'settings.updated', "Theme changed to {$theme}");
+
+            return;
+        }
+
+        $this->ownAgent($agent);
+        $agent->update(['theme' => $theme]);
+        $this->record($actor, 'settings.updated', "Theme of {$agent->name} changed to {$theme}", "agent:{$agent->id}");
     }
 
-    public function theme(): string
+    public function theme(?Agent $agent = null): string
     {
-        return (string) data_get($this->factory->settings, 'theme', 'default');
+        return (string) ($agent?->theme ?: data_get($this->factory->settings, 'theme', 'default'));
     }
 
     // --- subagents -----------------------------------------------------------------------------------------

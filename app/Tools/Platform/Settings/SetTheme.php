@@ -9,7 +9,7 @@ use App\Tools\ToolContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
 
-/** Changes the color theme of this factory's workspace. */
+/** Changes the agent's own color theme, which the workspace shows while a person has that agent open. */
 final class SetTheme implements FactoryTool
 {
     public static function name(): string
@@ -29,7 +29,7 @@ final class SetTheme implements FactoryTool
 
     public function description(): string
     {
-        return "Set the color theme of this factory's workspace. Use this when asked to change the theme.";
+        return 'Set your own color theme. The workspace shows it while a person has you open, so they can tell you from the other agents. Use this when asked to change the theme.';
     }
 
     public function readOnly(): bool
