@@ -30,7 +30,7 @@ final class AddTeamMember implements FactoryTool
 
     public function description(): string
     {
-        return 'Add a lasting agent to your team. Use this whenever the person asks for another agent, a new agent, a team member, or to spin one up. If the role matches a preset, pass the preset and it gets a tested name, lane and prompt. Otherwise give it a short name and a lane (one or two sentences on the work it owns) when you know them. A member cannot be handed work until it has a lane. It returns the handle to address the member by. Only the team lead can do this, and a team has a limited number of members.';
+        return 'Add a lasting agent to your team. Use this whenever the person asks for another agent, a new agent, a team member, or to spin one up. If the role matches a preset, pass the preset and it gets a tested name, lane and prompt. Otherwise give it a short name and a lane (one or two sentences on the work it owns) when you know them. A lane is what tells the member which work is its own. It returns the handle to address the member by. Only the team lead can do this, and a team has a limited number of members.';
     }
 
     public function readOnly(): bool
@@ -76,6 +76,6 @@ final class AddTeamMember implements FactoryTool
 
         $member = FactoryOperations::for($context->factory)->teamAdd(Actor::agent($context->agent), $input);
 
-        return ['handle' => $member->handle, 'name' => $member->name, 'lane' => $member->lane, 'note' => $member->lane ? 'Added. Hand it work with message_team_member.' : 'Added. It has no lane yet: give it one with update_team_member before you hand it work.'];
+        return ['handle' => $member->handle, 'name' => $member->name, 'lane' => $member->lane, 'note' => $member->lane ? 'Added. Give it work with team_send.' : 'Added. It has no lane yet: give it one with update_team_member, so the team knows which work is its own.'];
     }
 }

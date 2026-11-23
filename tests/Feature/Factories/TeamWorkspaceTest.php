@@ -174,7 +174,7 @@ test('preferences are written down by a person or an agent, and every agent of t
     expect((new FactoryAgent($member->fresh()))->instructions())->toContain('- Keep pages short.')->toContain('- Dates in ISO form.');
 
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings?m=docs")->assertOk()
-        ->assertJsonCount(2, 'preferences')->assertJsonPath('prompt.0.key', 'custom')->assertJsonPath('prompt.1.key', 'team')->assertJsonPath('prompt.2.key', 'preferences');
+        ->assertJsonCount(2, 'preferences')->assertJsonPath('prompt.0.key', 'custom')->assertJsonPath('prompt.1.key', 'team')->assertJsonPath('prompt.2.key', 'conversation')->assertJsonPath('prompt.3.key', 'preferences');
 
     app(ToolExecutor::class)->execute(ToolRegistry::find('delete_user_preference'), new ToolContext($factory, $lead), ['id' => $made['id']]);
     $first = FactoryOperations::for($factory)->preferences()->sole();
@@ -224,20 +224,6 @@ test('today\'s cost is free for a local model, priced for a hosted one, and neve
         ->where('cost.total', 4.5)->where('cost.unpriced_tokens', 3000)->where('team.0.cost_today', 0)->where('team.1.cost_today', 4.5)->where('team.1.unpriced_tokens_today', 3000));
 });
 
-test('the team\'s conversations list what the lead handed over, from a chat and from a scheduled job', function () {
-    [$owner, $factory] = workspaceFactory();
-    $lead = $factory->lead();
-    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
-    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
-    $factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $mine->id, 'title' => 'Count the routes', 'turn_status' => 'thinking']);
-    $factory->conversations()->create(['agent_id' => $member->id, 'cron_job_id' => 7, 'title' => 'Scheduled: Nightly', 'turn_status' => 'failed']);
-    $factory->conversations()->create(['agent_id' => $member->id, 'title' => 'A chat a person started']);
-
-    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('handoffs', 2)
-        ->where('handoffs', fn ($list) => collect($list)->pluck('origin')->sort()->values()->all() === ['chat', 'job']
-            && collect($list)->pluck('turn_status')->sort()->values()->all() === ['failed', 'thinking']));
-});
-
 test('a lead on a CLI is told who is on the team and how each runs, and that it cannot hand work over there', function () {
     [$owner, $factory] = workspaceFactory();
     $lead = $factory->lead();
@@ -253,7 +239,7 @@ test('a lead on a CLI is told who is on the team and how each runs, and that it 
     // It goes with every message, because a resumed CLI session keeps the instructions it started with.
     $withTeam = new ReflectionMethod(CliRuntime::class, 'withTeam');
     $sent = $withTeam->invoke(app(ClaudeCliRuntime::class), $lead->fresh(), 'Who is on the team?');
-    expect($sent)->toContain('runs on claude-cli, model haiku')->toEndWith("\n\nWho is on the team?")->toContain('hand work to a member with message_team_member')->toContain('You have factory tools in this turn');
+    expect($sent)->toContain('runs on claude-cli, model haiku')->toEndWith("\n\nWho is on the team?")->toContain('give work to members with team_send')->toContain('You have factory tools in this turn');
 
     // Without its team tools the lead is told it cannot act.
     DB::table('factory_agent_tool')->where('agent_id', $lead->id)->update(['enabled' => false]);

@@ -9,6 +9,7 @@ use App\Http\Controllers\Factories\ImageController;
 use App\Http\Controllers\Factories\ModelLoadController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
+use App\Http\Controllers\Factories\RoomController;
 use App\Http\Controllers\Factories\SubagentController;
 use App\Http\Controllers\Factories\TeamController;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +34,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations/{conversation}/stop', [ConversationController::class, 'stop'])->name('factory.conversations.stop');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');
         Route::post('team', [TeamController::class, 'store'])->name('factory.team.store');
+        Route::post('rooms/{room}/messages', [RoomController::class, 'message'])->middleware('throttle:30,1')->name('factory.rooms.message');
+        Route::patch('rooms/{room}', [RoomController::class, 'update'])->name('factory.rooms.update');
+        Route::patch('collaboration', [RoomController::class, 'collaboration'])->name('factory.collaboration');
+        Route::patch('conversation-prompt', [RoomController::class, 'prompt'])->name('factory.conversation-prompt');
         Route::delete('team/{agent:handle}', [TeamController::class, 'destroy'])->name('factory.team.destroy');
         Route::delete('conversations/{conversation}', [ConversationController::class, 'destroy'])->name('factory.conversations.destroy');
         Route::delete('work-items/{work_item}', [ConversationController::class, 'destroyWorkItem'])->name('factory.work-items.destroy');

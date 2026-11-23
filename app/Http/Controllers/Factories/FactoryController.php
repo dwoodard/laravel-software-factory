@@ -12,6 +12,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
+use App\Operations\TeamRooms;
 use App\Services\Activity;
 use App\Services\Compaction;
 use App\Services\Cost;
@@ -131,7 +132,7 @@ class FactoryController extends Controller
         $all = $factory->conversations()->orderByDesc('updated_at')->get();
         $team = FactoryOperations::for($factory)->team();
 
-        // A conversation named in the link decides the agent, so a link to a member's handoff opens that member.
+        // A conversation named in the link decides the agent, so a link to a member's conversation opens that member.
         $named = $request->query('conversation') ? $all->firstWhere('id', $request->query('conversation')) : null;
         $agent = ($named ? $team->firstWhere('id', $named->agent_id) : null) ?? SelectedAgent::for($request, $factory);
         $agent && SelectedAgent::remember($request, $factory, $agent);
@@ -156,7 +157,7 @@ class FactoryController extends Controller
                 'working' => $all->contains(fn (Conversation $c) => $c->agent_id === $a->id && $c->turn_status === 'thinking'),
                 'conversations' => $all->where('agent_id', $a->id)->count(),
                 'pages' => $pages->where('agent_id', $a->id)->where('kind', 'page')->count(),
-                // What the agent turns out: the lead talks and hands work over, a member writes pages.
+                // What the agent turns out: the lead talks and passes work on, a member writes pages.
                 'recent' => $a->isLead()
                     ? $all->where('agent_id', $a->id)->take(4)->map(fn (Conversation $c) => ['label' => $c->title, 'conversation' => $c->id])->values()
                     : $pages->where('agent_id', $a->id)->where('kind', 'page')->sortByDesc('updated_at')->take(4)->map(fn (Page $p) => ['label' => $p->title, 'page' => $p->id])->values(),
@@ -168,12 +169,10 @@ class FactoryController extends Controller
             'teamLimit' => (int) config('factory.team.max_members'),
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission']])->values(),
             'cost' => ['total' => round($cost['total'], 4), 'tokens' => $cost['tokens'], 'unpriced_tokens' => $cost['unpriced_tokens']],
-            // The team's conversations: everything the lead handed to a member, from a chat or from a scheduled job.
-            'handoffs' => $all->filter(fn (Conversation $c) => $c->parent_conversation_id !== null || $c->cron_job_id !== null)->take(60)->map(fn (Conversation $c) => [
-                'origin' => $c->parent_conversation_id !== null ? 'chat' : 'job',
-                'id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status, 'at' => $c->updated_at?->toIso8601String(),
-                'member' => ($member = $team->firstWhere('id', $c->agent_id)) ? $member->name : 'Removed member', 'handle' => $member?->handle,
-            ])->values(),
+            // The team's shared conversations, and the one that is open in the focus pane (?open=C-1).
+            'rooms' => collect($rooms = TeamRooms::for($factory)->list())->where('status', '!=', 'archived')->values(),
+            'room' => ($open = collect($rooms)->firstWhere('ref', strtoupper((string) $request->query('open')))) ? TeamRooms::for($factory)->view($factory->rooms()->where('number', (int) substr($open['ref'], 2))->firstOrFail()) : null,
+            'me' => TeamRooms::for($factory)->personName($request->user()),
             'conversations' => $this->conversationList($conversations, $conversation),
             'conversation' => $conversation ? self::conversationPayload($conversation) : null,
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
@@ -237,7 +236,7 @@ class FactoryController extends Controller
      */
     public static function agentSummary(Agent $agent): array
     {
-        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane];
+        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'chat_lines' => Compaction::settings($agent)['chat_lines']];
 
         if ($agent->runtime !== 'laravel-ai') {
             return $who + ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];

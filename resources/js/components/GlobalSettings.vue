@@ -15,6 +15,7 @@ import type {
     CronView,
     JobView,
     PreferenceView,
+    RoomSummary,
     PromptSection,
     SettingsPayload,
     SubagentDefaults,
@@ -28,6 +29,14 @@ type Bundle = {
     team: { handle: string; name: string }[];
     prompt: PromptSection[];
     preferences: PreferenceView[];
+    collaboration: { name: string; account: string };
+    rooms: RoomSummary[];
+    conversation_prompt: {
+        text: string;
+        custom: boolean;
+        template: string;
+        tokens: number;
+    };
     jobs: JobView[];
     approvals: ApprovalView[];
     activity: ActivityView[];
@@ -220,6 +229,9 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :team="bundle?.team"
         :prompt="bundle?.prompt"
         :preferences="bundle?.preferences"
+        :collaboration="bundle?.collaboration"
+        :rooms="bundle?.rooms"
+        :conversation-prompt="bundle?.conversation_prompt"
         :jobs="bundle?.jobs"
         :conversation-id="openConversation"
         :context-tokens="contextTokens"

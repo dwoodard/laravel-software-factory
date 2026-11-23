@@ -9,6 +9,9 @@ export const SPLIT = { min: 240, fallback: 560 } as const;
 
 export type SettingsTab =
     | 'agent'
+    | 'collaboration'
+    | 'conversations'
+    | 'convo'
     | 'context'
     | 'model'
     | 'prompt'
@@ -54,11 +57,22 @@ export function useFactoryLayout() {
     const reset = (which: 'list' | 'agent') =>
         (sizes.value[which] = SIZE_LIMITS[which].fallback);
 
-    return { panels, sizes, resize, reset, split, resizeSplit, resetSplit };
+    return {
+        panels,
+        sizes,
+        resize,
+        reset,
+        split,
+        resizeSplit,
+        resetSplit,
+    };
 }
 
 export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     s: 'agent',
+    i: 'collaboration',
+    v: 'conversations',
+    k: 'convo',
     m: 'model',
     c: 'context',
     p: 'prompt',

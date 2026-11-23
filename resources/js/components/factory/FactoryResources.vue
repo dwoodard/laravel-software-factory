@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
-import type { Handoff, PageNode, WorkItemSummary } from '@/types/factory';
+import type { PageNode, RoomSummary, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -18,28 +18,23 @@ const props = defineProps<{
     selectedId: number | null;
     selectedPageId: number | null;
     conversationId: string | null;
-    handoffs?: Handoff[];
+    rooms?: RoomSummary[];
+    openRoom?: string | null;
     isLead?: boolean;
 }>();
 
-// The team's conversations: what the lead handed over. Open is being worked on, Waiting needs a person (it failed), Done was answered.
-type Bucket = 'all' | 'open' | 'waiting' | 'done';
-const bucketOf = (h: Handoff): Exclude<Bucket, 'all'> =>
-    h.turn_status === 'thinking' || h.turn_status === 'stopping'
-        ? 'open'
-        : h.turn_status === 'failed'
-          ? 'waiting'
-          : 'done';
+// The team's conversations are the chats of this list. Open is still going, Done was closed. Archived ones are in Settings.
+type Bucket = 'all' | 'open' | 'done';
 const bucket = useStorage<Bucket>('factory.teamBucket', 'all');
 const BUCKETS: [Bucket, string][] = [
     ['all', 'All'],
     ['open', 'Open'],
-    ['waiting', 'Waiting'],
     ['done', 'Done'],
 ];
-const inBucket = (b: Bucket) =>
-    (props.handoffs ?? []).filter((h) => b === 'all' || bucketOf(h) === b);
-const teamShown = computed(() => inBucket(bucket.value).slice(0, 12));
+const roomBucket = (r: RoomSummary): Exclude<Bucket, 'all'> =>
+    r.status === 'closed' ? 'done' : 'open';
+const roomsIn = (b: Bucket) =>
+    (props.rooms ?? []).filter((r) => b === 'all' || roomBucket(r) === b);
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
 const filter = useStorage('factory.workFilter', 'active');
@@ -134,12 +129,19 @@ const href = (extra: Record<string, string | number | null>) => {
                 :conversation-id="conversationId"
             />
 
-            <template v-if="isLead || (handoffs ?? []).length">
+            <template v-if="isLead || (rooms ?? []).length">
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm"
                 >
                     <span class="font-semibold whitespace-nowrap"
                         >Conversations</span
+                    >
+                    <Link
+                        v-if="openRoom"
+                        :href="`${base}${conversationId ? `?conversation=${conversationId}` : ''}`"
+                        class="text-xs text-muted-foreground underline hover:text-foreground"
+                        data-testid="room-unselect"
+                        >Unselect</Link
                     >
                     <span
                         class="flex overflow-hidden rounded-md border text-xs"
@@ -161,60 +163,88 @@ const href = (extra: Record<string, string | number | null>) => {
                         >
                             {{ label }}
                             <span class="tabular-nums">{{
-                                inBucket(b).length
+                                roomsIn(b).length
                             }}</span>
                         </button>
                     </span>
                 </header>
+                <Link
+                    v-for="r in roomsIn(bucket)"
+                    :key="r.ref"
+                    :href="`${base}?open=${r.ref}${conversationId ? `&conversation=${conversationId}` : ''}`"
+                    class="mx-3 mb-2 block rounded-md border px-3 py-2 text-sm hover:bg-muted"
+                    :class="{
+                        'border-primary/60 bg-muted': r.ref === openRoom,
+                    }"
+                    data-testid="team-room-link"
+                >
+                    <span class="flex items-baseline justify-between gap-2">
+                        <span class="min-w-0 truncate"
+                            ><span class="text-xs text-muted-foreground">{{
+                                r.ref
+                            }}</span>
+                            <span class="ml-1 font-semibold">{{
+                                plainTitle(r.title)
+                            }}</span></span
+                        >
+                        <span class="shrink-0 text-xs text-muted-foreground">{{
+                            ago(r.at)
+                        }}</span>
+                    </span>
+                    <span
+                        v-if="r.last"
+                        class="mt-1 line-clamp-2 text-xs text-muted-foreground"
+                        ><span class="font-medium text-foreground">{{
+                            r.last.author
+                        }}</span>
+                        {{ r.last.text }}</span
+                    >
+                    <span
+                        class="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"
+                    >
+                        <span
+                            v-for="m in r.members"
+                            :key="m.handle"
+                            class="rounded border px-1 py-px"
+                            :class="{
+                                'border-primary/60 text-foreground':
+                                    m.role === 'lead',
+                            }"
+                            >{{ m.name }}</span
+                        >
+                        <span class="ml-auto flex items-center gap-2">
+                            <span class="flex items-center gap-1"
+                                ><span
+                                    class="size-1.5 rounded-full"
+                                    :class="
+                                        r.working
+                                            ? 'animate-pulse bg-emerald-500'
+                                            : r.status === 'open'
+                                              ? 'bg-primary'
+                                              : 'bg-muted-foreground/50'
+                                    "
+                                />{{ r.working ? 'answering' : r.status }}</span
+                            >
+                            <span>{{ r.group ? 'group' : 'direct' }}</span>
+                            <span
+                                :title="`${r.count} message${r.count === 1 ? '' : 's'}`"
+                                >{{ r.count }} msg</span
+                            >
+                        </span>
+                    </span>
+                </Link>
                 <p
-                    v-if="!(handoffs ?? []).length"
+                    v-if="!(rooms ?? []).length"
                     class="px-4 pb-3 text-sm text-muted-foreground"
                 >
                     The team's conversations show up here.
                 </p>
                 <p
-                    v-else-if="!teamShown.length"
+                    v-else-if="!roomsIn(bucket).length"
                     class="px-4 pb-3 text-sm text-muted-foreground"
                 >
                     None in this view.
                 </p>
-                <Link
-                    v-for="h in teamShown"
-                    :key="h.id"
-                    :href="`${base}?conversation=${h.id}`"
-                    class="flex items-start justify-between gap-2 border-t px-4 py-2 text-sm hover:bg-muted"
-                    :class="{ 'bg-muted': h.id === conversationId }"
-                    data-testid="team-conversation"
-                >
-                    <span class="min-w-0">
-                        <span class="block truncate"
-                            ><span class="font-medium">{{ h.member }}</span>
-                            <span class="text-muted-foreground"
-                                >· {{ plainTitle(h.title) }}</span
-                            ></span
-                        >
-                        <span class="block text-xs text-muted-foreground">{{
-                            h.origin === 'job'
-                                ? 'from a scheduled job'
-                                : 'from a chat with the lead'
-                        }}</span>
-                    </span>
-                    <span
-                        class="shrink-0 text-xs"
-                        :class="
-                            bucketOf(h) === 'waiting'
-                                ? 'text-destructive'
-                                : 'text-muted-foreground'
-                        "
-                        >{{
-                            bucketOf(h) === 'open'
-                                ? 'working…'
-                                : bucketOf(h) === 'waiting'
-                                  ? 'failed'
-                                  : ago(h.at)
-                        }}</span
-                    >
-                </Link>
             </template>
 
             <header

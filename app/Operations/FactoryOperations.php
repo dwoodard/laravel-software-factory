@@ -8,7 +8,6 @@ use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\CronJob;
-use App\Models\CronRun;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Preference;
@@ -381,9 +380,8 @@ final class FactoryOperations
      * Hand a message to the agent. Only one answer is in progress at a time.
      *
      * @param  list<string>  $images  paths of attached pictures on the private disk
-     * @param  bool  $report  true when the answer to this message is owed to the conversation this one was opened from
      */
-    public function conversationSend(Actor $actor, Conversation $conversation, string $message, array $images = [], bool $report = false): void
+    public function conversationSend(Actor $actor, Conversation $conversation, string $message, array $images = []): void
     {
         $user = $actor->user ?? throw new OperationException('denied', 'Only a person can message the agent.');
         if ($conversation->factory_id !== $this->factory->id) {
@@ -401,7 +399,7 @@ final class FactoryOperations
 
         $this->claimTurn($conversation, $message, 'The agent is still answering the last message.');
 
-        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images, $report);
+        ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images);
         $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
     }
 
@@ -473,15 +471,6 @@ final class FactoryOperations
     }
 
     // --- team ----------------------------------------------------------------------------------------------
-
-    /** What the lead's handoff looks like to the member. The Agent pane reads it back to show who sent it. */
-    public const HANDOFF = '[Handoff from your team lead, %s. Do this work and answer with the result.]';
-
-    /** The same from a run, which has no conversation for the answer to come back to. */
-    public const HANDOFF_FROM_RUN = '[Handoff from your team lead, %s, in a run with no person watching. Do this work and record the result as the message asks: your answer is kept here and is not sent back to the lead.]';
-
-    /** What a member's question looks like to the teammate it asks. The Agent pane reads it back to show who sent it. */
-    public const QUESTION = '[Question from your teammate, %s. Answer it from your own lane, with the result and what you checked. Your answer is sent back to them.]';
 
     /** @return Collection<int, Agent> the lead first, then members in the order they joined */
     public function team()
@@ -652,117 +641,13 @@ final class FactoryOperations
 
         DB::table('factory_agent_tool')->where('agent_id', $lead->id)->whereIn('tool_id', $tools->pluck('id'))->update(['enabled' => false]);
         $names = array_values($tools->pluck('name')->map(fn (mixed $name): string => (string) $name)->all());
-        $this->record($actor, 'team.lead-steps-back', "{$lead->name} now runs the team and hands work to members. Switched off for it: ".implode(', ', $names), "agent:{$lead->id}");
+        $this->record($actor, 'team.lead-steps-back', "{$lead->name} now runs the team and passes work to members. Switched off for it: ".implode(', ', $names), "agent:{$lead->id}");
 
         return $names;
     }
 
     /**
-     * The lead hands a message to a member. It goes into a conversation between the two, opened from the lead's own
-     * conversation and reused for later handoffs from it, so the member keeps what it was told before. This returns at
-     * once: the member answers in its own turn and the answer is reported to the lead's conversation. With $fresh the
-     * lead starts a new conversation with the member, for work that has nothing to do with the last.
-     *
-     * A run (a scheduled job, or a work item someone started) has no conversation, so $from is null, and the answer
-     * stays with the member: the run is over before it exists. Every run of a scheduled job hands into the same
-     * conversation with a member, so the member remembers its last run. Any other run opens a new one each time.
-     */
-    public function teamMessage(Actor $actor, Agent $member, string $message, ?Conversation $from, User $user, bool $fresh = false, ?CronJob $job = null): Conversation
-    {
-        $lead = $actor->agent;
-        if (! $lead?->isLead()) {
-            throw new OperationException('denied', 'Only the team lead can hand work to a member.');
-        }
-        $this->ownAgent($lead);
-        $this->ownAgent($member);
-        if ($member->isLead() || ($from && ($from->factory_id !== $this->factory->id || $from->agent_id !== $lead->id))) {
-            throw new OperationException('invalid', 'Hand work to a member, from your own conversation.');
-        }
-        // A lane is what tells the member which work is its own, and the lead which member to pick.
-        if (blank($member->lane)) {
-            throw new OperationException('invalid', "{$member->handle} has no lane yet, so it cannot be handed work. Give it one with update_team_member (one or two sentences on the work it owns), then hand the work over.");
-        }
-
-        $this->withinHandoffLimit($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.');
-
-        $mine = $this->factory->conversations()->where('agent_id', $member->id);
-        $conversation = match (true) {
-            $from !== null => $fresh ? null : $mine->where('parent_conversation_id', $from->id)->orderByDesc('updated_at')->orderByDesc('created_at')->first(),
-            $job !== null => $mine->whereNull('parent_conversation_id')->where('cron_job_id', $job->id)->orderByDesc('created_at')->first(),
-            default => null,
-        };
-        if (! $conversation) {
-            $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from?->id, 'cron_job_id' => $from ? null : $job?->id, 'started_by_user_id' => $user->id, 'title' => Str::limit($job && ! $from ? "Scheduled: {$job->name}" : self::plainTitle($message), 60)]);
-            app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
-        }
-
-        $this->claimTurn($conversation, $message, $from
-            ? "{$member->handle} is still working on the last handoff. Its answer will arrive as a message."
-            : "{$member->handle} is still working on what the last run of this job handed it, so nothing was handed over this time. Say so in your answer.");
-        ReplyToConversation::dispatch($conversation->id, $user->id, sprintf($from ? self::HANDOFF : self::HANDOFF_FROM_RUN, $lead->name)."\n".$message, [], true);
-        $this->record($actor, 'team.handoff', "Handed to {$member->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
-
-        return $conversation;
-    }
-
-    /**
-     * A member asks another member. It goes into a conversation between the two, opened from the asker's own
-     * conversation and reused for later questions from it, so the two can go back and forth. This returns at once: the
-     * teammate answers in its own turn and the answer is sent to the asker's conversation, where the asker carries on.
-     *
-     * A member that is answering a teammate cannot ask anyone from there, so a question never starts a chain. Questions
-     * count as handoffs for the hourly limit, so two members cannot message each other without end.
-     */
-    public function teamAsk(Actor $actor, Agent $teammate, string $message, Conversation $from, User $user): Conversation
-    {
-        $asker = $actor->agent;
-        if (! $asker || $asker->isLead()) {
-            throw new OperationException('denied', 'Only a member asks a teammate. As the lead, hand work over with message_team_member.');
-        }
-        $this->ownAgent($asker);
-        $this->ownAgent($teammate);
-        if ($from->factory_id !== $this->factory->id || $from->agent_id !== $asker->id) {
-            throw new OperationException('invalid', 'Ask a teammate from your own conversation.');
-        }
-        if ($teammate->isLead()) {
-            throw new OperationException('invalid', 'You cannot ask the lead: what you answer is what the lead reads. Put the question in your answer.');
-        }
-        if ($teammate->id === $asker->id) {
-            throw new OperationException('invalid', 'That is you. Ask another member, by its handle.');
-        }
-        if ($from->parent_conversation_id && ! $from->parent?->agent?->isLead()) {
-            throw new OperationException('denied', 'You are answering a teammate here, so you cannot ask another one from this conversation. Say in your answer what you would need and from whom.');
-        }
-        if (blank($teammate->lane)) {
-            throw new OperationException('invalid', "{$teammate->handle} has no lane yet, so it cannot be asked. Say so in your answer.");
-        }
-
-        $this->withinHandoffLimit('Say so in your answer and ask nothing more for now.');
-
-        $conversation = $this->factory->conversations()->where('agent_id', $teammate->id)->where('parent_conversation_id', $from->id)->orderByDesc('updated_at')->orderByDesc('created_at')->first();
-        if (! $conversation) {
-            $conversation = $this->factory->conversations()->create(['agent_id' => $teammate->id, 'parent_conversation_id' => $from->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
-            app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
-        }
-
-        $this->claimTurn($conversation, $message, "{$teammate->handle} is still answering your last question. Its answer will arrive as a message.");
-        ReplyToConversation::dispatch($conversation->id, $user->id, sprintf(self::QUESTION, $asker->name)."\n".$message, [], true);
-        $this->record($actor, 'team.handoff', "{$asker->handle} asked {$teammate->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
-
-        return $conversation;
-    }
-
-    /** Handoffs and questions between members are counted together, per factory and hour. */
-    private function withinHandoffLimit(string $then): void
-    {
-        $max = (int) config('factory.team.max_handoffs_per_hour');
-        if ($this->factory->events()->where('kind', 'team.handoff')->where('created_at', '>', now()->subHour())->count() >= $max) {
-            throw new OperationException('denied', "A team may make {$max} handoffs per hour. {$then}");
-        }
-    }
-
-    /**
-     * The person a member's turn runs for when the lead hands work over from a run: whoever started the run, or for a
+     * The person members' turns run for when an agent messages the team from a run: whoever started the run, or for a
      * scheduled job, which nobody started, the project's first owner. The name is for the record and gives no extra rights.
      */
     public function runPerson(StepRun $step): User
@@ -772,35 +657,26 @@ final class FactoryOperations
             ?? throw new OperationException('invalid', 'This project has no owner, so there is nobody for the member to work for. Say so in your answer.');
     }
 
-    /** The scheduled job a run was fired by, or null for a run a person started. */
-    public function runJob(StepRun $step): ?CronJob
-    {
-        $itemId = $step->workflowRun?->work_item_id;
-        $jobId = $itemId ? CronRun::query()->where('work_item_id', $itemId)->value('cron_job_id') : null;
-
-        return $jobId ? $this->factory->cronJobs()->whereKey($jobId)->first() : null;
-    }
-
     // --- agent settings ------------------------------------------------------------------------------------
 
     /** @return array<string, mixed> */
     public function agentSettings(Agent $agent): array
     {
         $this->ownAgent($agent);
-        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true];
+        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true, 'chat_lines' => 0];
 
         return [
             'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'instructions' => $agent->instructions,
             'provider' => $agent->provider ?: config('factory.default_provider'), 'model' => $agent->model ?: config('factory.default_model'),
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
-            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'], 'compaction' => (bool) $context['compaction'],
+            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'], 'compaction' => (bool) $context['compaction'], 'chat_lines' => (int) $context['chat_lines'],
             'theme' => $this->theme($agent), 'themes' => self::THEMES,
             'hotkeys' => collect((array) config('factory.hotkeys'))->mapWithKeys(fn (array $k) => [$k[0] => $k[1]])->all(),
         ];
     }
 
     /**
-     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar, compaction.
+     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar, compaction, chat_lines.
      * Whether an agent may do this is decided by whether it has the update_settings tool enabled, not per change.
      * The exception is the runtime: a CLI runtime runs outside the factory's tool checks, so an agent needs a person's approval for that exact switch.
      *
@@ -826,7 +702,7 @@ final class FactoryOperations
         }
 
         $context = (array) $agent->context;
-        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar', 'compaction' => 'compaction'] as $from => $to) {
+        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar', 'compaction' => 'compaction', 'chat_lines' => 'chat_lines'] as $from => $to) {
             if (array_key_exists($from, $data)) {
                 $context[$to] = $data[$from];
             }

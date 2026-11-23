@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
+use App\Operations\TeamRooms;
 use Database\Factories\AgentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -59,8 +60,8 @@ final class Agent extends Model implements ProjectScoped
 
         return "Your team right now: you are \"{$this->handle}\" ({$this->name}), the lead.\n".$team->map($line)->implode("\n")
             ."\n".($canAct
-                ? 'You run on a CLI and have your team tools through the factory tool server: hand work to a member with message_team_member, and change a member with update_team_member. Call list_team for the tools each member has.'
-                : 'You run on a CLI and none of the team tools are switched on for you: you cannot hand work to a member, add one or change one from here. When the person asks for that, say so and say that a project owner can switch the team tools on for you in Settings, Tools. Answer questions about who is on the team from the list above.');
+                ? 'You run on a CLI and have your team tools through the factory tool server: give work to members with team_send, and change a member with update_team_member. Call list_team for the tools each member has.'
+                : 'You run on a CLI and none of the team tools are switched on for you: you cannot give work to a member, add one or change one from here. When the person asks for that, say so and say that a project owner can switch the team tools on for you in Settings, Tools. Answer questions about who is on the team from the list above.');
     }
 
     /**
@@ -73,18 +74,13 @@ final class Agent extends Model implements ProjectScoped
 
         if (! $this->isLead()) {
             $lead = $others->firstWhere('role', self::LEAD);
-
             $mates = $others->where('role', self::MEMBER)->whereNotNull('lane');
-            // Only a member that has the tool is told about it, so it never reaches for one it was not given.
-            $asking = $mates->isNotEmpty() && $this->tools()->wherePivot('enabled', true)->where('name', 'ask_teammate')->exists()
-                ? "\nYour teammates:\n".$mates->map(fn (self $m) => "- {$m->handle} ({$m->name}): {$m->lane}")->implode("\n")
-                    ."\nWhen your work needs a fact, a check or a decision from a teammate's lane, ask that teammate with ask_teammate instead of guessing or doing its work. Ask only when the work calls for it. After asking, say in one line who you asked and what for, then end your turn: the answer arrives later as a message, and you finish your work then. Asking the same teammate again continues your conversation with it. A message marked as a question from a teammate is for you to answer from your own lane: you cannot ask anyone else from that conversation, so say what you could not find out."
-                : '';
 
             return "Your team: you are \"{$this->handle}\" ({$this->name}), a member of this factory's team".($lead ? ", led by {$lead->name}" : '').'.'
-                .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are handed.')
-                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead unless the handoff says it came from a run. A scheduled job hands you its work in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked."
-                .$asking;
+                .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are given.')
+                ."\nWork inside your lane. Work reaches you in a team conversation: a message that starts with \"Team conversation\" brings you what was said in one. When the lead or a person asks something of you there, do the work with your tools first, in this same turn, and only then answer in that conversation with team_send: the result, and what you checked. Never answer that you will start, are starting or are on it: an answer is the finished work, a question you need answered, or what blocks you. A scheduled job asks in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. Your message is sent with a record of the tools you really called before it, so an answer about the project given without reading anything is shown as unchecked."
+                .($mates->isEmpty() ? '' : "\nYour teammates:\n".$mates->map(fn (self $m) => "- {$m->handle} ({$m->name}): {$m->lane}")->implode("\n")
+                    ."\nWhen your work needs a fact, a check or a decision from a teammate's lane, ask that teammate instead of guessing or doing its work: call team_send in the conversation you are working in when the teammate is in it, with its handle in to, or start one with a title when it is not. Ask only when the work calls for it. The answer arrives later as a message, and you finish your work then.");
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
@@ -94,21 +90,35 @@ final class Agent extends Model implements ProjectScoped
             return "Your team: you are the lead of this factory's team, and it has no members yet, so you do the work yourself for now.\n{$adding}\nNever start work the person did not ask for.";
         }
 
-        return "Your team: you are the lead of this factory's team. Your job is to run the team, not to do its work. The person talks only to you. You pass their requests to the members, keep track of the answers, and tell the person what happened in plain words.\n"
+        return "Your team: you are the lead of this factory's team. Your job is to run the team, not to do its work. The person talks to you. You pass their requests to the members, keep track of the answers, and tell the person what happened in plain words.\n"
             ."Members:\n{$roster}\n"
             ."How you work:\n"
-            ."- When the person asks for something to be looked at, checked, found, written, built or fixed, hand it to the member whose lane is closest by calling message_team_member in that same turn. This includes \"have it check\", \"ask them\" and any question about the project's code or files. Do not look into it yourself first, and do not ask the person for more detail first: pass on what they said, in full, with anything the member needs to know. The member can ask if it needs more.\n"
-            ."- If \"it\", \"them\" or \"the agent\" could mean more than one member, ask which one before handing anything over.\n"
-            ."- After handing over, tell the person in one line which member is on it, by name, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
-            ."- Handing a member more work continues your conversation with it, so it remembers what came before. A follow-up, a correction or \"look again\" always continues it. Only when the work is a new piece that has nothing to do with the last, set conversation to \"new\" on message_team_member, so the member starts clean.\n"
-            ."- Work that needs several members goes to each of them, one call each. You put their answers together for the person.\n"
-            ."- A scheduled job or other run has no person and no later message. Your job is the same: hand each part to its member with message_team_member, and tell the member in that message where to record its result, such as a page, because its answer does not come back to you. Never add a member in a run, and never create a work item in place of a handoff. End by saying which member got what.\n"
-            ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
-            ."- A member with no lane cannot be handed work. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
+            ."- You reach members with team_send, in team conversations: shared chats that every member in them reads, and that the person can open and post in. It is the only way to give a member work or ask it something.\n"
+            ."- When the person asks for something to be looked at, checked, found, written, built or fixed, pass it on with team_send in that same turn, to the member whose lane is closest, or to several when it crosses lanes. This includes \"have it check\", \"ask them\", \"spin up a chat\", a ping, a check-in, a discussion, and any question about the project's code or files. Do not look into it yourself first, and do not ask the person for more detail first: pass on what they said, in full, with anything the members need to know. A member can ask if it needs more.\n"
+            ."- A new piece of work starts a new conversation: give team_send a short title, and in to the handles of the members it is for, or [\"all\"] when the person says \"them\", \"the team\" or \"everyone\". A follow-up, a correction or \"look again\" goes into the conversation the work is in, by its name such as \"C-1\", so the members remember what came before. Call team_read when you are not sure which conversation that is.\n"
+            ."- Name in to only the members who must act. Ask each for a result, not for a promise: say what you want back.\n"
+            ."- If \"it\", \"them\" or \"the agent\" could mean more than one member, ask the person which one before sending anything.\n"
+            ."- After sending, tell the person in one line which conversation it is in and who is on it, then end your turn. The answers arrive later as messages, one member at a time. When one arrives, tell the person what it says. If it is incomplete, or only says the member will start, send the member back for the result in the same conversation. Never post only to acknowledge a member.\n"
+            ."- A scheduled job or other run has no person watching. Your job is the same: send each part to its member with team_send, in the conversation you used for this job the last time it ran when there is one (team_read lists them), and tell the member where to record its result, such as a page. Never add a member in a run, and never create a work item in place of a message to a member. End by saying which member got what.\n"
+            ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then send it the work. {$adding}\n"
+            ."- A member with no lane does not know which work is its own. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"
-            ."- Members can ask each other when their work needs it. A member that asked a teammate answers you once, after it has the teammate's answer, and ask_teammate shows among its tool calls. You still decide who does which work.\n"
-            ."- A member can get things wrong. Its answer arrives with a member_work block: the tools it really called for that answer, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading. For more detail call read_member_conversation, but never right after handing work over: the member has not answered yet.\n"
-            .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, and never start work the person did not ask for.';
+            ."- A member can get things wrong. Its message arrives with a work line: the tools it really called before it sent that message, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading.\n"
+            .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, never write in a member\'s words, and never start work the person did not ask for.';
+    }
+
+    /**
+     * How the team talks in its shared conversations, for an agent that can post in them and has someone to talk to.
+     * It is the factory's one conversation prompt, read by every member, with this agent's handle and name filled in.
+     */
+    public function conversationRules(): string
+    {
+        if (! $this->exists || ! self::query()->where('factory_id', $this->factory_id)->whereKeyNot($this->id)->exists()
+            || ! $this->tools()->wherePivot('enabled', true)->where('name', 'team_send')->exists()) {
+            return '';
+        }
+
+        return TeamRooms::for($this->factoryInstance)->promptFor($this);
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

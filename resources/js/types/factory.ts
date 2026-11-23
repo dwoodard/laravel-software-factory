@@ -36,16 +36,36 @@ export type CostToday = {
     unpriced_tokens: number;
 };
 
-export type Handoff = {
-    /** Where the lead handed it over: in a chat with a person, or in a scheduled job. */
-    origin: 'chat' | 'job';
-    id: string;
+/** A team conversation: one thread several agents and people post into. */
+export type RoomSummary = {
+    /** The name it goes by, such as "C-1". */
+    ref: string;
     title: string;
-    turn_status: 'idle' | 'thinking' | 'stopping' | 'failed';
+    status: 'open' | 'closed' | 'archived';
     at: string | null;
-    member: string;
-    handle: string | null;
+    /** More than two agents in it. */
+    group: boolean;
+    count: number;
+    members: { handle: string; name: string; role: 'lead' | 'member' }[];
+    /** A member is answering something from it now. */
+    working: boolean;
+    last: { author: string; text: string } | null;
 };
+
+export type RoomMessage = {
+    id: number;
+    author: string;
+    handle: string | null;
+    role: 'lead' | 'member' | 'person';
+    /** Handles of the members it asks to respond. Empty means nobody was named. */
+    to: string[];
+    text: string;
+    /** The tools the sender called in that turn before it sent this, from the record. Null for a person. */
+    work: string | null;
+    at: string | null;
+};
+
+export type RoomView = RoomSummary & { messages: RoomMessage[] };
 
 export type AgentSummary = {
     handle: string;
@@ -57,6 +77,8 @@ export type AgentSummary = {
     model: string | null;
     /** Whether the model can see pictures. null means the provider does not say. */
     vision: boolean | null;
+    /** How many lines of each message this agent's chat shows before "Show all". Zero shows everything. */
+    chat_lines: number;
 };
 
 export type ConversationSummary = {
@@ -71,10 +93,10 @@ export type ChatMessage = {
     role: 'user' | 'assistant';
     content: string;
     author: string;
-    /** An automatic message (a subagent's result, a handoff or a member's answer), which the chat renders as markdown. */
+    /** An automatic message (a subagent's result or news from a team conversation), which the chat renders as markdown. */
     subagent: boolean;
-    /** The conversation between the lead and a member that this message came from. */
-    handoff: string | null;
+    /** The team conversation this message brought news from, such as "C-1". */
+    room: string | null;
     at: string | null;
     images: { url: string; name: string }[];
     tools: ToolActivity[];
@@ -230,6 +252,7 @@ export type AgentSettings = {
         force_at_pct: number;
         bar: 'inline' | 'full' | 'hidden';
         compaction: boolean;
+        chat_lines: number;
     };
 };
 

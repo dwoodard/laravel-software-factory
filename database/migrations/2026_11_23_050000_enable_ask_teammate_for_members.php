@@ -17,7 +17,7 @@ return new class extends Migration
         }
 
         ToolRegistry::sync();
-        $tools = ToolDefinition::query()->whereIn('name', ToolRegistry::MEMBER)->pluck('id');
+        $tools = ToolDefinition::query()->whereIn('name', ['ask_teammate'])->pluck('id');
 
         // Only adds missing rows. A member that already has the tool, on or off, keeps its setting.
         foreach ($members as $member) {

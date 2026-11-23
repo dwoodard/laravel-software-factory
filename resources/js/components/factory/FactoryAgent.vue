@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
+import ClampedBlock from '@/components/factory/ClampedBlock.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import ModelPicker, {
@@ -41,12 +42,27 @@ const { load: modelLoad, offset: clockOffset } = useModelLoad(
     () => props.conversation?.turn_status === 'thinking',
 );
 
+// How many lines of a message show before "Show all": a setting of this agent, in Settings, Agent.
+const chatLines = computed(() => props.agent?.chat_lines ?? 0);
+
 const text = ref('');
 const draft = ref<{ title: string; description: string } | null>(null);
 const list = ref<HTMLElement>();
 
 const open = (id: string) =>
     router.get(props.base, { conversation: id }, { preserveScroll: true });
+// A team conversation opens in the focus pane, beside this chat.
+const openRoom = (ref: string) =>
+    router.get(
+        props.base,
+        {
+            open: ref,
+            ...(props.conversation
+                ? { conversation: props.conversation.id }
+                : {}),
+        },
+        { preserveScroll: true },
+    );
 const start = () => router.post(`${props.base}/conversations`);
 
 const removeConversation = async () => {
@@ -520,27 +536,35 @@ watch(
                         v-if="m.content && m.subagent"
                         class="rounded-lg bg-muted px-3 py-2"
                     >
-                        <MarkdownContent :source="m.content" />
+                        <ClampedBlock :lines="chatLines">
+                            <MarkdownContent :source="m.content" />
+                        </ClampedBlock>
                     </div>
                     <button
-                        v-if="m.handoff"
+                        v-if="m.room"
                         class="text-xs text-muted-foreground underline hover:text-foreground"
-                        @click="open(m.handoff)"
+                        @click="openRoom(m.room)"
                     >
-                        Open the conversation with {{ m.author }}
+                        Open {{ m.room }}
                     </button>
                     <div
-                        v-else-if="m.content && !m.subagent"
-                        class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap"
+                        v-if="m.content && !m.subagent"
+                        class="rounded-lg bg-primary/10 px-3 py-2"
                     >
-                        {{ m.content }}
+                        <ClampedBlock :lines="chatLines">
+                            <div class="whitespace-pre-wrap">
+                                {{ m.content }}
+                            </div>
+                        </ClampedBlock>
                     </div>
                 </template>
 
                 <template v-else>
                     <ToolActivity v-if="m.tools.length" :tools="m.tools" />
                     <div v-if="m.content" class="rounded-lg bg-muted px-3 py-2">
-                        <MarkdownContent :source="m.content" />
+                        <ClampedBlock :lines="chatLines">
+                            <MarkdownContent :source="m.content" />
+                        </ClampedBlock>
                     </div>
                     <p
                         v-if="m.citations.length"

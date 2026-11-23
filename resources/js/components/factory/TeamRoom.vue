@@ -1,0 +1,241 @@
+<script setup lang="ts">
+import { router } from '@inertiajs/vue3';
+import { computed, nextTick, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
+import ClampedBlock from '@/components/factory/ClampedBlock.vue';
+import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import { Button } from '@/components/ui/button';
+import { ago } from '@/lib/time';
+import type { RoomView } from '@/types/factory';
+
+// A team conversation: one thread every member in it reads. The person posts as themselves and names who must answer.
+const props = defineProps<{
+    base: string;
+    room: RoomView;
+    me: string;
+    canManage?: boolean;
+    /** How many lines of each message to show before "Show all": the open agent's chat setting. */
+    lines?: number;
+}>();
+
+const text = ref('');
+const box = ref<HTMLTextAreaElement>();
+const end = ref<HTMLElement>();
+const sending = ref(false);
+
+const failed = (e: Record<string, string>) =>
+    toast.error(String(Object.values(e)[0] ?? 'Could not do that.'));
+
+const send = () => {
+    if (!text.value.trim() || sending.value) return;
+    sending.value = true;
+    router.post(
+        `${props.base}/rooms/${props.room.ref}/messages`,
+        { text: text.value },
+        {
+            preserveScroll: true,
+            onSuccess: () => (text.value = ''),
+            onError: failed,
+            onFinish: () => (sending.value = false),
+        },
+    );
+};
+
+// Mention puts the next member's handle at the end of the message, so a click or two names who must answer.
+const mention = (handle: string) => {
+    text.value = `${text.value}${text.value && !text.value.endsWith(' ') ? ' ' : ''}@${handle} `;
+    box.value?.focus();
+};
+
+const change = (data: { title?: string; status?: string }) =>
+    router.patch(`${props.base}/rooms/${props.room.ref}`, data, {
+        preserveScroll: true,
+        onError: failed,
+    });
+const rename = () => {
+    const title = window.prompt('Rename this conversation', props.room.title);
+    if (title && title.trim() && title !== props.room.title)
+        change({ title: title.trim() });
+};
+
+const handles = computed(() => props.room.members.map((m) => m.handle));
+// The message text with its mentions marked, so who was asked stands out.
+const parts = (body: string) =>
+    body.split(/(@[a-z0-9][a-z0-9-]*)/gi).map((piece) => ({
+        piece,
+        mention:
+            piece.startsWith('@') &&
+            (piece.toLowerCase() === '@all' ||
+                handles.value.includes(piece.slice(1).toLowerCase())),
+    }));
+
+watch(
+    () => props.room.messages.length,
+    () => nextTick(() => end.value?.scrollIntoView({ block: 'end' })),
+    { immediate: true },
+);
+</script>
+
+<template>
+    <section
+        class="flex min-h-0 flex-col"
+        aria-label="Team conversation"
+        data-testid="team-room"
+    >
+        <header
+            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2 text-sm"
+        >
+            <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <strong class="truncate">{{ room.title }}</strong>
+                <span class="rounded border px-1.5 py-0.5 text-[11px]">{{
+                    room.status
+                }}</span>
+                <span class="text-xs text-muted-foreground"
+                    >{{ room.ref }}, {{ room.group ? 'group' : 'direct' }}</span
+                >
+                <span
+                    v-for="m in room.members"
+                    :key="m.handle"
+                    class="rounded border px-1.5 py-0.5 text-[11px]"
+                    :class="
+                        m.role === 'lead'
+                            ? 'border-primary/60 text-foreground'
+                            : 'text-muted-foreground'
+                    "
+                    :title="m.handle"
+                    >{{ m.name }}</span
+                >
+                <span
+                    v-if="room.working"
+                    class="flex items-center gap-1 text-xs text-muted-foreground"
+                    ><span
+                        class="size-1.5 animate-pulse rounded-full bg-emerald-500"
+                    />answering</span
+                >
+            </span>
+            <span v-if="canManage" class="flex gap-1">
+                <Button size="sm" variant="ghost" @click="rename"
+                    >Rename</Button
+                >
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    @click="
+                        change({
+                            status:
+                                room.status === 'closed' ? 'open' : 'closed',
+                        })
+                    "
+                    >{{ room.status === 'closed' ? 'Reopen' : 'Close' }}</Button
+                >
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    @click="change({ status: 'archived' })"
+                    >Archive</Button
+                >
+            </span>
+        </header>
+
+        <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+            <article
+                v-for="m in room.messages"
+                :key="m.id"
+                class="rounded-md border px-3 py-2 text-sm"
+                :class="{ 'bg-primary/5': m.role === 'person' }"
+                data-testid="room-message"
+            >
+                <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs">
+                    <span
+                        class="rounded border px-1.5 py-0.5 font-medium"
+                        :class="
+                            m.role === 'lead'
+                                ? 'border-primary/60'
+                                : m.role === 'person'
+                                  ? 'border-amber-500/60'
+                                  : ''
+                        "
+                        >{{ m.author }}</span
+                    >
+                    <span class="text-muted-foreground"
+                        >to
+                        {{ m.to.length ? m.to.join(', ') : 'everyone in it' }}
+                        · {{ ago(m.at) }}</span
+                    >
+                </p>
+                <p v-if="m.role === 'person'" class="whitespace-pre-wrap">
+                    <template v-for="(p, i) in parts(m.text)" :key="i"
+                        ><strong v-if="p.mention">{{ p.piece }}</strong
+                        ><template v-else>{{ p.piece }}</template></template
+                    >
+                </p>
+                <ClampedBlock v-else :lines="lines ?? 0">
+                    <MarkdownContent :source="m.text" />
+                </ClampedBlock>
+                <p
+                    v-if="m.work"
+                    class="mt-1 text-[11px] text-muted-foreground"
+                    :title="m.work"
+                    data-testid="room-work"
+                >
+                    {{
+                        m.work.startsWith('No tool calls')
+                            ? 'No tools used, so unchecked'
+                            : m.work
+                    }}
+                </p>
+            </article>
+            <p
+                v-if="!room.messages.length"
+                class="text-sm text-muted-foreground"
+            >
+                Nothing has been said here yet.
+            </p>
+            <div ref="end" />
+        </div>
+
+        <form class="border-t p-3" @submit.prevent="send">
+            <p
+                class="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+            >
+                <span>Reaches</span>
+                <button
+                    v-for="m in room.members"
+                    :key="m.handle"
+                    type="button"
+                    class="rounded border px-1.5 py-0.5 hover:bg-muted"
+                    :title="`Mention @${m.handle}`"
+                    @click="mention(m.handle)"
+                >
+                    {{ m.name }}
+                </button>
+                <span>everyone in it reads it.</span>
+                <button
+                    type="button"
+                    class="ml-auto rounded border px-1.5 py-0.5 hover:bg-muted"
+                    @click="mention('all')"
+                >
+                    @all
+                </button>
+            </p>
+            <div class="flex items-end gap-2">
+                <textarea
+                    ref="box"
+                    v-model="text"
+                    rows="2"
+                    maxlength="8000"
+                    class="min-w-0 flex-1 resize-none rounded-md border bg-background px-2 py-1.5 text-sm"
+                    :placeholder="`Post as ${me}. @ names who must answer: ${room.members.map((m) => '@' + m.handle).join(', ')}, @all`"
+                    aria-label="Message to the team conversation"
+                    @keydown.enter.exact.prevent="send"
+                />
+                <Button
+                    type="submit"
+                    size="sm"
+                    :disabled="sending || !text.trim()"
+                    >Post</Button
+                >
+            </div>
+        </form>
+    </section>
+</template>

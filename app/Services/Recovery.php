@@ -3,13 +3,13 @@
 namespace App\Services;
 
 use App\Jobs\ExecuteWorkflowRun;
-use App\Jobs\ReportToLead;
 use App\Jobs\RunSubagent;
 use App\Models\Conversation;
 use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\ToolCall;
 use App\Models\WorkflowRun;
+use App\Operations\TeamRooms;
 use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Models\ConversationMessage;
 
@@ -164,17 +164,15 @@ class Recovery
             ->where('created_at', '>=', $conversation->updated_at)->exists();
 
         $update = $answered
-            ? ['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null, 'report_after_tool_call' => null]
-            : ['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => self::MESSAGE, 'report_after_tool_call' => null];
+            ? ['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]
+            : ['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => self::MESSAGE];
 
         $claimed = DB::table('factory_conversations')->where('id', $id)->where('turn_status', 'thinking')
             ->where('updated_at', $conversation->updated_at)->update($update + ['updated_at' => now()]);
 
-        // A member's turn that the lead was waiting on is still reported, so the lead is never left waiting for good.
-        if ($claimed === 1 && $conversation->parent_conversation_id && $conversation->started_by_user_id) {
-            // The turn began when the conversation was last touched, so the calls before that belong to earlier turns.
-            $before = (int) ToolCall::query()->where('conversation_id', $id)->where('created_at', '<', $conversation->updated_at)->max('id');
-            ReportToLead::dispatch($conversation->id, $conversation->started_by_user_id, $before);
+        // A member's turn that a team conversation was waiting on says so there, so the lead is never left waiting for good.
+        if ($claimed === 1 && ! $answered) {
+            TeamRooms::for($conversation->factoryInstance)->tellFailure($conversation, self::MESSAGE);
         }
 
         return $claimed === 1 ? ($answered ? 'recovered' : 'failed') : null;

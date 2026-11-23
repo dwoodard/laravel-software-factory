@@ -8,6 +8,7 @@ import AppearanceTabs from '@/components/AppearanceTabs.vue';
 import ContextMarkers from '@/components/factory/ContextMarkers.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
+import TeamSettings from '@/components/factory/TeamSettings.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +28,7 @@ import type {
     CronView,
     JobView,
     PreferenceView,
+    RoomSummary,
     PromptSection,
     SettingsPayload,
     SubagentDefaults,
@@ -46,6 +48,14 @@ const props = defineProps<{
     team?: { handle: string; name: string }[];
     prompt?: PromptSection[];
     preferences?: PreferenceView[];
+    collaboration?: { name: string; account: string };
+    rooms?: RoomSummary[];
+    conversationPrompt?: {
+        text: string;
+        custom: boolean;
+        template: string;
+        tokens: number;
+    };
     jobs?: JobView[];
     /** The conversation open on the factory page behind the popup, which Compact now acts on. */
     conversationId?: string | null;
@@ -134,6 +144,15 @@ const visibleTraces = computed(() => {
 
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
+    // The team as a whole: these are the same whichever agent is open.
+    {
+        group: 'Team',
+        items: [
+            ['collaboration', 'Collaboration', 'I'],
+            ['conversations', 'Conversations', 'V'],
+            ['convo', 'Convo Prompt', 'K'],
+        ],
+    },
     // The four things that decide what an agent does: what it remembers, what answers, what it is told, what it can call.
     {
         group: 'Core four',
@@ -164,6 +183,9 @@ const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
 
 const FACTORY_TABS: SettingsTab[] = [
     'agent',
+    'collaboration',
+    'conversations',
+    'convo',
     'model',
     'context',
     'prompt',
@@ -207,6 +229,7 @@ const form = ref({
     force: 90,
     bar: 'inline',
     compaction: true,
+    chatLines: 0,
 });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
@@ -244,6 +267,7 @@ watch(
             force: a.context.force_at_pct,
             bar: a.context.bar,
             compaction: a.context.compaction,
+            chatLines: a.context.chat_lines,
         };
     },
     { immediate: true },
@@ -772,6 +796,7 @@ const err = (key: string) => props.errors[key];
                             saveAgent({
                                 name: form.name,
                                 lane: form.lane || null,
+                                context: { chat_lines: form.chatLines },
                             })
                         "
                     >
@@ -789,6 +814,24 @@ const err = (key: string) => props.errors[key];
                                 maxlength="500"
                                 class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                             />
+                        </label>
+                        <label class="block"
+                            >Chat: lines shown per message (longer messages get
+                            a "Show all" button, here and in team conversations)
+                            <select
+                                v-model.number="form.chatLines"
+                                class="mt-1 block rounded-md border bg-background px-2 py-1"
+                                data-testid="chat-lines"
+                            >
+                                <option :value="0">All lines</option>
+                                <option
+                                    v-for="n in [3, 6, 12, 24, 48]"
+                                    :key="n"
+                                    :value="n"
+                                >
+                                    {{ n }} lines
+                                </option>
+                            </select>
                         </label>
                         <Button type="submit" :disabled="!canManage"
                             >Save</Button
@@ -2173,6 +2216,24 @@ const err = (key: string) => props.errors[key];
                             </li>
                         </ul>
                     </div>
+
+                    <!-- Team: collaboration, conversations, conversation prompt -->
+                    <TeamSettings
+                        v-else-if="
+                            base &&
+                            (tab === 'collaboration' ||
+                                tab === 'conversations' ||
+                                tab === 'convo')
+                        "
+                        :base="base"
+                        :tab="tab"
+                        :can-manage="canManage"
+                        :collaboration="collaboration"
+                        :rooms="rooms"
+                        :conversation-prompt="conversationPrompt"
+                        @refresh="emit('refresh')"
+                        @close="open = false"
+                    />
 
                     <!-- Preferences -->
                     <div v-else-if="tab === 'preferences'" class="space-y-3">
