@@ -4,6 +4,7 @@ namespace App\Operations;
 
 use App\Jobs\ReplyToConversation;
 use App\Jobs\RunSubagent;
+use App\Jobs\TellApprovalAsker;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
@@ -106,21 +107,24 @@ final class FactoryOperations
         }
 
         $this->record($actor, 'approval.decided', "Approval {$approval->id} {$status}");
-        $this->tellAsker($actor, $approval->refresh(), $approve);
+        if (! $this->tellAsker($actor, $approval->refresh(), $approve) && $actor->user) {
+            TellApprovalAsker::dispatch($approval->id, $actor->user->id, $approve)->delay(15);
+        }
     }
 
     /**
      * An approval lets the agent do the thing. It does not do it: the agent has to make the call again. So the
      * conversation that asked is told the decision, in the name of the person who made it, and the agent carries on
-     * by itself. When that conversation is busy or gone, nothing is sent and the person can tell the agent.
+     * by itself. When that conversation is gone, nothing is sent. When it is still answering, nothing is sent yet and
+     * this returns false, so the caller can try again once the answer has ended.
      */
-    private function tellAsker(Actor $actor, ApprovalRequest $approval, bool $approved): void
+    public function tellAsker(Actor $actor, ApprovalRequest $approval, bool $approved): bool
     {
         /** @var array<string, mixed> $asked */
         $asked = (array) $approval->requested_action;
         $conversation = isset($asked['conversation']) ? $this->factory->conversations()->whereKey((string) $asked['conversation'])->first() : null;
         if (! $conversation || ! $actor->user) {
-            return;
+            return true;
         }
 
         $what = isset($asked['tool']) ? " ({$asked['tool']} with the same arguments)" : '';
@@ -129,8 +133,11 @@ final class FactoryOperations
                 ? "[Automatic message: I approved request {$approval->id}: {$approval->summary}. Make the same tool call again now{$what}, then tell me what changed.]"
                 : "[Automatic message: I denied request {$approval->id}: {$approval->summary}. Do not ask for it again unless I say so.]");
         } catch (OperationException) {
-            // The agent is still answering. It is told the request needs approval, and the person can say it is decided.
+            // The agent is still answering, most often the very answer it asked in.
+            return false;
         }
+
+        return true;
     }
 
     // --- pages ---------------------------------------------------------------------------------------------

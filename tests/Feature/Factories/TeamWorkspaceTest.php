@@ -1,6 +1,7 @@
 <?php
 
 use App\Agents\FactoryAgent;
+use App\Jobs\TellApprovalAsker;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\Project;
@@ -19,6 +20,7 @@ use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Ai\Models\ConversationMessage;
@@ -297,4 +299,29 @@ test('deciding an approval tells the conversation that asked, so the agent makes
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$again['approval_id']}/decide", ['decision' => 'deny'])->assertSessionHasNoErrors();
     expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->orderByDesc('id')->value('content'))->toContain("I denied request {$again['approval_id']}")
         ->and($factory->pages()->count())->toBe(2);
+});
+
+test('an approval decided while the agent is still answering is told to it once that answer has ended', function () {
+    [$owner, $factory] = workspaceFactory();
+    $ops = FactoryOperations::for($factory);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+    $folder = $ops->pageCreate(Actor::human($owner), ['title' => 'Old', 'kind' => 'folder']);
+    $ops->pageCreate(Actor::human($owner), ['title' => 'Inside', 'html' => 'x', 'parent_id' => $folder->id]);
+    $asked = app(ToolExecutor::class)->execute(ToolRegistry::find('delete_page'), new ToolContext($factory, $factory->lead(), $conversation, $owner), ['id' => $folder->id]);
+
+    // The agent asked and is still finishing that same answer when the person approves.
+    $conversation->update(['turn_status' => 'thinking']);
+    Queue::fake([TellApprovalAsker::class]);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$asked['approval_id']}/decide", ['decision' => 'approve'])->assertSessionHasNoErrors();
+
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->count())->toBe(0);
+    Queue::assertPushed(TellApprovalAsker::class, fn (TellApprovalAsker $job) => $job->approvalId === $asked['approval_id'] && $job->approved);
+
+    // Still answering: the job waits. Once the answer has ended, the agent is told.
+    $job = new TellApprovalAsker($asked['approval_id'], $owner->id, true);
+    expect($job->tell())->toBeFalse();
+    $conversation->update(['turn_status' => 'idle']);
+    FactoryAgent::fake(['Done.']);
+    expect($job->tell())->toBeTrue()
+        ->and(ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->value('content'))->toContain("I approved request {$asked['approval_id']}");
 });
