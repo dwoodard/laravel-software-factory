@@ -80,7 +80,7 @@ final class MessageTeamMember implements FactoryTool
             throw new \RuntimeException('Work can only be handed to a member from a conversation with a person, or from a run.');
         }
 
-        $conversation = $ops->teamMessage(Actor::agent($context->agent), $member, $input['message'], null, $ops->runPerson($context->stepRun));
+        $conversation = $ops->teamMessage(Actor::agent($context->agent), $member, $input['message'], null, $ops->runPerson($context->stepRun), false, $ops->runJob($context->stepRun));
 
         return ['member' => $member->handle, 'conversation' => $conversation->id, 'status' => 'working', 'note' => 'Handed over. This run has no conversation, so the answer will not come back to you: it stays in that conversation with the member. Do not wait for it, and do not say what the member found.'];
     }

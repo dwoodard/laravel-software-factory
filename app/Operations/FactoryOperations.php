@@ -8,6 +8,7 @@ use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\CronJob;
+use App\Models\CronRun;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\StepRun;
@@ -600,10 +601,11 @@ final class FactoryOperations
      * once: the member answers in its own turn and the answer is reported to the lead's conversation. With $fresh the
      * lead starts a new conversation with the member, for work that has nothing to do with the last.
      *
-     * A run (a scheduled job, or a work item someone started) has no conversation, so $from is null. Each handoff from
-     * a run opens a conversation of its own for the member, and the answer stays there: the run is over before it exists.
+     * A run (a scheduled job, or a work item someone started) has no conversation, so $from is null, and the answer
+     * stays with the member: the run is over before it exists. Every run of a scheduled job hands into the same
+     * conversation with a member, so the member remembers its last run. Any other run opens a new one each time.
      */
-    public function teamMessage(Actor $actor, Agent $member, string $message, ?Conversation $from, User $user, bool $fresh = false): Conversation
+    public function teamMessage(Actor $actor, Agent $member, string $message, ?Conversation $from, User $user, bool $fresh = false, ?CronJob $job = null): Conversation
     {
         $lead = $actor->agent;
         if (! $lead?->isLead()) {
@@ -624,13 +626,20 @@ final class FactoryOperations
             throw new OperationException('denied', "A team may make {$max} handoffs per hour. ".($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.'));
         }
 
-        $conversation = $from && ! $fresh ? $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('updated_at')->orderByDesc('created_at')->first() : null;
+        $mine = $this->factory->conversations()->where('agent_id', $member->id);
+        $conversation = match (true) {
+            $from !== null => $fresh ? null : $mine->where('parent_conversation_id', $from->id)->orderByDesc('updated_at')->orderByDesc('created_at')->first(),
+            $job !== null => $mine->whereNull('parent_conversation_id')->where('cron_job_id', $job->id)->orderByDesc('created_at')->first(),
+            default => null,
+        };
         if (! $conversation) {
-            $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from?->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
+            $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from?->id, 'cron_job_id' => $from ? null : $job?->id, 'started_by_user_id' => $user->id, 'title' => Str::limit($job && ! $from ? "Scheduled: {$job->name}" : self::plainTitle($message), 60)]);
             app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
         }
 
-        $this->claimTurn($conversation, $message, "{$member->handle} is still working on the last handoff. Its answer will arrive as a message.");
+        $this->claimTurn($conversation, $message, $from
+            ? "{$member->handle} is still working on the last handoff. Its answer will arrive as a message."
+            : "{$member->handle} is still working on what the last run of this job handed it, so nothing was handed over this time. Say so in your answer.");
         ReplyToConversation::dispatch($conversation->id, $user->id, sprintf($from ? self::HANDOFF : self::HANDOFF_FROM_RUN, $lead->name)."\n".$message, [], true);
         $this->record($actor, 'team.handoff', "Handed to {$member->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
 
@@ -646,6 +655,15 @@ final class FactoryOperations
         return User::query()->find($step->workflowRun?->requested_by_user_id)
             ?? $this->factory->project->members()->wherePivot('role', 'owner')->orderBy('factory_project_user.created_at')->orderBy('users.id')->first()
             ?? throw new OperationException('invalid', 'This project has no owner, so there is nobody for the member to work for. Say so in your answer.');
+    }
+
+    /** The scheduled job a run was fired by, or null for a run a person started. */
+    public function runJob(StepRun $step): ?CronJob
+    {
+        $itemId = $step->workflowRun?->work_item_id;
+        $jobId = $itemId ? CronRun::query()->where('work_item_id', $itemId)->value('cron_job_id') : null;
+
+        return $jobId ? $this->factory->cronJobs()->whereKey($jobId)->first() : null;
     }
 
     // --- agent settings ------------------------------------------------------------------------------------

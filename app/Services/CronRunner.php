@@ -42,8 +42,10 @@ class CronRunner
 
         $factory = $job->factoryInstance;
         $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt]);
+        // The run is told its work item before the work starts, so the work can tell which job fired it.
+        $run->update(['work_item_id' => $item->id]);
         $started = $this->start->handle($item, null);
-        $run->update(['work_item_id' => $item->id, 'status' => $started ? 'fired' : 'no-agent']);
+        $run->update(['status' => $started ? 'fired' : 'no-agent']);
         $job->update(['last_run_at' => now()]);
         Activity::record($factory, 'cron.fired', "Scheduled job \"{$job->name}\" fired", null, "work-item:{$item->id}");
 

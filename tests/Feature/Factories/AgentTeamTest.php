@@ -558,7 +558,7 @@ test('a scheduled job lets the lead hand work to a member, whose answer stays in
         ->and(ToolCall::query()->where('tool', 'message_team_member')->sole()->status)->toBe('completed')
         ->and($factory->events()->where('kind', 'team.handoff')->where('subject', "conversation:{$handoff->id}")->count())->toBe(1)
         ->and(ConversationMessage::query()->where('conversation_id', $handoff->id)->where('role', 'assistant')->value('content'))->toBe('The overview page is updated.')
-        ->and(StepRun::query()->sole()->output['text'])->toBe('Handed to docs.');
+        ->and(StepRun::query()->firstOrFail()->output['text'])->toBe('Handed to docs.');
 
     FactoryAgent::assertPrompted(fn ($prompt) => str_contains($prompt->prompt, 'in a run with no person watching') && str_contains($prompt->prompt, 'Update your overview page.'));
 
@@ -568,14 +568,21 @@ test('a scheduled job lets the lead hand work to a member, whose answer stays in
         ->where('conversation.messages.0.author', 'Lead (lead, from a run)')->where('conversation.messages.0.content', 'Update your overview page.'));
 
     // A run has nobody watching, so the lead cannot grow the team there.
-    expect(app(ToolExecutor::class)->execute(ToolRegistry::find('add_team_member'), new ToolContext($factory, $lead, stepRun: StepRun::query()->sole()), ['name' => 'Docs', 'lane' => 'x'])['error'])->toContain('only be added in a conversation with a person')
+    expect(app(ToolExecutor::class)->execute(ToolRegistry::find('add_team_member'), new ToolContext($factory, $lead, stepRun: StepRun::query()->firstOrFail()), ['name' => 'Docs', 'lane' => 'x'])['error'])->toContain('only be added in a conversation with a person')
         ->and($factory->agents()->count())->toBe(2);
 
-    // The next run opens another conversation, and the hourly limit still holds.
-    config(['factory.team.max_handoffs_per_hour' => 2]);
-    $step = StepRun::query()->sole();
+    // The next run of the same job continues that conversation, so the member remembers its last run.
+    expect(app(CronRunner::class)->fire($job, now()->addMinute()->format('Y-m-d H:i')))->toBeTrue()
+        ->and(Conversation::query()->where('agent_id', $member->id)->count())->toBe(1)
+        ->and($handoff->fresh()->cron_job_id)->toBe($job->id)->and($handoff->fresh()->title)->toBe('Scheduled: Overview')
+        ->and(ConversationMessage::query()->where('conversation_id', $handoff->id)->where('role', 'assistant')->count())->toBe(2);
+
+    // A run that no job fired opens a conversation of its own each time, and the hourly limit still holds.
+    $step = StepRun::query()->orderBy('id')->firstOrFail();
+    DB::table('factory_cron_runs')->delete();
+    config(['factory.team.max_handoffs_per_hour' => 3]);
     expect(handOffFromRun($lead, $step))->toHaveKey('conversation')
-        ->and(handOffFromRun($lead, $step)['error'])->toContain('2 handoffs per hour')
+        ->and(handOffFromRun($lead, $step)['error'])->toContain('3 handoffs per hour')
         ->and(Conversation::query()->where('agent_id', $member->id)->count())->toBe(2);
 });
 
