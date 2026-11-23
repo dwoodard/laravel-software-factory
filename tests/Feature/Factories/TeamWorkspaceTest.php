@@ -278,3 +278,37 @@ test('a person switches an agent to another harness and model in one step, and b
     $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'laravel-ai', 'provider' => 'ollama', 'model' => 'small'])->assertSessionHasNoErrors();
     expect([$lead->fresh()->runtime, $lead->fresh()->provider, $lead->fresh()->model])->toBe(['laravel-ai', 'ollama', 'small']);
 });
+
+test('deciding an approval tells the conversation that asked, so the agent makes the call again by itself', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $ops = FactoryOperations::for($factory);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+    $folder = $ops->pageCreate(Actor::human($owner), ['title' => 'Old', 'kind' => 'folder']);
+    $ops->pageCreate(Actor::human($owner), ['title' => 'Inside', 'html' => 'x', 'parent_id' => $folder->id]);
+    $context = new ToolContext($factory, $lead, $conversation, $owner);
+
+    $asked = app(ToolExecutor::class)->execute(ToolRegistry::find('delete_page'), $context, ['id' => $folder->id]);
+    expect($asked['approval_required'])->toBeTrue();
+
+    // The agent's next turn is the automatic message, and in it the agent makes the same call, which now goes through.
+    FactoryAgent::fake(function ($prompt) use ($context, $folder) {
+        $done = app(ToolExecutor::class)->execute(ToolRegistry::find('delete_page'), $context, ['id' => $folder->id]);
+
+        return 'Deleted '.($done['deleted'] ?? 0).' items.';
+    });
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$asked['approval_id']}/decide", ['decision' => 'approve'])->assertSessionHasNoErrors();
+
+    $messages = ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('id')->pluck('content', 'role');
+    expect($messages['user'])->toContain("I approved request {$asked['approval_id']}")->toContain('delete_page with the same arguments')
+        ->and($messages['assistant'])->toBe('Deleted 2 items.')->and($factory->pages()->count())->toBe(0);
+
+    // A denial is told too, and nothing is done.
+    $second = $ops->pageCreate(Actor::human($owner), ['title' => 'Keep', 'kind' => 'folder']);
+    $ops->pageCreate(Actor::human($owner), ['title' => 'Inside', 'html' => 'x', 'parent_id' => $second->id]);
+    $again = app(ToolExecutor::class)->execute(ToolRegistry::find('delete_page'), $context, ['id' => $second->id]);
+    FactoryAgent::fake(['Understood. I will leave it.']);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$again['approval_id']}/decide", ['decision' => 'deny'])->assertSessionHasNoErrors();
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->orderByDesc('id')->value('content'))->toContain("I denied request {$again['approval_id']}")
+        ->and($factory->pages()->count())->toBe(2);
+});

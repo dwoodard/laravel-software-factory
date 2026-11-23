@@ -77,7 +77,11 @@ test('a CLI lead changes a member with its tool, and a runtime change waits for 
     $asked = json_decode(rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'runtime' => 'claude-cli']])['result']['content'][0]['text'], true);
     expect($asked['approval_required'])->toBeTrue()->and($asked['summary'])->toContain('from laravel-ai to claude-cli')->and($member->fresh()->runtime)->toBe('laravel-ai');
 
+    // Approving tells the conversation that asked, so the lead carries on by itself. Here its CLI only acknowledges.
+    Process::fake(['*' => Process::result(json_encode(['type' => 'result', 'subtype' => 'success', 'is_error' => false, 'result' => 'Noted.', 'session_id' => 'c-1', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]]))]);
     FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
+    Process::assertRan(fn ($process) => str_contains((string) $process->input, "I approved request {$asked['approval_id']}") && str_contains((string) $process->input, 'update_team_member with the same arguments'));
+    expect(ApprovalRequest::query()->findOrFail($asked['approval_id'])->requested_action)->toMatchArray(['tool' => 'update_team_member', 'asked_by' => 'Lead', 'conversation' => $conversation->id]);
     rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'runtime' => 'claude-cli']]);
     expect($member->fresh()->runtime)->toBe('claude-cli');
 
