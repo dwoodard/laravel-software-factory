@@ -246,10 +246,18 @@ test('a lead on a CLI is told who is on the team and how each runs, and that it 
     FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
 
     $facts = $lead->fresh()->teamFacts();
-    expect($facts)->toContain('- lead (Lead), the lead: runs on claude-cli, model haiku')
+    expect($facts)->toContain('Your team right now')->toContain('- lead (Lead), the lead: runs on claude-cli, model haiku')
         ->toContain('- docs (Docs), a member: runs on the factory agent, model ollama small. Lane: Writes the docs.')
         ->toContain('cannot hand work to a member');
 
-    $instructions = (new ReflectionMethod(CliRuntime::class, 'instructions'))->invoke(app(ClaudeCliRuntime::class), $lead->fresh());
-    expect($instructions)->toContain('runs on claude-cli, model haiku')->not->toContain('message_team_member in that same turn');
+    // It goes with every message, because a resumed CLI session keeps the instructions it started with.
+    $withTeam = new ReflectionMethod(CliRuntime::class, 'withTeam');
+    $sent = $withTeam->invoke(app(ClaudeCliRuntime::class), $lead->fresh(), 'Who is on the team?');
+    expect($sent)->toContain('runs on claude-cli, model haiku')->toEndWith("\n\nWho is on the team?")->not->toContain('message_team_member in that same turn');
+
+    // A member's message is sent as written, and so is a lead's that has nobody on its team.
+    $member = $factory->agents()->where('handle', 'docs')->firstOrFail();
+    [, $alone] = workspaceFactory();
+    expect($withTeam->invoke(app(ClaudeCliRuntime::class), $member, 'Hello'))->toBe('Hello')
+        ->and($withTeam->invoke(app(ClaudeCliRuntime::class), $alone->lead(), 'Hello'))->toBe('Hello');
 });

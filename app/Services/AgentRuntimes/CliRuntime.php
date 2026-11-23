@@ -31,10 +31,24 @@ abstract class CliRuntime implements AgentRuntime
     /** The agent's own instructions, then what it is and is not able to do here. */
     final protected function instructions(Agent $agent): string
     {
-        // A member is told its lane. The lead's team rules are about tools a CLI agent does not have, so it is told who is on the team and that it cannot hand work over from here.
-        $team = ! $agent->exists ? '' : "\n\n".($agent->isLead() ? $agent->teamFacts() : $agent->teamRules());
+        // A member is told its lane. The lead's team rules are about tools a CLI agent does not have, so it gets none here: it is told who is on the team with each message (see withTeam).
+        $team = $agent->exists && ! $agent->isLead() ? "\n\n".$agent->teamRules() : '';
 
         return trim(trim((string) $agent->instructions).$team."\n\n".self::NOTE);
+    }
+
+    /**
+     * A lead's message with the team as it is now put in front of it. It goes with every message and not in the
+     * instructions, because a CLI session that is resumed keeps the instructions it started with: a team that changed,
+     * or a conversation begun before the lead was told about its team, would never see the list otherwise.
+     * Only what is sent to the CLI carries it. The stored message is what the person wrote.
+     */
+    final protected function withTeam(Agent $agent, string $message): string
+    {
+        // A lead with nobody on its team has nothing to be told.
+        return $agent->exists && $agent->isLead() && Agent::query()->where('factory_id', $agent->factory_id)->whereKeyNot($agent->id)->exists()
+            ? "[Note from the factory, not from the person. Use it to answer questions about your team. It is correct even where it differs from what you said earlier.\n{$agent->teamFacts()}]\n\n{$message}"
+            : $message;
     }
 
     /** The command a person runs in a terminal, as the server user, to sign this CLI in. */
@@ -138,7 +152,7 @@ abstract class CliRuntime implements AgentRuntime
 
         try {
             $process = Process::path($directory)->env($this->environment())->timeout((int) config("factory.{$this->configKey()}.timeout_seconds"))
-                ->input($this->prompt($agent, $message, $session, $images))->run($this->command($agent, $session, $images, $persist));
+                ->input($this->prompt($agent, $this->withTeam($agent, $message), $session, $images))->run($this->command($agent, $session, $images, $persist));
         } catch (ProcessTimedOutException) {
             throw new RuntimeException($this->name().' took too long and was stopped.');
         }
