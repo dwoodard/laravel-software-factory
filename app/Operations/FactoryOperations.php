@@ -518,7 +518,7 @@ final class FactoryOperations
     }
 
     /**
-     * Change a member: its name, lane, prompt, model or reasoning, and which tools it has. The lead tunes members with
+     * Change a member: its name, lane, prompt, runtime, model or reasoning, and which tools it has. The lead tunes members with
      * this, and uses its own settings tool for itself. Switching a tool off is free. Switching one on gives the member a
      * new ability, so an agent needs a person's approval for exactly that list, and the team tools are never given to a member.
      *
@@ -553,11 +553,17 @@ final class FactoryOperations
             $this->requireApproval($actor, "team.tools {$member->id} ".implode(',', $new), "Give {$member->name} ({$member->handle}) the tools: ".implode(', ', $new));
         }
 
-        $settings = array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning']));
+        // A runtime change goes through the same check as an agent changing its own: a person approves that exact switch.
+        $settings = array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning', 'runtime']));
         // A prompt the lead wrote is usually a few lines. The shared rules about tools and honesty are kept under it.
         if ($actor->isAgent() && filled($settings['instructions'] ?? null) && ! str_contains($settings['instructions'], 'How you work:')) {
             $settings['instructions'] = trim($settings['instructions'])."\n".AgentPresets::groundRules();
         }
+
+        // Asked for here and not inside the transaction below, where a refusal would also undo the request for approval.
+        $switching = isset($settings['runtime']) && $settings['runtime'] !== $member->runtime;
+        $switching && $this->agentSettingsUpdate($actor, $member, ['runtime' => $settings['runtime']]);
+        unset($settings['runtime']);
 
         DB::transaction(function () use ($actor, $member, $settings, $new, $off, $known) {
             $settings && $this->agentSettingsUpdate($actor, $member, $settings);
@@ -568,7 +574,7 @@ final class FactoryOperations
         });
         ($new || $off) && $this->record($actor, 'team.tools', "Tools changed for {$member->handle}".($new ? ', on: '.implode(', ', $new) : '').($off ? ', off: '.implode(', ', $off) : ''), "agent:{$member->id}");
 
-        return ['updated' => array_keys($settings), 'tools_on' => $new, 'tools_off' => $off];
+        return ['updated' => [...array_keys($settings), ...($switching ? ['runtime'] : [])], 'tools_on' => $new, 'tools_off' => $off];
     }
 
     /**
@@ -722,7 +728,7 @@ final class FactoryOperations
 
         // Asked first, so a refused or pending switch changes nothing else in the same call.
         if (isset($data['runtime']) && $data['runtime'] !== $agent->runtime) {
-            $this->requireApproval($actor, "agent.runtime {$agent->id} {$data['runtime']}", "Switch agent \"{$agent->name}\" from {$agent->runtime} to {$data['runtime']}".($data['runtime'] === 'laravel-ai' ? '' : '. It will run read-only without the factory tools, and only a person can switch it back'));
+            $this->requireApproval($actor, "agent.runtime {$agent->id} {$data['runtime']}", "Switch agent \"{$agent->name}\" from {$agent->runtime} to {$data['runtime']}".($data['runtime'] === 'laravel-ai' ? '' : ($data['runtime'] === 'claude-cli' ? '. Its own file tools only read, and it keeps the factory tools that are switched on for it' : '. It will run read-only without the factory tools, and only a person can switch it back')));
         }
 
         if (($data['force_at_pct'] ?? $current['force_at_pct']) <= ($data['compact_at_pct'] ?? $current['compact_at_pct'])) {

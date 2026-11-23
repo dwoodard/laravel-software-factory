@@ -47,10 +47,10 @@ final class Agent extends Model implements ProjectScoped
     }
 
     /**
-     * The team as plain facts, for a lead that runs on a CLI. It has none of the team tools there, so it cannot hand
-     * work over, but it can still say who is on the team and how each one runs.
+     * The team as plain facts, for a lead that runs on a CLI: who is on the team and how each one runs, and whether the
+     * lead has its team tools there ($canAct) or can only answer questions about the team.
      */
-    public function teamFacts(): string
+    public function teamFacts(bool $canAct = false): string
     {
         $line = fn (self $a) => "- {$a->handle} ({$a->name}), ".($a->isLead() ? 'the lead' : 'a member').': runs on '
             .($a->runtime === 'laravel-ai' ? 'the factory agent, model '.($a->provider ?: config('factory.default_provider')).' '.($a->model ?: config('factory.default_model')) : "{$a->runtime}, model ".($a->model ?: 'the CLI default'))
@@ -58,7 +58,9 @@ final class Agent extends Model implements ProjectScoped
         $team = self::query()->where('factory_id', $this->factory_id)->orderByRaw('role = ? desc', [self::LEAD])->orderBy('id')->get();
 
         return "Your team right now: you are \"{$this->handle}\" ({$this->name}), the lead.\n".$team->map($line)->implode("\n")
-            ."\nYou run on a CLI, which has no team tools: you cannot hand work to a member, add one or read their conversations from here. When the person asks for that, say so and say that switching you to the factory agent in Settings, Harness gives you those tools. Answer questions about who is on the team from the list above.";
+            ."\n".($canAct
+                ? 'You run on a CLI and have your team tools through the factory tool server: hand work to a member with message_team_member, and change a member with update_team_member. Call list_team for the tools each member has.'
+                : 'You run on a CLI and none of the team tools are switched on for you: you cannot hand work to a member, add one or change one from here. When the person asks for that, say so and say that a project owner can switch the team tools on for you in Settings, Tools. Answer questions about who is on the team from the list above.');
     }
 
     /**

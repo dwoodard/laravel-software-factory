@@ -88,6 +88,19 @@ final class ToolRegistry
         }
     }
 
+    /**
+     * A tool's arguments as a JSON Schema object, for a client that is told its tools in that form.
+     *
+     * @return array<string, mixed>
+     */
+    public static function inputSchema(FactoryTool $tool): array
+    {
+        $properties = self::describe($tool);
+        $required = array_values(array_map(fn (array $p) => $p['name'], array_filter(self::params($tool), fn (array $p) => $p['required'])));
+
+        return ['type' => 'object', 'properties' => $properties === [] ? (object) [] : $properties] + ($required === [] ? [] : ['required' => $required]);
+    }
+
     /** @return list<array{name: string, type: string, required: bool}> */
     private static function params(FactoryTool $tool): array
     {

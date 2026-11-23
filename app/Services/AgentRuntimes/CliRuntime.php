@@ -7,7 +7,9 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\StepRun;
 use App\Models\User;
+use App\Services\AgentToolServer;
 use App\Services\ImageUploads;
+use App\Tools\FactoryTool;
 use App\Workspaces\Workspace;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\DB;
@@ -28,13 +30,22 @@ abstract class CliRuntime implements AgentRuntime
     /** Told to every CLI agent. Without it a model tries to reach the factory from its sandbox and invents commands when that fails. */
     private const NOTE = 'You run as a read-only command line agent inside a software factory. You have no factory tools, no network and no way to change your own settings, so do not try to reach the factory server or run its commands. If someone asks you to switch your model or runtime, tell them to use the model dropdown under the message box, or Settings, Model.';
 
+    /** Told to a CLI agent that was given factory tools for this turn. */
+    private const NOTE_WITH_TOOLS = 'You run as a command line agent inside a software factory. Your own file tools only read. To act on the factory, call your factory tools: they come from the "factory" tool server and their names start with mcp__factory__. They are the only way to reach the factory, so do not try to run its commands or reach its server any other way. When a tool says a person must approve, tell the person and wait.';
+
     /** The agent's own instructions, then what it is and is not able to do here. */
     final protected function instructions(Agent $agent): string
     {
         // A member is told its lane. The lead's team rules are about tools a CLI agent does not have, so it gets none here: it is told who is on the team with each message (see withTeam).
         $team = $agent->exists && ! $agent->isLead() ? "\n\n".$agent->teamRules() : '';
 
-        return trim(trim((string) $agent->instructions).$team."\n\n".self::NOTE);
+        $tools = $this->toolsFor($agent);
+        // A lead with its team tools is told how to run the team, as on the factory agent.
+        if ($agent->exists && $agent->isLead() && isset($tools['message_team_member'])) {
+            $team = "\n\n".$agent->teamRules();
+        }
+
+        return trim(trim((string) $agent->instructions).$team."\n\n".($tools === [] ? self::NOTE : self::NOTE_WITH_TOOLS));
     }
 
     /**
@@ -45,11 +56,31 @@ abstract class CliRuntime implements AgentRuntime
      */
     final protected function withTeam(Agent $agent, string $message): string
     {
+        $tools = $this->toolsFor($agent);
+        $notes = [];
+        // A conversation that began before the agent had tools was told it has none, and still believes it.
+        $tools !== [] && $notes[] = 'You have factory tools in this turn, whatever you were told earlier: '.implode(', ', array_keys($tools)).'. Their names start with mcp__factory__.';
         // A lead with nobody on its team has nothing to be told.
-        return $agent->exists && $agent->isLead() && Agent::query()->where('factory_id', $agent->factory_id)->whereKeyNot($agent->id)->exists()
-            ? "[Note from the factory, not from the person. Use it to answer questions about your team. It is correct even where it differs from what you said earlier.\n{$agent->teamFacts()}]\n\n{$message}"
-            : $message;
+        if ($agent->exists && $agent->isLead() && Agent::query()->where('factory_id', $agent->factory_id)->whereKeyNot($agent->id)->exists()) {
+            $notes[] = $agent->teamFacts(isset($tools['message_team_member']));
+        }
+
+        return $notes === [] ? $message : "[Note from the factory, not from the person. It is correct even where it differs from what you said earlier.\n".implode("\n", $notes)."]\n\n{$message}";
     }
+
+    /**
+     * The factory tools this runtime can hand the agent for a turn. None unless the CLI can be started with a tool
+     * server, which each subclass says for itself.
+     *
+     * @return array<string, FactoryTool>
+     */
+    protected function toolsFor(Agent $agent): array
+    {
+        return [];
+    }
+
+    /** The token of the grant for the turn in progress, for a subclass that starts its CLI with the tool server. */
+    protected ?string $toolToken = null;
 
     /** The command a person runs in a terminal, as the server user, to sign this CLI in. */
     abstract public function signInCommand(): string;
@@ -117,14 +148,14 @@ abstract class CliRuntime implements AgentRuntime
 
     final public function run(Agent $agent, string $input, ?StepRun $step = null): string
     {
-        return $this->execute($agent, $input, null, [], persist: false)['text'];
+        return $this->execute($agent, $input, null, [], persist: false, step: $step)['text'];
     }
 
     final public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
     {
         $conversation = Conversation::query()->findOrFail($conversationId);
 
-        $result = $this->execute($agent, $message, $this->savedSession($conversation), array_map(ImageUploads::absolute(...), $images), persist: true);
+        $result = $this->execute($agent, $message, $this->savedSession($conversation), array_map(ImageUploads::absolute(...), $images), persist: true, conversation: $conversation, user: $user);
         $this->store($conversation, $agent, $user, $message, $images, $result);
 
         return $result['text'];
@@ -145,16 +176,24 @@ abstract class CliRuntime implements AgentRuntime
      * @param  list<string>  $images  absolute paths
      * @return array{text: string, session: ?string, usage: array<string, int>}
      */
-    private function execute(Agent $agent, string $message, ?string $session, array $images, bool $persist): array
+    private function execute(Agent $agent, string $message, ?string $session, array $images, bool $persist, ?Conversation $conversation = null, ?User $user = null, ?StepRun $step = null): array
     {
         $workspace = Workspace::for($agent->factoryInstance->project);
         $directory = $workspace->exists() ? $workspace->root : $this->emptyDirectory();
+
+        $seconds = (int) config("factory.{$this->configKey()}.timeout_seconds");
+        // The agent's factory tools are open for this turn only, and closed again however it ends.
+        $this->toolToken = $this->toolsFor($agent) === [] ? null : AgentToolServer::grant($agent, $conversation, $user, $step, $seconds + 60);
 
         try {
             $process = Process::path($directory)->env($this->environment())->timeout((int) config("factory.{$this->configKey()}.timeout_seconds"))
                 ->input($this->prompt($agent, $this->withTeam($agent, $message), $session, $images))->run($this->command($agent, $session, $images, $persist));
         } catch (ProcessTimedOutException) {
             throw new RuntimeException($this->name().' took too long and was stopped.');
+        } finally {
+            $this->toolToken && AgentToolServer::revoke($this->toolToken);
+            $this->toolToken = null;
+            $this->afterTurn();
         }
 
         return $this->parse($process->output(), $process->successful(), $process->errorOutput());
@@ -172,6 +211,9 @@ abstract class CliRuntime implements AgentRuntime
 
         return ['PATH' => implode(':', array_unique([...explode(':', (string) getenv('PATH')), ...$extra]))];
     }
+
+    /** Clean up anything a subclass made for the turn. */
+    protected function afterTurn(): void {}
 
     private function emptyDirectory(): string
     {

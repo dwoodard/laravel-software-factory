@@ -48,6 +48,7 @@ final class UpdateTeamMember implements FactoryTool
             'provider' => $schema->string()->description('The model provider, from list_models.'),
             'model' => $schema->string()->description('The model, from list_models.'),
             'reasoning' => $schema->string()->enum(['low', 'medium', 'high'])->description('How much the member thinks.'),
+            'runtime' => $schema->string()->enum(['laravel-ai', 'codex-cli', 'claude-cli'])->description('How the member runs: laravel-ai is the factory agent, the others are command line agents. A person must approve a change.'),
             'enable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch on for the member. A person must approve this.'),
             'disable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch off for the member.'),
         ];
@@ -64,6 +65,7 @@ final class UpdateTeamMember implements FactoryTool
             'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
             'model' => ['sometimes', 'nullable', 'string', 'max:255'],
             'reasoning' => ['sometimes', 'nullable', Rule::in(['low', 'medium', 'high'])],
+            'runtime' => ['sometimes', Rule::in(['laravel-ai', 'codex-cli', 'claude-cli'])],
             'enable_tools' => ['sometimes', 'array', 'max:30'],
             'enable_tools.*' => ['string', 'max:100'],
             'disable_tools' => ['sometimes', 'array', 'max:30'],
@@ -81,7 +83,7 @@ final class UpdateTeamMember implements FactoryTool
             throw new \RuntimeException('A subagent cannot change the team.');
         }
         if (count($input) < 2) {
-            throw new \RuntimeException('Say what to change: lane, instructions, name, provider, model, reasoning, enable_tools or disable_tools.');
+            throw new \RuntimeException('Say what to change: lane, instructions, name, runtime, provider, model, reasoning, enable_tools or disable_tools.');
         }
 
         $ops = FactoryOperations::for($context->factory);
