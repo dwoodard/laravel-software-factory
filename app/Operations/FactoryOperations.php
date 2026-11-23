@@ -857,7 +857,7 @@ final class FactoryOperations
 
     // --- theme ---------------------------------------------------------------------------------------------
 
-    public const THEMES = ['default', 'midnight', 'deep-ocean', 'neon-blue', 'light-green', 'sunset'];
+    public const THEMES = ['default', 'midnight', 'deep-ocean', 'neon-blue', 'light-green', 'sunset', 'forest'];
 
     /**
      * A theme belongs to one agent, so a person can tell at a glance which agent they are on. A person sets it for the

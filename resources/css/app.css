@@ -323,6 +323,42 @@
     --chart-5: #5cc8c0;
 }
 
+[data-theme='forest'] {
+    color-scheme: dark;
+    --background: #0d1610;
+    --foreground: #eaf5ea;
+    --card: #132018;
+    --card-foreground: #eaf5ea;
+    --popover: #132018;
+    --popover-foreground: #eaf5ea;
+    --primary: #2fae5e;
+    --primary-foreground: #04180c;
+    --secondary: #1a2b1f;
+    --secondary-foreground: #eaf5ea;
+    --muted: #1a2b1f;
+    --muted-foreground: #9db8a5;
+    --accent: #1a2b1f;
+    --accent-foreground: #eaf5ea;
+    --border: #2c4633;
+    --input: #2c4633;
+    --ring: #2fae5e;
+    --sidebar: #132018;
+    --sidebar-foreground: #eaf5ea;
+    --sidebar-border: #2c4633;
+    --sidebar-primary: #2fae5e;
+    --sidebar-primary-foreground: #04180c;
+    --sidebar-accent: #203828;
+    --sidebar-accent-foreground: #eaf5ea;
+    --sidebar-ring: #2fae5e;
+    --destructive: #ff4f5e;
+    --destructive-foreground: #ffffff;
+    --chart-1: #2fae5e;
+    --chart-2: #3d8fbd;
+    --chart-3: #d9a21b;
+    --chart-4: #8a5cc2;
+    --chart-5: #d9573b;
+}
+
 /* neon-blue glow on highlights: primary buttons, focus rings, badges, selected text. */
 [data-theme='neon-blue'] [data-slot='button'].bg-primary,
 [data-theme='neon-blue'] [data-slot='badge'].bg-primary {

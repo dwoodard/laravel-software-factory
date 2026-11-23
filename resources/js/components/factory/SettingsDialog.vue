@@ -2366,6 +2366,7 @@ const err = (key: string) => props.errors[key];
                                         'neon-blue',
                                         'light-green',
                                         'sunset',
+                                        'forest',
                                     ]"
                                     :key="t"
                                     size="sm"
