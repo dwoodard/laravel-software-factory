@@ -75,8 +75,13 @@ class FactorySettingsController extends Controller
     {
         Gate::authorize('view', $factory);
 
+        $agent = SelectedAgent::for($request, $factory);
+        // The popup steps from one agent to the next with ?m=. Remembering it makes the next save act on the agent shown.
+        $agent && $request->query('m') && SelectedAgent::remember($request, $factory, $agent);
+
         return response()->json([
-            'settings' => self::payload($factory, SelectedAgent::for($request, $factory)),
+            'settings' => self::payload($factory, $agent),
+            'team' => FactoryOperations::for($factory)->team()->map(fn (Agent $a) => ['handle' => $a->handle, 'name' => $a->name])->values(),
             'approvals' => FactoryController::approvalsPayload($factory),
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),

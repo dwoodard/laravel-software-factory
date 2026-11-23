@@ -54,6 +54,7 @@ export const HOTKEYS: [string, string][] = [
     ['/', 'Go to the message box'],
     ['Cmd+, or ,', 'Open settings (Ctrl+, off macOS). Cmd+, also works while typing'],
     ['S M C T R A O E U H', 'Settings, from any page: agent and prompts, model, context, tools, cron, approvals, activity, traces, usage, theme (G for subagents)'],
+    ['← →', 'In settings: the previous or next agent on the team'],
     ['?', 'Show this list'],
     ['Esc', 'Leave the message box or close settings'],
 ];

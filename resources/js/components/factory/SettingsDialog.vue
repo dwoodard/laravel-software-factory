@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
+import { ChevronLeft, ChevronRight } from '@lucide/vue';
+import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
@@ -23,6 +25,7 @@ const props = defineProps<{
     factoryName: string | null;
     canManage: boolean;
     settings?: SettingsPayload;
+    team?: { handle: string; name: string }[];
     theme: string;
     approvals?: ApprovalView[];
     activity?: ActivityView[];
@@ -33,7 +36,21 @@ const props = defineProps<{
     subagentDefaults?: SubagentDefaults;
     errors: Record<string, string>;
 }>();
-const emit = defineEmits<{ refresh: [] }>();
+const emit = defineEmits<{ refresh: []; agent: [handle: string] }>();
+
+// The popup is one agent's setup. The arrows step to the agent before or after it on the team, and wrap at the ends.
+const step = (by: number) => {
+    const team = props.team ?? [];
+    const at = team.findIndex((m) => m.handle === props.settings?.agent?.handle);
+    if (team.length > 1 && at !== -1) emit('agent', team[(at + by + team.length) % team.length].handle);
+};
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement;
+    if (!open.value || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable || document.querySelectorAll('[role="dialog"]').length > 1) return;
+    e.preventDefault();
+    step(e.key === 'ArrowLeft' ? -1 : 1);
+});
 
 
 const usageDays = ref('7');
@@ -230,8 +247,12 @@ const err = (key: string) => props.errors[key];
 <template>
     <Dialog v-model:open="open">
         <DialogContent class="max-h-[85vh] w-[min(56rem,95vw)] max-w-none overflow-hidden p-0 sm:max-w-none" @close-auto-focus.prevent>
-            <DialogHeader class="border-b px-6 py-4">
+            <DialogHeader class="flex-row items-center gap-3 border-b px-6 py-4">
                 <DialogTitle>{{ factoryName ? `Settings · ${factoryName}` : 'Settings' }}<span v-if="settings?.agent" class="font-normal text-muted-foreground"> · {{ settings.agent.name }} ({{ settings.agent.role === 'lead' ? 'lead' : settings.agent.handle }})</span></DialogTitle>
+                <div v-if="settings?.agent && (team ?? []).length > 1" class="flex items-center gap-1">
+                    <Button size="icon" variant="ghost" class="size-7" aria-label="Previous agent" title="Previous agent (←)" @click="step(-1)"><ChevronLeft class="size-4" /></Button>
+                    <Button size="icon" variant="ghost" class="size-7" aria-label="Next agent" title="Next agent (→)" @click="step(1)"><ChevronRight class="size-4" /></Button>
+                </div>
             </DialogHeader>
 
             <div class="grid min-h-[28rem] grid-cols-[11rem_minmax(0,1fr)]">

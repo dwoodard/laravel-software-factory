@@ -169,6 +169,7 @@ test('the lead hands work to a member and the answer comes back to the lead conv
     expect(Conversation::query()->where('parent_conversation_id', $mine->id)->count())->toBe(1);
 
     // New, unrelated work gets a conversation of its own when the lead asks for one, and its answer comes back the same way.
+    $this->travel(1)->minutes();
     FactoryAgent::fake(['The changelog is written.', 'Docs wrote the changelog.']);
     $new = callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Write the changelog.', 'conversation' => 'new'], $mine, $owner);
     expect($new['conversation'])->not->toBe($handoff->id)

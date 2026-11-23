@@ -510,3 +510,18 @@ it('sends when the selected work item was created', function () {
 
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$item->id}")->assertInertia(fn (Assert $page) => $page->whereType('selectedItem.created_at', 'string'));
 });
+
+test('the settings bundle lists the team, and asking for a member makes the next save act on that member', function () {
+    [$owner, $factory] = ownedFactory();
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()
+        ->assertJsonPath('settings.agent.handle', 'lead')->assertJsonPath('team', [['handle' => 'lead', 'name' => $lead->name], ['handle' => 'docs', 'name' => 'Docs']]);
+
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings?m=docs")->assertOk()->assertJsonPath('settings.agent.handle', 'docs');
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('settings.agent.handle', 'docs');
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['name' => 'Docs writer', 'lane' => 'Writes the docs.', 'instructions' => 'Write docs.'])->assertSessionHasNoErrors();
+    expect($member->fresh()->name)->toBe('Docs writer')->and($lead->fresh()->name)->toBe($lead->name);
+});

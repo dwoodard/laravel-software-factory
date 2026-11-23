@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3';
+import { router, usePage } from '@inertiajs/vue3';
 import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import SettingsDialog from '@/components/factory/SettingsDialog.vue';
@@ -10,7 +10,7 @@ import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
-type Bundle = { settings: SettingsPayload; approvals: ApprovalView[]; activity: ActivityView[]; usage: Record<string, UsageRow[]>; traces: TraceTurn[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
+type Bundle = { settings: SettingsPayload; team: { handle: string; name: string }[]; approvals: ApprovalView[]; activity: ActivityView[]; usage: Record<string, UsageRow[]>; traces: TraceTurn[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
 
 const { open, tab, currentFactory, lastFactory, openSettings } = useSettingsDialog();
 const page = usePage();
@@ -31,6 +31,17 @@ const load = async () => {
     bundle.value = response.ok ? await response.json() : null;
 };
 watch([open, base], ([isOpen]) => isOpen && load());
+
+// The arrows in the popup step through the team. The server remembers the agent shown, so a save acts on it, and a
+// factory page behind the popup switches to the same agent.
+const switchAgent = async (handle: string) => {
+    const from = base.value;
+    if (!from) return;
+    const response = await fetch(`${from}/settings?m=${encodeURIComponent(handle)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (!response.ok || base.value !== from) return;
+    bundle.value = await response.json();
+    if (currentFactory.value && currentFactory.value === factory.value?.uuid) router.get(from, { m: handle }, { preserveScroll: true });
+};
 
 // A factory page refetches its props whenever the factory reports activity. While the popup is open its lists follow:
 // a scheduled job's last run, a new approval, the activity log. The settings being edited are left as they are, so a
@@ -95,6 +106,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :factory-name="factory?.name ?? null"
         :can-manage="bundle?.can_manage ?? false"
         :settings="bundle?.settings"
+        :team="bundle?.team"
         :approvals="bundle?.approvals"
         :activity="bundle?.activity"
         :usage="bundle?.usage"
@@ -105,5 +117,6 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :theme="bundle?.theme ?? 'default'"
         :errors="errors"
         @refresh="load"
+        @agent="switchAgent"
     />
 </template>
