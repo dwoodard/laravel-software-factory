@@ -803,6 +803,7 @@ const err = (key: string) => props.errors[key];
                         <label class="block"
                             >Name<input
                                 v-model="form.name"
+                                autocomplete="off"
                                 class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         /></label>
                         <label class="block"
