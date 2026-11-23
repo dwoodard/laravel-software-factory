@@ -5,6 +5,8 @@ import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
+import ContextMarkers from '@/components/factory/ContextMarkers.vue';
+import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,7 +16,7 @@ import { useModelLoad } from '@/composables/useModelLoad';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
-import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
+import type { ActivityView, ApprovalView, CronView, JobView, PreferenceView, PromptSection, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
 const tab = defineModel<SettingsTab>('tab', { required: true });
@@ -25,6 +27,13 @@ const props = defineProps<{
     canManage: boolean;
     settings?: SettingsPayload;
     team?: { handle: string; name: string }[];
+    prompt?: PromptSection[];
+    preferences?: PreferenceView[];
+    jobs?: JobView[];
+    /** The conversation open on the factory page behind the popup, which Compact now acts on. */
+    conversationId?: string | null;
+    /** About how many tokens that conversation takes up now. */
+    contextTokens?: number | null;
     theme: string;
     approvals?: ApprovalView[];
     activity?: ActivityView[];
@@ -76,16 +85,17 @@ const visibleTraces = computed(() => {
 
 const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
     { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
-    { group: 'Core', items: [['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T']] },
-    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
+    // The four things that decide what an agent does: what it remembers, what answers, what it is told, what it can call.
+    { group: 'Core four', items: [['context', 'Context', 'C'], ['model', 'Model', 'M'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T']] },
+    { group: 'Advanced', items: [['cron', 'Cron', 'R'], ['jobs', 'Jobs', 'J'], ['subagents', 'Subagents', 'G'], ['preferences', 'Preferences', 'L'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['harness', 'Harness', 'N'], ['theme', 'Theme', 'H'], ['hotkeys', 'Hotkeys', '?']] },
 ];
 
-const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'tools', 'cron', 'subagents', 'approvals', 'activity', 'traces', 'usage'];
+const FACTORY_TABS: SettingsTab[] = ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'jobs', 'subagents', 'preferences', 'approvals', 'activity', 'traces', 'usage', 'harness'];
 // Without a factory only the personal tabs make sense.
 const visibleSections = computed(() => sections.map((g) => ({ ...g, items: g.items.filter(([id]) => props.base || !FACTORY_TABS.includes(id)) })).filter((g) => g.items.length));
 watch(() => props.base, (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'));
 
-const form = ref({ name: '', lane: '', runtime: 'laravel-ai', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline' });
+const form = ref({ name: '', lane: '', runtime: 'laravel-ai', instructions: '', provider: '', model: '', reasoning: '', window: 8192, compact: 70, force: 90, bar: 'inline', compaction: true });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
 type ModelOption = { id: string; tools: boolean | null; vision?: boolean | null; loaded?: boolean | null; context?: number | null };
@@ -100,7 +110,7 @@ watch(
         if (!a) return;
         form.value = {
             name: a.name, lane: a.lane ?? '', runtime: a.runtime, instructions: a.instructions ?? '', provider: a.provider ?? '', model: a.model ?? '', reasoning: a.reasoning ?? '',
-            window: a.context.window, compact: a.context.compact_at_pct, force: a.context.force_at_pct, bar: a.context.bar,
+            window: a.context.window, compact: a.context.compact_at_pct, force: a.context.force_at_pct, bar: a.context.bar, compaction: a.context.compaction,
         };
     },
     { immediate: true },
@@ -241,6 +251,46 @@ const decide = (approval: ApprovalView, decision: 'approve' | 'deny') => router.
 const at = (v: string | null) => (v ? new Date(v).toLocaleString() : 'never');
 // Schedules are in UTC, so a job's last run is shown in UTC too, with how long ago it was.
 const atUtc = (v: string | null) => (v ? `${new Date(v).toISOString().slice(0, 16).replace('T', ' ')} UTC (${ago(v) === 'now' ? 'just now' : `${ago(v)} ago`})` : 'never');
+// --- context: the markers save as they are let go, and a summary can be asked for now
+const saveMarkers = () => saveAgent({ context: { compact_at_pct: Number(form.value.compact), force_at_pct: Number(form.value.force) } }, 'Thresholds saved.');
+const toggleCompaction = () => {
+    form.value.compaction = !form.value.compaction;
+    saveAgent({ context: { compaction: form.value.compaction } }, form.value.compaction ? 'Automatic compaction is on.' : 'Automatic compaction is off.');
+};
+const compacting = ref(false);
+const compactNow = () => {
+    if (!props.conversationId) return;
+    compacting.value = true;
+    router.post(`${props.base}/conversations/${props.conversationId}/compact`, {}, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: (page) => {
+            const done = (page.props.flash as { compacted?: boolean } | undefined)?.compacted;
+            done === false ? toast.message('Nothing to summarize yet: the conversation is only its last exchange.') : toast.success('Older messages were summarized.');
+            emit('refresh');
+        },
+        onError: (e) => toast.error(String(Object.values(e)[0] ?? 'Could not compact the conversation.')),
+        onFinish: () => (compacting.value = false),
+    });
+};
+const newContext = () => router.post(`${props.base}/conversations`, {}, { onSuccess: () => { open.value = false; toast.success('New conversation: the agent starts with an empty context.'); } });
+
+// --- prompt: every section the agent is told, the agent's own one editable
+const promptView = ref<'rendered' | 'edit'>('rendered');
+const promptTokens = computed(() => (props.prompt ?? []).reduce((sum, section) => sum + section.tokens, 0));
+const shortCount = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n));
+
+// --- preferences
+const preferenceText = ref('');
+const addPreference = () => router.post(`${props.base}/preferences`, { text: preferenceText.value }, { ...options, onSuccess: () => { preferenceText.value = ''; emit('refresh'); }, onError: (e) => toast.error(String(Object.values(e)[0] ?? 'Could not save that.')) });
+const editingPreference = ref<{ id: number; text: string } | null>(null);
+const savePreference = () => editingPreference.value && router.patch(`${props.base}/preferences/${editingPreference.value.id}`, { text: editingPreference.value.text }, { ...options, onSuccess: () => { editingPreference.value = null; emit('refresh'); } });
+const removePreference = (p: PreferenceView) => router.delete(`${props.base}/preferences/${p.id}`, options);
+
+// --- jobs
+const openJob = (job: JobView) => { open.value = false; router.get(props.base ?? '', { item: job.item }); };
+const jobTime = (job: JobView) => (job.started_at && job.finished_at ? `${Math.max(0, Math.round((new Date(job.finished_at).getTime() - new Date(job.started_at).getTime()) / 1000))}s` : '');
+
 const err = (key: string) => props.errors[key];
 </script>
 
@@ -273,25 +323,54 @@ const err = (key: string) => props.errors[key];
                 </nav>
 
                 <div class="max-h-[calc(85vh-5rem)] overflow-y-auto p-6 text-sm">
-                    <p v-if="!canManage && ['agent', 'model', 'context', 'tools', 'cron', 'subagents'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
+                    <p v-if="!canManage && ['agent', 'model', 'context', 'prompt', 'tools', 'cron', 'subagents', 'preferences', 'harness'].includes(tab)" class="mb-4 rounded-md border p-3 text-muted-foreground">
                         Only a project owner can change these settings.
                     </p>
                     <p v-if="Object.keys(errors).length" class="mb-4 text-destructive">{{ Object.values(errors)[0] }}</p>
 
                     <!-- Agent: name and prompts -->
-                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name, lane: form.lane || null, instructions: form.instructions })">
+                    <form v-if="tab === 'agent'" class="space-y-3" @submit.prevent="saveAgent({ name: form.name, lane: form.lane || null })">
                         <label class="block">Name<input v-model="form.name" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
                         <label class="block">Lane (the kind of work this agent owns. The lead reads it to decide who gets what)
                             <textarea v-model="form.lane" rows="2" maxlength="500" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
                         </label>
-                        <label class="block">System prompt (the agent's mission, instructions and boundaries)
-                            <textarea v-model="form.instructions" rows="14" class="mt-1 w-full rounded-md border bg-background px-2 py-1" />
-                        </label>
                         <Button type="submit" :disabled="!canManage">Save</Button>
+                        <p class="text-xs text-muted-foreground">The agent's prompt is in <button type="button" class="underline" @click="tab = 'prompt'">Prompt</button>, and how it runs is in <button type="button" class="underline" @click="tab = 'harness'">Harness</button>.</p>
                     </form>
 
-                    <!-- Model -->
-                    <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ runtime: form.runtime, provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
+                    <!-- Prompt -->
+                    <div v-else-if="tab === 'prompt'" class="space-y-3">
+                        <div class="flex items-start justify-between gap-3">
+                            <p class="text-muted-foreground">
+                                About {{ shortCount(promptTokens) }} tokens across {{ (prompt ?? []).length }} section{{ (prompt ?? []).length === 1 ? '' : 's' }}, in the order the agent is given them.
+                                The system prompt is yours. The rest is built by the factory on every turn.
+                            </p>
+                            <div class="flex shrink-0 overflow-hidden rounded-md border" role="group" aria-label="How to show the system prompt">
+                                <button type="button" :aria-pressed="promptView === 'rendered'" class="px-2.5 py-1 text-xs" :class="promptView === 'rendered' ? 'bg-muted text-foreground' : 'text-muted-foreground'" @click="promptView = 'rendered'">Rendered</button>
+                                <button type="button" :aria-pressed="promptView === 'edit'" class="border-l px-2.5 py-1 text-xs" :class="promptView === 'edit' ? 'bg-muted text-foreground' : 'text-muted-foreground'" @click="promptView = 'edit'">Edit</button>
+                            </div>
+                        </div>
+                        <section v-for="section in prompt ?? []" :key="section.key" class="rounded-md border" :data-testid="`prompt-${section.key}`">
+                            <header class="flex items-center justify-between gap-3 border-b px-3 py-2">
+                                <span class="flex min-w-0 items-center gap-2">
+                                    <span class="rounded border px-1.5 py-0.5 text-[11px]" :class="section.key === 'custom' ? 'border-primary text-primary' : 'text-muted-foreground'">{{ section.key === 'custom' ? 'Custom' : 'Factory' }}</span>
+                                    <span class="font-medium">{{ section.title }}</span>
+                                    <span class="truncate text-xs text-muted-foreground">{{ section.source }}</span>
+                                </span>
+                                <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ section.tokens }} tokens</span>
+                            </header>
+                            <form v-if="section.key === 'custom' && promptView === 'edit'" class="space-y-2 p-3" @submit.prevent="saveAgent({ instructions: form.instructions })">
+                                <textarea v-model="form.instructions" rows="16" class="w-full rounded-md border bg-background px-2 py-1 font-mono text-xs" aria-label="System prompt" />
+                                <Button type="submit" size="sm" :disabled="!canManage">Save</Button>
+                            </form>
+                            <p v-else-if="!section.text" class="p-3 text-muted-foreground">Empty. Switch to Edit to write the agent's mission, instructions and boundaries.</p>
+                            <MarkdownContent v-else :source="section.text" class="max-h-80 overflow-y-auto p-3 text-sm" />
+                        </section>
+                    </div>
+
+                    <!-- Harness -->
+                    <form v-else-if="tab === 'harness'" class="space-y-3" @submit.prevent="saveAgent({ runtime: form.runtime })">
+                        <p class="text-muted-foreground">The harness is the program that runs this agent's turns: it sends the prompt, runs the tool loop and keeps the memory.</p>
                         <label class="block">Runtime
                             <select v-model="form.runtime" class="mt-1 w-full rounded-md border bg-background px-2 py-1" @change="form.model = ''">
                                 <option value="laravel-ai">Factory agent (API keys and local models)</option>
@@ -299,6 +378,18 @@ const err = (key: string) => props.errors[key];
                                 <option value="claude-cli">Claude CLI (signed-in Claude account)</option>
                             </select>
                         </label>
+                        <dl class="grid grid-cols-[9rem_1fr] gap-y-1 rounded-md border p-3">
+                            <dt class="text-muted-foreground">Tools</dt><dd>{{ form.runtime === 'laravel-ai' ? 'The factory tools switched on in Tools, checked by the server on every call' : 'The CLI\'s own read-only tools. The factory tools and the team tools are not available' }}</dd>
+                            <dt class="text-muted-foreground">Memory</dt><dd>{{ form.runtime === 'laravel-ai' ? 'Kept by the factory, and summarized when the window fills (Context)' : 'Kept by the CLI in its own session' }}</dd>
+                            <dt class="text-muted-foreground">Model</dt><dd>{{ form.runtime === 'laravel-ai' ? 'Any configured provider, picked in Model' : 'The models your signed-in account offers, picked in Model' }}</dd>
+                        </dl>
+                        <p v-if="err('runtime') || err('agent')" class="text-destructive">{{ err('runtime') || err('agent') }}</p>
+                        <Button type="submit" :disabled="!canManage">Save</Button>
+                    </form>
+
+                    <!-- Model -->
+                    <form v-else-if="tab === 'model'" class="space-y-3" @submit.prevent="saveAgent({ provider: form.provider || null, model: form.model || null, reasoning: form.reasoning || null })">
+                        <p class="text-xs text-muted-foreground">Running on the {{ form.runtime === 'laravel-ai' ? 'factory agent' : form.runtime === 'codex-cli' ? 'Codex CLI' : 'Claude CLI' }}. Change that in <button type="button" class="underline" @click="tab = 'harness'">Harness</button>.</p>
 
                         <template v-if="form.runtime === 'laravel-ai'">
                             <p class="text-muted-foreground">
@@ -375,17 +466,41 @@ const err = (key: string) => props.errors[key];
                     </form>
 
                     <!-- Context -->
-                    <form v-else-if="tab === 'context'" class="space-y-3" @submit.prevent="saveAgent({ context: { window: Number(form.window), compact_at_pct: Number(form.compact), force_at_pct: Number(form.force), bar: form.bar } })">
-                        <p class="text-muted-foreground">The bar estimates how full the context window is. Automatic compaction is not active yet, so the markers show where it will act.</p>
-                        <label class="block">Context window (tokens)<input v-model="form.window" type="number" min="1024" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
-                        <label class="block">Start a summary at (% full)<input v-model="form.compact" type="number" min="10" max="95" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
-                        <label class="block">Force a summary at (% full)<input v-model="form.force" type="number" min="20" max="99" class="mt-1 w-full rounded-md border bg-background px-2 py-1" /></label>
-                        <label class="block">Show the bar
-                            <select v-model="form.bar" class="mt-1 w-full rounded-md border bg-background px-2 py-1"><option value="inline">Inline</option><option value="full">Full width</option><option value="hidden">Hidden</option></select>
-                        </label>
-                        <p v-if="err('context.force_at_pct')" class="text-destructive">{{ err('context.force_at_pct') }}</p>
-                        <Button type="submit" :disabled="!canManage">Save</Button>
-                    </form>
+                    <div v-else-if="tab === 'context'" class="space-y-4">
+                        <p class="text-muted-foreground">What the agent holds in mind: its {{ shortCount(Number(form.window)) }} token window, and when it summarizes to make room.</p>
+                        <section class="space-y-3 rounded-md border p-4">
+                            <h3 class="font-medium">Context window</h3>
+                            <ContextMarkers v-model:compact="form.compact" v-model:force="form.force" :window="Number(form.window)" :used="contextTokens ?? null" :disabled="!canManage" @commit="saveMarkers" />
+                            <p class="text-xs text-muted-foreground">
+                                At the accent marker a summary is written in the background after an answer, while you keep working. At the second marker the next request waits for it.
+                                Drag either marker, or focus one and use the arrow keys. The fill is the open conversation, estimated from its length.
+                            </p>
+                            <form class="flex flex-wrap items-end gap-3" @submit.prevent="saveAgent({ context: { window: Number(form.window), bar: form.bar } })">
+                                <label class="block">Window (tokens)<input v-model="form.window" type="number" min="1024" class="mt-1 block w-36 rounded-md border bg-background px-2 py-1" /></label>
+                                <label class="block">Show the bar
+                                    <select v-model="form.bar" class="mt-1 block rounded-md border bg-background px-2 py-1"><option value="inline">Inline</option><option value="full">Full width</option><option value="hidden">Hidden</option></select>
+                                </label>
+                                <Button type="submit" size="sm" :disabled="!canManage">Save</Button>
+                            </form>
+                            <p v-if="err('context.force_at_pct') || err('context')" class="text-destructive">{{ err('context.force_at_pct') || err('context') }}</p>
+                        </section>
+                        <section class="space-y-3 rounded-md border p-4">
+                            <div class="flex items-center justify-between gap-3">
+                                <h3 class="font-medium">Compaction</h3>
+                                <button type="button" role="switch" :aria-checked="form.compaction" aria-label="Automatic compaction" :disabled="!canManage || form.runtime !== 'laravel-ai'" class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50" :class="form.compaction && form.runtime === 'laravel-ai' ? 'bg-primary' : 'bg-muted-foreground/40'" data-testid="compaction-switch" @click="toggleCompaction">
+                                    <span class="absolute left-0.5 top-0.5 size-4 rounded-full bg-background transition-transform" :class="form.compaction && form.runtime === 'laravel-ai' ? 'translate-x-3.5' : ''" />
+                                </button>
+                            </div>
+                            <p class="text-muted-foreground">
+                                <template v-if="form.runtime !== 'laravel-ai'">This agent runs on a CLI, which keeps its own memory, so the factory does not compact it.</template>
+                                <template v-else>Automatic compaction is {{ form.compaction ? 'on' : 'off' }}. Summarized messages stay in the conversation for you to read. The agent is given the summary in their place.</template>
+                            </p>
+                            <div class="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" variant="outline" :disabled="!conversationId || compacting || form.runtime !== 'laravel-ai'" :title="conversationId ? 'Summarize the older messages of the open conversation now' : 'Open a conversation on the factory page first'" @click="compactNow">{{ compacting ? 'Summarizing…' : 'Compact now' }}</Button>
+                                <Button type="button" size="sm" variant="ghost" :disabled="!base" title="Start a new conversation, so the agent begins with an empty context" @click="newContext">New context</Button>
+                            </div>
+                        </section>
+                    </div>
 
                     <!-- Tools -->
                     <div v-else-if="tab === 'tools'" class="space-y-3">
@@ -573,6 +688,53 @@ const err = (key: string) => props.errors[key];
                     </div>
 
                     <!-- Hotkeys -->
+                    <!-- Jobs -->
+                    <div v-else-if="tab === 'jobs'" class="space-y-3">
+                        <p class="text-muted-foreground">The newest runs: scheduled jobs that fired, and work items someone ran. Open one to read what it did.</p>
+                        <p v-if="!(jobs ?? []).length" class="text-muted-foreground">No runs yet.</p>
+                        <ul v-else class="divide-y rounded-md border">
+                            <li v-for="job in jobs" :key="job.id">
+                                <button type="button" class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted" @click="openJob(job)">
+                                    <span class="min-w-0">
+                                        <span class="block truncate">{{ job.title ?? `Run ${job.id}` }}</span>
+                                        <span class="block truncate text-xs" :class="job.error ? 'text-destructive' : 'text-muted-foreground'">{{ job.error ?? `${job.scheduled ? 'Scheduled' : 'Started by a person'}${job.agent ? ` · ${job.agent}` : ''}${jobTime(job) ? ` · ${jobTime(job)}` : ''}` }}</span>
+                                    </span>
+                                    <span class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                                        <Badge variant="secondary">{{ job.status }}</Badge>
+                                        <span v-if="job.started_at">{{ ago(job.started_at) }}</span>
+                                    </span>
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <!-- Preferences -->
+                    <div v-else-if="tab === 'preferences'" class="space-y-3">
+                        <p class="text-muted-foreground">How you like things done here, in short plain sentences. Every agent of this factory is told them on every turn, and an agent can write one down when you say "always" or "from now on".</p>
+                        <form class="flex gap-2" @submit.prevent="addPreference">
+                            <input v-model="preferenceText" maxlength="500" placeholder="Such as: keep pages short, with a summary first" class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1" aria-label="New preference" :disabled="!canManage" />
+                            <Button type="submit" size="sm" :disabled="!canManage || !preferenceText.trim()">Add</Button>
+                        </form>
+                        <p v-if="err('preference')" class="text-destructive">{{ err('preference') }}</p>
+                        <p v-if="!(preferences ?? []).length" class="text-muted-foreground">None written down yet.</p>
+                        <ul v-else class="divide-y rounded-md border">
+                            <li v-for="p in preferences" :key="p.id" class="flex items-center justify-between gap-3 px-3 py-2">
+                                <form v-if="editingPreference?.id === p.id" class="flex min-w-0 flex-1 gap-2" @submit.prevent="savePreference">
+                                    <input v-model="editingPreference.text" maxlength="500" class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1" aria-label="Preference" />
+                                    <Button type="submit" size="sm">Save</Button>
+                                    <Button type="button" size="sm" variant="ghost" @click="editingPreference = null">Cancel</Button>
+                                </form>
+                                <template v-else>
+                                    <span class="min-w-0"><span class="block">{{ p.text }}</span><span class="text-xs text-muted-foreground">written down by {{ p.by }}</span></span>
+                                    <span v-if="canManage" class="flex shrink-0 gap-1">
+                                        <Button size="sm" variant="ghost" @click="editingPreference = { id: p.id, text: p.text }">Edit</Button>
+                                        <Button size="sm" variant="ghost" @click="removePreference(p)">Remove</Button>
+                                    </span>
+                                </template>
+                            </li>
+                        </ul>
+                    </div>
+
                     <div v-else-if="tab === 'theme'" class="space-y-4">
                         <div class="space-y-2">
                             <h3 class="font-medium">Mode</h3>

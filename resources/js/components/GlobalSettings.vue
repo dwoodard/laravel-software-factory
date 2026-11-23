@@ -8,9 +8,9 @@ import { SETTINGS_KEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
-import type { ActivityView, ApprovalView, CronView, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
+import type { ActivityView, ApprovalView, ContextInfo, CronView, JobView, PreferenceView, PromptSection, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
 
-type Bundle = { settings: SettingsPayload; team: { handle: string; name: string }[]; approvals: ApprovalView[]; activity: ActivityView[]; usage: Record<string, UsageRow[]>; traces: TraceTurn[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
+type Bundle = { settings: SettingsPayload; team: { handle: string; name: string }[]; prompt: PromptSection[]; preferences: PreferenceView[]; jobs: JobView[]; approvals: ApprovalView[]; activity: ActivityView[]; usage: Record<string, UsageRow[]>; traces: TraceTurn[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
 
 const { open, tab, currentFactory, lastFactory, openSettings } = useSettingsDialog();
 const page = usePage();
@@ -24,10 +24,16 @@ const factory = computed(() => {
 });
 const base = computed(() => (factory.value ? `/factories/${factory.value.uuid}` : null));
 
+// On a factory page the popup knows the open conversation: Compact now acts on it, and the Prompt tab shows its summary.
+const onFactoryPage = computed(() => !!currentFactory.value && currentFactory.value === factory.value?.uuid);
+const openConversation = computed(() => (onFactoryPage.value ? ((page.props.conversation as { id: string } | null)?.id ?? null) : null));
+const contextTokens = computed(() => (onFactoryPage.value ? ((page.props.context as ContextInfo | null)?.tokens ?? null) : null));
+const settingsUrl = (from: string, extra = '') => `${from}/settings?${openConversation.value ? `conversation=${openConversation.value}&` : ''}${extra}`;
+
 const bundle = ref<Bundle | null>(null);
 const load = async () => {
     if (!base.value) return (bundle.value = null);
-    const response = await fetch(`${base.value}/settings`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const response = await fetch(settingsUrl(base.value), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     bundle.value = response.ok ? await response.json() : null;
 };
 watch([open, base], ([isOpen]) => isOpen && load());
@@ -49,7 +55,7 @@ const switchAgent = async (handle: string) => {
 const follow = async () => {
     const [from, editing] = [base.value, bundle.value];
     if (!open.value || !from || !editing) return;
-    const response = await fetch(`${from}/settings`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const response = await fetch(settingsUrl(from), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     if (response.ok && open.value && base.value === from && bundle.value === editing) {
         bundle.value = { ...(await response.json()), settings: editing.settings };
     }
@@ -59,7 +65,8 @@ watch(() => page.props, follow);
 const errors = computed(() => (page.props.errors ?? {}) as Record<string, string>);
 
 const COMMANDS: [SettingsTab, string, string][] = [
-    ['agent', 'Agent and prompts', 'S'], ['model', 'Model', 'M'], ['context', 'Context', 'C'], ['tools', 'Tools', 'T'],
+    ['agent', 'Agent name and lane', 'S'], ['context', 'Context and compaction', 'C'], ['model', 'Model', 'M'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T'],
+    ['jobs', 'Jobs', 'J'], ['preferences', 'Preferences', 'L'], ['harness', 'Harness', 'N'],
     ['cron', 'Cron jobs', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme and appearance', 'H'], ['hotkeys', 'Hotkeys', '?'],
 ];
 registerCommands(() => COMMANDS.map(([t, label, hint]): Command => ({ id: `settings:${t}`, group: 'Settings', label, hint, run: () => openSettings(t) })));
@@ -107,6 +114,11 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :can-manage="bundle?.can_manage ?? false"
         :settings="bundle?.settings"
         :team="bundle?.team"
+        :prompt="bundle?.prompt"
+        :preferences="bundle?.preferences"
+        :jobs="bundle?.jobs"
+        :conversation-id="openConversation"
+        :context-tokens="contextTokens"
         :approvals="bundle?.approvals"
         :activity="bundle?.activity"
         :usage="bundle?.usage"

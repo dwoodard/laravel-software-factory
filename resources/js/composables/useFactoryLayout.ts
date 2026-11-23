@@ -7,7 +7,7 @@ export const SIZE_LIMITS = {
 
 export const SPLIT = { min: 240, fallback: 560 } as const;
 
-export type SettingsTab = 'agent' | 'model' | 'context' | 'tools' | 'cron' | 'subagents' | 'approvals' | 'activity' | 'traces' | 'usage' | 'theme' | 'hotkeys';
+export type SettingsTab = 'agent' | 'context' | 'model' | 'prompt' | 'tools' | 'cron' | 'jobs' | 'subagents' | 'preferences' | 'approvals' | 'activity' | 'traces' | 'usage' | 'harness' | 'theme' | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
 export function useFactoryLayout() {
@@ -32,7 +32,11 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     s: 'agent',
     m: 'model',
     c: 'context',
+    p: 'prompt',
     t: 'tools',
+    j: 'jobs',
+    l: 'preferences',
+    n: 'harness',
     r: 'cron',
     g: 'subagents',
     a: 'approvals',

@@ -18,7 +18,7 @@ const level = computed(() =>
         </div>
         <div class="mt-1 flex justify-between text-[11px] text-muted-foreground">
             <span>Context about {{ context.pct }}% (estimate)</span>
-            <span>compaction not active yet</span>
+            <span>{{ !context.compaction ? 'compaction off' : context.compacted ? 'older messages summarized' : 'compaction on' }}</span>
         </div>
     </div>
 </template>
