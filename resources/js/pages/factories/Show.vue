@@ -169,6 +169,12 @@ onBeforeUnmount(() => delete document.documentElement.dataset.theme);
 
 // The status line: who is working, or idle with a countdown to the next scheduled job.
 const working = computed(() => props.team.filter((m) => m.working));
+// An agent that says only the person can unblock it is shown first, whoever is open.
+const needsYou = computed(() =>
+    props.team.find((m) => m.status?.state === 'needs-person'),
+);
+// Otherwise the line carries what the open agent last said about where it stands.
+const said = computed(() => props.team.find((m) => m.current)?.status ?? null);
 const now = ref(Date.now());
 useIntervalFn(() => (now.value = Date.now()), 1000);
 const untilNextJob = computed(() => {
@@ -412,6 +418,24 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                             ? `Working: ${working.map((m) => m.name).join(', ')}`
                             : 'Idle'
                     }}</span>
+                    <span
+                        v-if="needsYou"
+                        class="font-medium text-amber-600"
+                        data-testid="needs-you"
+                        >· {{ needsYou.name }} needs you{{
+                            needsYou.status?.text
+                                ? `: ${needsYou.status.text}`
+                                : ''
+                        }}</span
+                    >
+                    <span
+                        v-else-if="said && said.state !== 'idle'"
+                        class="max-w-64 truncate"
+                        :title="said.text ?? undefined"
+                        data-testid="agent-status"
+                        >· {{ said.state
+                        }}{{ said.text ? `: ${said.text}` : '' }}</span
+                    >
                     <span
                         v-if="nextJob && untilNextJob"
                         :title="`Scheduled job: ${nextJob.name}`"

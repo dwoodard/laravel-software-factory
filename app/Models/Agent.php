@@ -21,6 +21,9 @@ final class Agent extends Model implements ProjectScoped
 
     public const MEMBER = 'member';
 
+    /** What an agent can say about where it stands, with team_status. */
+    public const STATES = ['idle', 'working', 'waiting', 'needs-person', 'done'];
+
     protected $guarded = ['id'];
 
     /** Every agent has a place on its factory's team: the first one made is the lead, the rest are numbered members. */
@@ -40,6 +43,16 @@ final class Agent extends Model implements ProjectScoped
         for ($n = 1; in_array("member-{$n}", $taken, true); $n++);
 
         return "member-{$n}";
+    }
+
+    /**
+     * The status the agent set for itself, or null when it never set one.
+     *
+     * @return array{state: string, text: string|null, at: string|null}|null
+     */
+    public function status(): ?array
+    {
+        return $this->status_state ? ['state' => (string) $this->status_state, 'text' => $this->status_text, 'at' => $this->getAttribute('status_at')?->toIso8601String()] : null;
     }
 
     public function isLead(): bool
@@ -78,7 +91,7 @@ final class Agent extends Model implements ProjectScoped
 
             return "Your team: you are \"{$this->handle}\" ({$this->name}), a member of this factory's team".($lead ? ", led by {$lead->name}" : '').'.'
                 .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are given.')
-                ."\nWork inside your lane. Work reaches you in a team conversation: a message that starts with \"Team conversation\" brings you what was said in one. When the lead or a person asks something of you there, do the work with your tools first, in this same turn, and only then answer in that conversation with team_send: the result, and what you checked. Never answer that you will start, are starting or are on it: an answer is the finished work, a question you need answered, or what blocks you. A scheduled job asks in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. Your message is sent with a record of the tools you really called before it, so an answer about the project given without reading anything is shown as unchecked."
+                ."\nWork inside your lane. Work reaches you in a team conversation: a message that starts with \"Team conversation\" brings you what was said in one. When the lead or a person asks something of you there, do the work with your tools first, in this same turn, and only then answer in that conversation with team_send: the result, and what you checked. Never answer that you will start, are starting or are on it: an answer is the finished work, a question you need answered, or what blocks you. A scheduled job asks in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. Your message is sent with a record of the tools you really called before it, so an answer about the project given without reading anything is shown as unchecked. When where you stand changes, set it with team_status: working while you do the work, done once you have answered, needs-person when only the person can unblock you."
                 .($mates->isEmpty() ? '' : "\nYour teammates:\n".$mates->map(fn (self $m) => "- {$m->handle} ({$m->name}): {$m->lane}")->implode("\n")
                     ."\nWhen your work needs a fact, a check or a decision from a teammate's lane, ask that teammate instead of guessing or doing its work: call team_send in the conversation you are working in when the teammate is in it, with its handle in to, or start one with a title when it is not. Ask only when the work calls for it. The answer arrives later as a message, and you finish your work then.");
         }
@@ -103,6 +116,7 @@ final class Agent extends Model implements ProjectScoped
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then send it the work. {$adding}\n"
             ."- A member with no lane does not know which work is its own. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"
+            ."- Keep your status current with team_status, so the person can see where things stand at a glance: waiting after you send work to the team, needs-person when only the person can decide, done when the answers are in and reported. Members set their own, and list_team shows them.\n"
             ."- A member can get things wrong. Its message arrives with a work line: the tools it really called before it sent that message, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading.\n"
             .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, never write in a member\'s words, and never start work the person did not ask for.';
     }
@@ -139,6 +153,7 @@ final class Agent extends Model implements ProjectScoped
         return [
             'settings' => 'array',
             'context' => 'array',
+            'status_at' => 'datetime',
         ];
     }
 

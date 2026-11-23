@@ -15,6 +15,12 @@ export type TeamMember = {
     lane: string | null;
     model: string | null;
     working: boolean;
+    /** What the agent last said about where it stands, with team_status. Null when it never said. */
+    status: {
+        state: 'idle' | 'working' | 'waiting' | 'needs-person' | 'done';
+        text: string | null;
+        at: string | null;
+    } | null;
     conversations: number;
     /** Pages this agent made. */
     pages: number;

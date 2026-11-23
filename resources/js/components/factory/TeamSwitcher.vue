@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ago } from '@/lib/time';
 import { router } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
@@ -26,6 +27,19 @@ const props = defineProps<{
     canManage: boolean;
 }>();
 const emit = defineEmits<{ select: [handle: string] }>();
+
+// The status an agent set for itself. Needing the person is the one that stands out.
+const statusLabel = (state: string) =>
+    state === 'needs-person'
+        ? 'Needs you'
+        : state.charAt(0).toUpperCase() + state.slice(1);
+const statusDot = (state: string) =>
+    ({
+        working: 'bg-emerald-500',
+        waiting: 'bg-sky-500',
+        'needs-person': 'bg-amber-500',
+        done: 'bg-primary',
+    })[state] ?? 'bg-muted-foreground/50';
 
 // One colour per place on the team, so an agent looks the same in the chip, the dots and its card.
 const COLORS = [
@@ -261,6 +275,27 @@ const add = () =>
                                     ? 'Talks with you, hands work to the member whose lane fits, and reports back.'
                                     : 'No lane yet, so the lead cannot hand it work. Give it one in Settings, Agent.')
                             }}
+                        </span>
+                        <span
+                            v-if="m.status"
+                            class="mt-1.5 flex items-center gap-1.5 text-xs"
+                            data-testid="team-card-status"
+                        >
+                            <span
+                                class="size-1.5 shrink-0 rounded-full"
+                                :class="statusDot(m.status.state)"
+                            />
+                            <span class="min-w-0 truncate"
+                                ><span class="font-medium">{{
+                                    statusLabel(m.status.state)
+                                }}</span
+                                ><template v-if="m.status.text"
+                                    >: {{ m.status.text }}</template
+                                ></span
+                            >
+                            <span class="shrink-0 text-muted-foreground">{{
+                                ago(m.status.at)
+                            }}</span>
                         </span>
                         <span
                             class="mt-2 block rounded-md border bg-background/40 px-2.5 py-2"

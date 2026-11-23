@@ -27,7 +27,7 @@ final class ListTeam implements FactoryTool
 
     public function description(): string
     {
-        return "List this factory's team: the lead and each member, with the handle to address it by, its lane, its model, the tools it has and whether it is working now.";
+        return "List this factory's team: the lead and each member, with the handle to address it by, its lane, its model, the tools it has, whether it is answering now, and the status it last set for itself.";
     }
 
     public function readOnly(): bool
@@ -58,6 +58,8 @@ final class ListTeam implements FactoryTool
         return ['team' => FactoryOperations::for($context->factory)->team()->map(fn (Agent $a) => [
             'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane,
             'model' => $a->model ?: config('factory.default_model'), 'status' => in_array($a->id, $busy, true) ? 'working' : 'idle',
+            // What the agent last said about where it stands, in its own words. It may be older than the line above.
+            'says' => $a->status(),
             'tools' => $a->tools()->wherePivot('enabled', true)->orderBy('name')->pluck('name')->all(),
             'you' => $a->id === $context->agent->id,
         ])->all()];
