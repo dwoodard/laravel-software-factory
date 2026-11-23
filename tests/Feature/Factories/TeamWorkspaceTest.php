@@ -9,12 +9,15 @@ use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Services\Compaction;
+use App\Services\Cost;
 use App\Services\CronRunner;
 use App\Services\Recovery;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Ai\Models\ConversationMessage;
 use Tests\TestCase;
@@ -192,4 +195,43 @@ test('the settings bundle lists the newest runs as jobs', function () {
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()
         ->assertJsonCount(1, 'jobs')->assertJsonPath('jobs.0.title', 'Scheduled: Nightly')->assertJsonPath('jobs.0.status', 'completed')
         ->assertJsonPath('jobs.0.scheduled', true)->assertJsonPath('jobs.0.agent', 'Lead');
+});
+
+test('today\'s cost is free for a local model, priced for a hosted one, and never guessed', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    config(['ai.providers.ollama.driver' => 'ollama', 'factory.prices' => ['anthropic/big' => [3.0, 15.0]]]);
+
+    $reply = function ($agent, string $provider, string $model, int $in, int $out, $at = null) use ($factory, $owner) {
+        $c = $factory->conversations()->create(['agent_id' => $agent->id, 'started_by_user_id' => $owner->id, 'title' => 'c']);
+        DB::table('agent_conversation_messages')->insert(['id' => (string) Str::uuid7(), 'conversation_id' => $c->id, 'agent' => 'x', 'role' => 'assistant', 'content' => 'ok', 'attachments' => '[]', 'steps' => '[]',
+            'usage' => json_encode(['input_tokens' => $in, 'output_tokens' => $out]), 'meta' => json_encode(['provider' => $provider, 'model' => $model]), 'status' => 'completed', 'created_at' => $at ?? now(), 'updated_at' => $at ?? now()]);
+    };
+    $reply($lead, 'ollama', 'local', 5000, 5000);
+    $reply($member, 'anthropic', 'big', 1_000_000, 100_000);
+    $reply($member, 'anthropic', 'unlisted', 2000, 1000);
+    $reply($member, 'anthropic', 'big', 1_000_000, 1_000_000, now()->subDays(2));
+
+    $cost = Cost::today($factory);
+    expect($cost['total'])->toBe(4.5)->and($cost['tokens'])->toBe(1_113_000)->and($cost['unpriced_tokens'])->toBe(3000)
+        ->and($cost['agents'][$lead->id])->toBe(['cost' => 0.0, 'tokens' => 10000, 'unpriced_tokens' => 0])
+        ->and($cost['agents'][$member->id]['cost'])->toBe(4.5);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->where('cost.total', 4.5)->where('cost.unpriced_tokens', 3000)->where('team.0.cost_today', 0)->where('team.1.cost_today', 4.5)->where('team.1.unpriced_tokens_today', 3000));
+});
+
+test('the team\'s conversations list what the lead handed over, from a chat and from a scheduled job', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    $mine = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    $factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $mine->id, 'title' => 'Count the routes', 'turn_status' => 'thinking']);
+    $factory->conversations()->create(['agent_id' => $member->id, 'cron_job_id' => 7, 'title' => 'Scheduled: Nightly', 'turn_status' => 'failed']);
+    $factory->conversations()->create(['agent_id' => $member->id, 'title' => 'A chat a person started']);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('handoffs', 2)
+        ->where('handoffs', fn ($list) => collect($list)->pluck('origin')->sort()->values()->all() === ['chat', 'job']
+            && collect($list)->pluck('turn_status')->sort()->values()->all() === ['failed', 'thinking']));
 });

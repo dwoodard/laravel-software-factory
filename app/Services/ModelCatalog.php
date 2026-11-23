@@ -27,6 +27,12 @@ class ModelCatalog
 
     public function __construct(private ModelCapabilities $capabilities) {}
 
+    /** A provider that runs on this machine (Ollama, LM Studio), so its tokens cost nothing. */
+    public function isLocal(string $provider): bool
+    {
+        return config("ai.providers.{$provider}.driver") === 'ollama' || $this->isLmStudio($provider);
+    }
+
     /** @return list<array{name: string, local: bool, configured: bool, models: list<array<string, mixed>>}> */
     public function all(bool $refresh = false): array
     {

@@ -14,6 +14,7 @@ use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
 use App\Services\Activity;
 use App\Services\Compaction;
+use App\Services\Cost;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
 use App\Support\Evidence;
@@ -142,6 +143,7 @@ class FactoryController extends Controller
         $items = $factory->workItems()->with('runs:id,work_item_id,status')->orderByDesc('id')->get();
         $pages = $factory->pages()->orderBy('kind')->orderBy('title')->get(['id', 'parent_id', 'agent_id', 'kind', 'title', 'updated_by', 'updated_at']);
         $cron = self::cronPayload($factory);
+        $cost = Cost::today($factory);
         $next = collect($cron)->whereNotNull('next_run_at')->sortBy('next_run_at')->first();
         $item = $request->query('item') ? $items->firstWhere('id', (int) $request->query('item')) : null;
 
@@ -159,11 +161,16 @@ class FactoryController extends Controller
                     ? $all->where('agent_id', $a->id)->take(4)->map(fn (Conversation $c) => ['label' => $c->title, 'conversation' => $c->id])->values()
                     : $pages->where('agent_id', $a->id)->where('kind', 'page')->sortByDesc('updated_at')->take(4)->map(fn (Page $p) => ['label' => $p->title, 'page' => $p->id])->values(),
                 'crons' => $a->isLead() ? collect($cron)->where('enabled', true)->count() : null,
+                // Today's spend on this agent's answers. Tokens with no known price are counted apart, never as free.
+                'cost_today' => round($cost['agents'][$a->id]['cost'] ?? 0, 4), 'tokens_today' => $cost['agents'][$a->id]['tokens'] ?? 0, 'unpriced_tokens_today' => $cost['agents'][$a->id]['unpriced_tokens'] ?? 0,
                 'current' => $a->id === $agent?->id,
             ])->values(),
             'teamLimit' => (int) config('factory.team.max_members'),
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission']])->values(),
-            'handoffs' => $all->whereNotNull('parent_conversation_id')->take(30)->map(fn (Conversation $c) => [
+            'cost' => ['total' => round($cost['total'], 4), 'tokens' => $cost['tokens'], 'unpriced_tokens' => $cost['unpriced_tokens']],
+            // The team's conversations: everything the lead handed to a member, from a chat or from a scheduled job.
+            'handoffs' => $all->filter(fn (Conversation $c) => $c->parent_conversation_id !== null || $c->cron_job_id !== null)->take(60)->map(fn (Conversation $c) => [
+                'origin' => $c->parent_conversation_id !== null ? 'chat' : 'job',
                 'id' => $c->id, 'title' => $c->title, 'turn_status' => $c->turn_status, 'at' => $c->updated_at?->toIso8601String(),
                 'member' => ($member = $team->firstWhere('id', $c->agent_id)) ? $member->name : 'Removed member', 'handle' => $member?->handle,
             ])->values(),

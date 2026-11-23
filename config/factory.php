@@ -65,6 +65,10 @@ return [
         'models' => ['fable' => 'Fable (latest)', 'opus' => 'Opus (latest)', 'sonnet' => 'Sonnet (latest)', 'haiku' => 'Haiku (latest)'],
         'timeout_seconds' => (int) env('FACTORY_CLAUDE_TIMEOUT', 600),
     ],
+    // What hosted models cost, in dollars per million tokens as [input, output], keyed by "provider/model" or by model.
+    // Local models (Ollama, LM Studio) always cost nothing. A hosted model with no price here is shown as tokens, not dollars.
+    // Example: 'anthropic/claude-sonnet-5-5' => [3.00, 15.00]. Take the numbers from your provider's price list.
+    'prices' => [],
     // The workspace's keyboard shortcuts. One list, shown in Settings and told to an agent that asks.
     'hotkeys' => [
         ['Cmd+K', 'Command palette: jump to any page, work item, conversation or setting (Ctrl+K off macOS)'],
