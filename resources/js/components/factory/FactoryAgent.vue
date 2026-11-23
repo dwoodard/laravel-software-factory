@@ -131,50 +131,58 @@ const modelLabel = computed(() => {
     return [a.provider, a.model].filter(Boolean).join(' · ') || 'No model set';
 });
 
-// The model dropdown by the message box. A CLI runtime offers its own models, the factory agent offers its providers' models.
+// The model dropdown by the message box. It lists every harness that can answer: the factory agent's providers, and each
+// CLI that is signed in. Picking a model from another harness switches the agent to that harness as well.
 const options = ref<ModelOption[]>([]);
 const isCli = computed(() => !!props.agent && props.agent.runtime in RUNTIME_NAMES);
 // An answer is in progress while the agent thinks, and until a stopped answer has ended.
 const thinking = computed(() => ['thinking', 'stopping'].includes(props.conversation?.turn_status ?? ''));
 const stop = () => props.conversation && router.post(`${props.base}/conversations/${props.conversation.id}/stop`, {}, { preserveScroll: true, preserveState: true });
-// The value of the option that is in use now: a model id for a CLI, "provider::model" for the factory agent.
+// An option's value names the harness, the provider (empty for a CLI) and the model: "runtime::provider::model".
+const optionValue = (runtime: string, provider: string, model: string) => `${runtime}::${provider}::${model}`;
 const currentModel = computed(() => {
     const a = props.agent;
     if (!a) return '';
-    return isCli.value ? (a.model ?? '') : `${a.provider ?? ''}::${a.model ?? ''}`;
+    return isCli.value ? optionValue(a.runtime, '', a.model ?? '') : optionValue('laravel-ai', a.provider ?? '', a.model ?? '');
 });
-// The saved model stays in the list even when the provider no longer offers it, so the picker never hides what is in use.
+// The saved model stays in the list even when its harness no longer offers it, so the picker never hides what is in use.
 const shownOptions = computed(() => (options.value.some((o) => o.value === currentModel.value) ? options.value : [{ value: currentModel.value, label: modelLabel.value }, ...options.value]));
 
 async function loadOptions() {
-    const a = props.agent;
-    if (!a || !props.canManage) return;
-    const asked = a.runtime;
-    try {
-        if (isCli.value) {
-            const res = await fetch(`${props.base}/runtime-status?runtime=${asked}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-            if (!res.ok || props.agent?.runtime !== asked) return;
-            const models = (await res.json()).models as { id: string; label: string }[];
-            options.value = [{ value: '', label: 'Default model' }, ...models.map((m) => ({ value: m.id, label: m.label }))];
-        } else {
-            const res = await fetch(`${props.base}/models`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-            if (!res.ok || props.agent?.runtime !== asked) return;
-            const providers = (await res.json()).providers as { name: string; configured: boolean; models: { id: string }[] }[];
-            options.value = providers.filter((p) => p.configured).flatMap((p) => p.models.map((m) => ({ value: `${p.name}::${m.id}`, label: m.id, group: p.name })));
+    if (!props.agent || !props.canManage) return;
+    const json = async (url: string) => {
+        try {
+            const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            return res.ok ? await res.json() : null;
+        } catch {
+            return null;
         }
-    } catch {
-        options.value = [];
+    };
+    const [catalog, ...clis] = await Promise.all([json(`${props.base}/models`), ...Object.keys(RUNTIME_NAMES).map((runtime) => json(`${props.base}/runtime-status?runtime=${runtime}`))]);
+
+    const list: ModelOption[] = [];
+    for (const p of ((catalog?.providers ?? []) as { name: string; configured: boolean; models: { id: string }[] }[]).filter((p) => p.configured)) {
+        for (const m of p.models) list.push({ value: optionValue('laravel-ai', p.name, m.id), label: m.id, group: p.name });
     }
+    for (const cli of clis as ({ runtime: string; signed_in: boolean; models: { id: string; label: string }[] } | null)[]) {
+        // A CLI nobody signed in to cannot answer, so it is offered only when it is the one in use.
+        if (!cli || (!cli.signed_in && cli.runtime !== props.agent?.runtime)) continue;
+        const group = RUNTIME_NAMES[cli.runtime] + (cli.signed_in ? '' : ' (not signed in)');
+        list.push({ value: optionValue(cli.runtime, '', ''), label: 'Default model', group });
+        for (const m of cli.models) list.push({ value: optionValue(cli.runtime, '', m.id), label: m.label, group });
+    }
+    options.value = list;
 }
-watch(() => [props.agent?.runtime, props.canManage], () => { options.value = []; void loadOptions(); }, { immediate: true });
+watch(() => [props.agent?.handle, props.canManage], () => { options.value = []; void loadOptions(); }, { immediate: true });
 
 function pickModel(value: string) {
     const label = shownOptions.value.find((o) => o.value === value)?.label ?? value;
-    const [provider, model] = value.split('::');
-    router.patch(`${props.base}/agent`, isCli.value ? { model: value || null } : { provider, model }, {
+    const [runtime, provider, model] = value.split('::');
+    const switching = runtime !== props.agent?.runtime;
+    router.patch(`${props.base}/agent`, runtime === 'laravel-ai' ? { runtime, provider, model } : { runtime, model: model || null }, {
         preserveScroll: true,
         preserveState: true,
-        onSuccess: () => toast.success(`Now using ${label}. It applies from your next message.`),
+        onSuccess: () => toast.success(switching ? `Now running on ${RUNTIME_NAMES[runtime] ?? 'the factory agent'} with ${label}. It applies from your next message.` : `Now using ${label}. It applies from your next message.`),
         onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not switch the model.')),
     });
 }
