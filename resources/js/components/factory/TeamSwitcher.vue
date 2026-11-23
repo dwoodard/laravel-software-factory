@@ -6,6 +6,7 @@ import { Trash2 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
+import { costLabel, costTitle } from '@/lib/cost';
 import { plainTitle } from '@/lib/markdown';
 import type { MemberPreset, TeamMember } from '@/types/factory';
 
@@ -156,6 +157,7 @@ const add = () =>
                             <span class="min-w-0 truncate">
                                 {{ m.model ?? 'No model set' }}<template v-if="m.crons !== null"> · {{ m.crons }} cron{{ m.crons === 1 ? '' : 's' }} on</template><template v-if="m.role !== 'lead'"> · {{ m.conversations }} conversation{{ m.conversations === 1 ? '' : 's' }}</template>
                             </span>
+                            <span class="shrink-0" :title="costTitle(m.tokens_today, m.unpriced_tokens_today)">{{ costLabel(m.cost_today, m.unpriced_tokens_today) }}</span>
                         </span>
                     </button>
                     <button

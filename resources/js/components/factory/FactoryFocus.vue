@@ -199,18 +199,6 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
             </dl>
             <p v-else class="mt-6 text-sm text-destructive">This factory has no agent yet.</p>
 
-            <template v-if="agent?.role === 'lead'">
-                <h3 class="mt-8 mb-2 text-sm font-semibold">Handoffs</h3>
-                <p v-if="!handoffs.length" class="max-w-md text-sm text-muted-foreground">None yet.</p>
-                <ul v-else class="max-w-xl divide-y rounded-lg border text-sm">
-                    <li v-for="h in handoffs" :key="h.id">
-                        <Link :href="`${base}?conversation=${h.id}`" class="flex items-center justify-between gap-3 px-3 py-2 hover:bg-muted">
-                            <span class="min-w-0"><span class="font-medium">{{ h.member }}</span> <span class="text-muted-foreground">· {{ plainTitle(h.title) }}</span></span>
-                            <span class="shrink-0 text-xs text-muted-foreground">{{ h.turn_status === 'thinking' ? 'working…' : h.turn_status === 'failed' ? 'failed' : ago(h.at) }}</span>
-                        </Link>
-                    </li>
-                </ul>
-            </template>
             <div v-if="agent && isEmpty" class="mx-auto mt-10 max-w-md text-center" data-testid="empty-state">
                 <h3 class="text-base font-semibold">{{ agent.role === 'lead' ? `Ask ${agent.name} to get the team working.` : 'No pages yet' }}</h3>
                 <p class="mt-2 text-sm text-muted-foreground">

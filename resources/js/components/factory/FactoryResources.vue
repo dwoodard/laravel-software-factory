@@ -8,7 +8,8 @@ import PageTree from '@/components/factory/PageTree.vue';
 import { Badge } from '@/components/ui/badge';
 import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
-import type { PageNode, WorkItemSummary } from '@/types/factory';
+import { plainTitle } from '@/lib/markdown';
+import type { Handoff, PageNode, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -17,7 +18,17 @@ const props = defineProps<{
     selectedId: number | null;
     selectedPageId: number | null;
     conversationId: string | null;
+    handoffs?: Handoff[];
+    isLead?: boolean;
 }>();
+
+// The team's conversations: what the lead handed over. Open is being worked on, Waiting needs a person (it failed), Done was answered.
+type Bucket = 'all' | 'open' | 'waiting' | 'done';
+const bucketOf = (h: Handoff): Exclude<Bucket, 'all'> => (h.turn_status === 'thinking' || h.turn_status === 'stopping' ? 'open' : h.turn_status === 'failed' ? 'waiting' : 'done');
+const bucket = useStorage<Bucket>('factory.teamBucket', 'all');
+const BUCKETS: [Bucket, string][] = [['all', 'All'], ['open', 'Open'], ['waiting', 'Waiting'], ['done', 'Done']];
+const inBucket = (b: Bucket) => (props.handoffs ?? []).filter((h) => b === 'all' || bucketOf(h) === b);
+const teamShown = computed(() => inBucket(bucket.value).slice(0, 12));
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
 const filter = useStorage('factory.workFilter', 'active');
@@ -63,6 +74,33 @@ const href = (extra: Record<string, string | number | null>) => {
     <section class="@container flex min-h-0 flex-col" aria-label="Resources">
         <div class="min-h-0 flex-1 overflow-y-auto">
             <PageTree :base="base" :pages="pages" :selected-page-id="selectedPageId" :conversation-id="conversationId" />
+
+            <template v-if="isLead || (handoffs ?? []).length">
+                <header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm">
+                    <span class="whitespace-nowrap font-semibold">Conversations</span>
+                    <span class="flex overflow-hidden rounded-md border text-xs" role="group" aria-label="Filter the team's conversations">
+                        <button v-for="[b, label] in BUCKETS" :key="b" type="button" :aria-pressed="bucket === b" class="px-2 py-0.5 not-first:border-l" :class="bucket === b ? 'bg-muted text-foreground' : 'text-muted-foreground'" @click="bucket = b">
+                            {{ label }} <span class="tabular-nums">{{ inBucket(b).length }}</span>
+                        </button>
+                    </span>
+                </header>
+                <p v-if="!(handoffs ?? []).length" class="px-4 pb-3 text-sm text-muted-foreground">The team's conversations show up here.</p>
+                <p v-else-if="!teamShown.length" class="px-4 pb-3 text-sm text-muted-foreground">None in this view.</p>
+                <Link
+                    v-for="h in teamShown"
+                    :key="h.id"
+                    :href="`${base}?conversation=${h.id}`"
+                    class="flex items-start justify-between gap-2 border-t px-4 py-2 text-sm hover:bg-muted"
+                    :class="{ 'bg-muted': h.id === conversationId }"
+                    data-testid="team-conversation"
+                >
+                    <span class="min-w-0">
+                        <span class="block truncate"><span class="font-medium">{{ h.member }}</span> <span class="text-muted-foreground">· {{ plainTitle(h.title) }}</span></span>
+                        <span class="block text-xs text-muted-foreground">{{ h.origin === 'job' ? 'from a scheduled job' : 'from a chat with the lead' }}</span>
+                    </span>
+                    <span class="shrink-0 text-xs" :class="bucketOf(h) === 'waiting' ? 'text-destructive' : 'text-muted-foreground'">{{ bucketOf(h) === 'open' ? 'working…' : bucketOf(h) === 'waiting' ? 'failed' : ago(h.at) }}</span>
+                </Link>
+            </template>
 
             <header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm">
                 <span class="whitespace-nowrap font-semibold">Work items</span>

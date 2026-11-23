@@ -13,12 +13,14 @@ import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
 import { registerCommands, useCommandPalette } from '@/composables/useCommandPalette';
 import { SPLIT, useFactoryLayout } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
+import { costLabel, costTitle } from '@/lib/cost';
 import type { Command } from '@/lib/palette';
 import type {
     AgentSummary,
     ContextInfo,
     Conversation,
     ConversationSummary,
+    CostToday,
     FactorySummary,
     Handoff,
     MemberPreset,
@@ -54,6 +56,7 @@ const props = defineProps<{
     theme: string;
     active: boolean;
     nextJob: { name: string; at: string } | null;
+    cost: CostToday;
 }>();
 
 const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } = useFactoryLayout();
@@ -82,7 +85,7 @@ const columns = computed(() => {
 
 // What the page needs again after something changed.
 const liveProps = () => [
-    'agent', 'team', 'handoffs', 'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active', 'nextJob',
+    'agent', 'team', 'handoffs', 'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active', 'nextJob', 'cost',
 ];
 const refresh = () => router.reload({ only: liveProps() });
 
@@ -208,6 +211,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 </span>
             </span>
             <span class="flex items-center gap-3">
+                <span class="text-foreground" :title="costTitle(cost.tokens, cost.unpriced_tokens)" data-testid="cost-today">{{ costLabel(cost.total, cost.unpriced_tokens) }}</span>
                 <button v-if="pendingApprovals" class="font-medium text-amber-600 underline" @click="openSettings('approvals')">
                     {{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting
                 </button>
@@ -226,6 +230,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :selected-id="selectedItem?.id ?? null"
                     :selected-page-id="page?.id ?? null"
                     :conversation-id="conversation?.id ?? null"
+                    :handoffs="handoffs"
+                    :is-lead="agent?.role === 'lead'"
                 />
                 <PaneResizer v-if="panels.focus" @move="resize('list', $event)" @reset="reset('list')" />
                 <PaneResizer v-else-if="panels.agent" @move="resizeSplit" @reset="resetSplit" />

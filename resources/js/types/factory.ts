@@ -22,11 +22,19 @@ export type TeamMember = {
     recent: { label: string; conversation?: string; page?: number }[];
     /** Scheduled jobs that are on. Only the lead runs them, so null for a member. */
     crons: number | null;
+    /** Dollars spent on this agent's answers today. Tokens with no known price are counted apart. */
+    cost_today: number;
+    tokens_today: number;
+    unpriced_tokens_today: number;
     current: boolean;
 };
 
 /** A conversation the lead opened with a member. */
+export type CostToday = { total: number; tokens: number; unpriced_tokens: number };
+
 export type Handoff = {
+    /** Where the lead handed it over: in a chat with a person, or in a scheduled job. */
+    origin: 'chat' | 'job';
     id: string;
     title: string;
     turn_status: 'idle' | 'thinking' | 'stopping' | 'failed';
