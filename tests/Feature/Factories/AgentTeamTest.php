@@ -7,12 +7,14 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\StepRun;
 use App\Models\ToolCall;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\CronRunner;
 use App\Services\Recovery;
 use App\Support\AgentPresets;
 use App\Tools\ToolContext;
@@ -167,7 +169,7 @@ test('the lead hands work to a member and the answer comes back to the lead conv
     expect(Conversation::query()->where('parent_conversation_id', $mine->id)->count())->toBe(1);
 });
 
-test('a handoff is refused for a member, an unknown handle, a run with no conversation, and past the hourly limit', function () {
+test('a handoff is refused for a member, an unknown handle, outside a conversation or run, and past the hourly limit', function () {
     FactoryAgent::fake(['ok', 'ok']);
     $owner = User::factory()->create();
     $factory = teamFactory($owner);
@@ -178,6 +180,7 @@ test('a handoff is refused for a member, an unknown handle, a run with no conver
 
     expect(callTool('message_team_member', $lead, ['member' => 'nobody', 'message' => 'x'], $mine, $owner)['error'])->toContain('No team member is called "nobody"')
         ->and(callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'x'])['error'])->toContain('from a conversation with a person')
+        ->and(Conversation::query()->where('agent_id', $member->id)->count())->toBe(0)
         ->and(fn () => $ops->teamMessage(Actor::agent($member), $lead, 'x', $mine, $owner))->toThrow(OperationException::class, 'Only the team lead can hand work to a member.')
         ->and(fn () => $ops->teamMessage(Actor::agent($lead), $lead, 'x', $mine, $owner))->toThrow(OperationException::class);
 
@@ -517,3 +520,50 @@ test('the answer the lead receives lists the tools the member really called in t
     (new ReportToLead($handoff->id, $owner->id, $last))->handle();
     expect($told())->toContain('list_files 1.', 'It read no files or pages.');
 });
+
+test('a scheduled job lets the lead hand work to a member, whose answer stays in a conversation of its own', function () {
+    $owner = User::factory()->create(['name' => 'Ada']);
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    $job = $factory->cronJobs()->create(['name' => 'Overview', 'schedule' => '* * * * *', 'prompt' => 'Ask docs to update its overview page.']);
+
+    // The lead's run calls the tool the way the model would, then the member answers in its own turn.
+    FactoryAgent::fake(function ($prompt) use ($lead) {
+        if (! str_contains((string) $prompt, 'Scheduled: Overview')) {
+            return 'The overview page is updated.';
+        }
+        $step = StepRun::query()->latest('id')->firstOrFail();
+        $result = app(ToolExecutor::class)->execute(ToolRegistry::find('message_team_member'), new ToolContext($lead->factoryInstance, $lead, stepRun: $step), ['member' => 'docs', 'message' => 'Update your overview page.']);
+
+        return 'Handed to '.$result['member'].'.';
+    });
+
+    expect(app(CronRunner::class)->fire($job, now()->format('Y-m-d H:i')))->toBeTrue();
+
+    $handoff = Conversation::query()->where('agent_id', $member->id)->sole();
+    expect($handoff->parent_conversation_id)->toBeNull()->and($handoff->started_by_user_id)->toBe($owner->id)->and($handoff->turn_status)->toBe('idle')
+        ->and(ToolCall::query()->where('tool', 'message_team_member')->sole()->status)->toBe('completed')
+        ->and($factory->events()->where('kind', 'team.handoff')->where('subject', "conversation:{$handoff->id}")->count())->toBe(1)
+        ->and(ConversationMessage::query()->where('conversation_id', $handoff->id)->where('role', 'assistant')->value('content'))->toBe('The overview page is updated.')
+        ->and(StepRun::query()->sole()->output['text'])->toBe('Handed to docs.');
+
+    FactoryAgent::assertPrompted(fn ($prompt) => str_contains($prompt->prompt, 'in a run with no person watching') && str_contains($prompt->prompt, 'Update your overview page.'));
+
+    // The member's list counts it, and the handoff shows as coming from the lead.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$handoff->id}")->assertInertia(fn (Assert $page) => $page
+        ->where('agent.handle', 'docs')->where('team.1.conversations', 1)
+        ->where('conversation.messages.0.author', 'Lead (lead, from a run)')->where('conversation.messages.0.content', 'Update your overview page.'));
+
+    // The next run opens another conversation, and the hourly limit still holds.
+    config(['factory.team.max_handoffs_per_hour' => 2]);
+    $step = StepRun::query()->sole();
+    expect(handOffFromRun($lead, $step))->toHaveKey('conversation')
+        ->and(handOffFromRun($lead, $step)['error'])->toContain('2 handoffs per hour')
+        ->and(Conversation::query()->where('agent_id', $member->id)->count())->toBe(2);
+});
+
+function handOffFromRun(Agent $lead, StepRun $step): array
+{
+    return app(ToolExecutor::class)->execute(ToolRegistry::find('message_team_member'), new ToolContext($lead->factoryInstance, $lead, stepRun: $step), ['member' => 'docs', 'message' => 'Again.']);
+}

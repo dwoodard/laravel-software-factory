@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Jobs\ReportToLead;
 use App\Models\Conversation;
+use App\Models\FactoryEvent;
 use App\Models\SubagentRun;
 use App\Operations\FactoryOperations;
 use App\Services\ImageUploads;
@@ -121,6 +122,13 @@ final class MessagePresenter
         $handoff = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::HANDOFF, '/')).'\n(.*)\z/s';
         if ($this->conversation->parent_conversation_id && preg_match($handoff, $content, $m)) {
             return ['author' => "{$m[1]} (lead)", 'content' => $m[2]];
+        }
+
+        // A handoff from a run has no conversation to be linked to. The record of the handoff is what proves it.
+        $fromRun = '/\A'.str_replace('%s', '(.+?)', preg_quote(FactoryOperations::HANDOFF_FROM_RUN, '/')).'\n(.*)\z/s';
+        if (! $this->conversation->parent_conversation_id && preg_match($fromRun, $content, $m)
+            && FactoryEvent::query()->where('factory_id', $this->conversation->factory_id)->where('kind', 'team.handoff')->where('subject', "conversation:{$this->conversation->id}")->exists()) {
+            return ['author' => "{$m[1]} (lead, from a run)", 'content' => $m[2]];
         }
 
         $reply = '/\A'.str_replace('%s', '(.+?)', preg_quote(ReportToLead::HEADER, '/')).'(?:\n<member_work>\n.*?\n<\/member_work>)?\n<member_reply>\n(.*)\n<\/member_reply>\z/s';

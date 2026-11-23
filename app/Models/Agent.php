@@ -59,7 +59,7 @@ final class Agent extends Model implements ProjectScoped
 
             return "Your team: you are \"{$this->handle}\" ({$this->name}), a member of this factory's team".($lead ? ", led by {$lead->name}" : '').'.'
                 .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are handed.')
-                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked.";
+                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead unless the handoff says it came from a run. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked.";
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
@@ -76,6 +76,7 @@ final class Agent extends Model implements ProjectScoped
             ."- If \"it\", \"them\" or \"the agent\" could mean more than one member, ask which one before handing anything over.\n"
             ."- After handing over, tell the person in one line which member is on it, by name, then end your turn. The answer arrives later as a message. When it does, report it. If it is incomplete or raises a question, message the member again: you can go back and forth with a member as many times as the work needs.\n"
             ."- Work that needs several members goes to each of them, one call each. You put their answers together for the person.\n"
+            ."- A scheduled job or other run has no person and no later message. Your job is the same: hand each part to its member with message_team_member, and tell the member in that message where to record its result, such as a page, because its answer does not come back to you. Never add a member in a run, and never create a work item in place of a handoff. End by saying which member got what.\n"
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
             ."- A member with no lane cannot be handed work. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"

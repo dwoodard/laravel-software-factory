@@ -10,6 +10,7 @@ use App\Models\Conversation;
 use App\Models\CronJob;
 use App\Models\FactoryInstance;
 use App\Models\Page;
+use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\ToolDefinition;
 use App\Models\User;
@@ -422,6 +423,9 @@ final class FactoryOperations
     /** What the lead's handoff looks like to the member. The Agent pane reads it back to show who sent it. */
     public const HANDOFF = '[Handoff from your team lead, %s. Do this work and answer with the result.]';
 
+    /** The same from a run, which has no conversation for the answer to come back to. */
+    public const HANDOFF_FROM_RUN = '[Handoff from your team lead, %s, in a run with no person watching. Do this work and record the result as the message asks: your answer is kept here and is not sent back to the lead.]';
+
     /** @return Collection<int, Agent> the lead first, then members in the order they joined */
     public function team()
     {
@@ -594,8 +598,11 @@ final class FactoryOperations
      * The lead hands a message to a member. It goes into a conversation between the two, opened from the lead's own
      * conversation and reused for later handoffs from it, so the member keeps what it was told before. This returns at
      * once: the member answers in its own turn and the answer is reported to the lead's conversation.
+     *
+     * A run (a scheduled job, or a work item someone started) has no conversation, so $from is null. Each handoff from
+     * a run opens a conversation of its own for the member, and the answer stays there: the run is over before it exists.
      */
-    public function teamMessage(Actor $actor, Agent $member, string $message, Conversation $from, User $user): Conversation
+    public function teamMessage(Actor $actor, Agent $member, string $message, ?Conversation $from, User $user): Conversation
     {
         $lead = $actor->agent;
         if (! $lead?->isLead()) {
@@ -603,7 +610,7 @@ final class FactoryOperations
         }
         $this->ownAgent($lead);
         $this->ownAgent($member);
-        if ($member->isLead() || $from->factory_id !== $this->factory->id || $from->agent_id !== $lead->id) {
+        if ($member->isLead() || ($from && ($from->factory_id !== $this->factory->id || $from->agent_id !== $lead->id))) {
             throw new OperationException('invalid', 'Hand work to a member, from your own conversation.');
         }
         // A lane is what tells the member which work is its own, and the lead which member to pick.
@@ -613,20 +620,31 @@ final class FactoryOperations
 
         $max = (int) config('factory.team.max_handoffs_per_hour');
         if ($this->factory->events()->where('kind', 'team.handoff')->where('created_at', '>', now()->subHour())->count() >= $max) {
-            throw new OperationException('denied', "A team may make {$max} handoffs per hour. Tell the person and try again later.");
+            throw new OperationException('denied', "A team may make {$max} handoffs per hour. ".($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.'));
         }
 
-        $conversation = $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('created_at')->first();
+        $conversation = $from ? $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('created_at')->first() : null;
         if (! $conversation) {
-            $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
+            $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from?->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
             app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);
         }
 
         $this->claimTurn($conversation, $message, "{$member->handle} is still working on the last handoff. Its answer will arrive as a message.");
-        ReplyToConversation::dispatch($conversation->id, $user->id, sprintf(self::HANDOFF, $lead->name)."\n".$message, [], true);
+        ReplyToConversation::dispatch($conversation->id, $user->id, sprintf($from ? self::HANDOFF : self::HANDOFF_FROM_RUN, $lead->name)."\n".$message, [], true);
         $this->record($actor, 'team.handoff', "Handed to {$member->handle}: ".Str::limit($message, 80), "conversation:{$conversation->id}");
 
         return $conversation;
+    }
+
+    /**
+     * The person a member's turn runs for when the lead hands work over from a run: whoever started the run, or for a
+     * scheduled job, which nobody started, the project's first owner. The name is for the record and gives no extra rights.
+     */
+    public function runPerson(StepRun $step): User
+    {
+        return User::query()->find($step->workflowRun?->requested_by_user_id)
+            ?? $this->factory->project->members()->wherePivot('role', 'owner')->orderBy('factory_project_user.created_at')->orderBy('users.id')->first()
+            ?? throw new OperationException('invalid', 'This project has no owner, so there is nobody for the member to work for. Say so in your answer.');
     }
 
     // --- agent settings ------------------------------------------------------------------------------------
