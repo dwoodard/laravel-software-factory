@@ -64,7 +64,7 @@ final class ClaudeCliRuntime extends CliRuntime
         $persist || $command[] = '--no-session-persistence';
         $session && array_push($command, '--resume', $session);
         $agent->model && array_push($command, '--model', $agent->model);
-        // Instructions go in every turn: a resumed session does not keep a changed prompt.
+        // Instructions are passed on every turn, but a resumed session keeps the ones it started with. Anything that must be current goes in the message.
         array_push($command, '--append-system-prompt', $this->instructions($agent));
         foreach (array_unique(array_map('dirname', $images)) as $directory) {
             array_push($command, '--add-dir', $directory);
