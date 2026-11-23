@@ -47,6 +47,21 @@ final class Agent extends Model implements ProjectScoped
     }
 
     /**
+     * The team as plain facts, for a lead that runs on a CLI. It has none of the team tools there, so it cannot hand
+     * work over, but it can still say who is on the team and how each one runs.
+     */
+    public function teamFacts(): string
+    {
+        $line = fn (self $a) => "- {$a->handle} ({$a->name}), ".($a->isLead() ? 'the lead' : 'a member').': runs on '
+            .($a->runtime === 'laravel-ai' ? 'the factory agent, model '.($a->provider ?: config('factory.default_provider')).' '.($a->model ?: config('factory.default_model')) : "{$a->runtime}, model ".($a->model ?: 'the CLI default'))
+            .($a->isLead() ? '' : '. Lane: '.($a->lane ?: 'none yet'));
+        $team = self::query()->where('factory_id', $this->factory_id)->orderByRaw('role = ? desc', [self::LEAD])->orderBy('id')->get();
+
+        return "Your team, as it was when this conversation started: you are \"{$this->handle}\" ({$this->name}), the lead.\n".$team->map($line)->implode("\n")
+            ."\nYou run on a CLI, which has no team tools: you cannot hand work to a member, add one or read their conversations from here. When the person asks for that, say so and say that switching you to the factory agent in Settings, Harness gives you those tools. Answer questions about who is on the team from the list above.";
+    }
+
+    /**
      * What an agent is told about its team, added to its own prompt on every turn. It is built from the team as it is
      * now, so a member added a minute ago is already in the lead's roster and nothing stored goes stale.
      */

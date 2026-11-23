@@ -8,6 +8,8 @@ use App\Models\ToolCall;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Services\AgentRuntimes\ClaudeCliRuntime;
+use App\Services\AgentRuntimes\CliRuntime;
 use App\Services\Compaction;
 use App\Services\Cost;
 use App\Services\CronRunner;
@@ -234,4 +236,20 @@ test('the team\'s conversations list what the lead handed over, from a chat and 
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('handoffs', 2)
         ->where('handoffs', fn ($list) => collect($list)->pluck('origin')->sort()->values()->all() === ['chat', 'job']
             && collect($list)->pluck('turn_status')->sort()->values()->all() === ['failed', 'thinking']));
+});
+
+test('a lead on a CLI is told who is on the team and how each runs, and that it cannot hand work over there', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $lead->update(['runtime' => 'claude-cli', 'model' => 'haiku']);
+    config(['factory.default_provider' => 'ollama', 'factory.default_model' => 'small']);
+    FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+
+    $facts = $lead->fresh()->teamFacts();
+    expect($facts)->toContain('- lead (Lead), the lead: runs on claude-cli, model haiku')
+        ->toContain('- docs (Docs), a member: runs on the factory agent, model ollama small. Lane: Writes the docs.')
+        ->toContain('cannot hand work to a member');
+
+    $instructions = (new ReflectionMethod(CliRuntime::class, 'instructions'))->invoke(app(ClaudeCliRuntime::class), $lead->fresh());
+    expect($instructions)->toContain('runs on claude-cli, model haiku')->not->toContain('message_team_member in that same turn');
 });
