@@ -173,7 +173,7 @@ const remove = async (factory: FactoryCard) => {
                             required
                             maxlength="255"
                             autocomplete="off"
-                            placeholder="What it works on, such as Code review"
+                            placeholder="Name it after the work it will do"
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
