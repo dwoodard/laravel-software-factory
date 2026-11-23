@@ -137,6 +137,8 @@ test('a second request for the same model does not load it twice', function () {
 
 test('LM Studio reports a real percent, read from what its command prints under a terminal', function () {
     config(['ai.providers.lmstudio' => ['driver' => 'openai', 'url' => 'http://lm.test:1234/v1', 'catalog' => 'lmstudio']]);
+    // The command is never run here (the runner is a stand-in), but it has to be found. Any program this machine has will do.
+    config(['factory.model_loading.lms' => PHP_BINARY]);
     $frames = ["\e[?25lLoading m 0% ⠋", "\e[?25lLoading m 3% ⠙\e[?25lLoading m 3% ⠹", 'Loading m 47% ⠸', 'Loading m 47% ⠼', "Loading m 100% ⠏\e[K\e[?25hModel loaded successfully in 9.68s."];
     $run = null;
     $loader = new LmStudioLoader(function (array $command, callable $onOutput) use ($frames, &$run) {
