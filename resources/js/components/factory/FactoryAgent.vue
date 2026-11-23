@@ -9,12 +9,21 @@ import ContextBar from '@/components/factory/ContextBar.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
-import ModelPicker, { type ModelOption } from '@/components/factory/ModelPicker.vue';
+import ModelPicker, {
+    type ModelOption,
+} from '@/components/factory/ModelPicker.vue';
 import ToolActivity from '@/components/factory/ToolActivity.vue';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { plainTitle } from '@/lib/markdown';
-import type { AgentSummary, ChatMessage, FileCitation, ContextInfo, Conversation, ConversationSummary } from '@/types/factory';
+import type {
+    AgentSummary,
+    ChatMessage,
+    FileCitation,
+    ContextInfo,
+    Conversation,
+    ConversationSummary,
+} from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -27,20 +36,40 @@ const props = defineProps<{
 }>();
 
 // While the agent is working, show a local model's load if that is what it is waiting for.
-const { load: modelLoad, offset: clockOffset } = useModelLoad(() => props.base, () => props.conversation?.turn_status === 'thinking');
+const { load: modelLoad, offset: clockOffset } = useModelLoad(
+    () => props.base,
+    () => props.conversation?.turn_status === 'thinking',
+);
 
 const text = ref('');
 const draft = ref<{ title: string; description: string } | null>(null);
 const list = ref<HTMLElement>();
 
-const open = (id: string) => router.get(props.base, { conversation: id }, { preserveScroll: true });
+const open = (id: string) =>
+    router.get(props.base, { conversation: id }, { preserveScroll: true });
 const start = () => router.post(`${props.base}/conversations`);
 
 const removeConversation = async () => {
     const c = props.conversation;
     if (!c) return;
-    const ok = await confirmAction({ title: `Delete "${plainTitle(c.title)}"?`, description: 'This permanently deletes the conversation and its messages. It cannot be undone.', confirmLabel: 'Delete conversation', destructive: true });
-    if (ok) router.delete(`${props.base}/conversations/${c.id}`, { onSuccess: () => toast.success('Conversation deleted.'), onError: (e) => toast.error(String(Object.values(e)[0] ?? 'Could not delete the conversation.')) });
+    const ok = await confirmAction({
+        title: `Delete "${plainTitle(c.title)}"?`,
+        description:
+            'This permanently deletes the conversation and its messages. It cannot be undone.',
+        confirmLabel: 'Delete conversation',
+        destructive: true,
+    });
+    if (ok)
+        router.delete(`${props.base}/conversations/${c.id}`, {
+            onSuccess: () => toast.success('Conversation deleted.'),
+            onError: (e) =>
+                toast.error(
+                    String(
+                        Object.values(e)[0] ??
+                            'Could not delete the conversation.',
+                    ),
+                ),
+        });
 };
 
 // --- pictures: paste, drop or pick up to four, then send them with the message ----------------------------------------
@@ -56,7 +85,9 @@ const viewing = ref<{ url: string; name: string } | null>(null);
 const addFiles = (files: File[]) => {
     for (const file of files) {
         if (!TYPES.includes(file.type)) {
-            toast.error(`${file.name || 'That file'} is not a PNG, JPEG, GIF or WebP picture.`);
+            toast.error(
+                `${file.name || 'That file'} is not a PNG, JPEG, GIF or WebP picture.`,
+            );
             continue;
         }
         if (file.size > MAX_BYTES) {
@@ -81,7 +112,9 @@ const clearAttached = () => {
 onBeforeUnmount(clearAttached);
 
 const onPaste = (event: ClipboardEvent) => {
-    const pictures = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const pictures = [...(event.clipboardData?.files ?? [])].filter((f) =>
+        f.type.startsWith('image/'),
+    );
     if (!pictures.length) return; // plain text pastes as usual
     event.preventDefault();
     addFiles(pictures);
@@ -97,24 +130,60 @@ const onPick = (event: Event) => {
 };
 
 // A picture sent to a model that cannot see it would be ignored, so say so before sending.
-const blind = computed(() => attached.value.length > 0 && props.agent?.vision === false);
-const canSend = computed(() => (text.value.trim() !== '' || attached.value.length > 0) && !blind.value && !['thinking', 'stopping'].includes(props.conversation?.turn_status ?? ''));
+const blind = computed(
+    () => attached.value.length > 0 && props.agent?.vision === false,
+);
+const canSend = computed(
+    () =>
+        (text.value.trim() !== '' || attached.value.length > 0) &&
+        !blind.value &&
+        !['thinking', 'stopping'].includes(
+            props.conversation?.turn_status ?? '',
+        ),
+);
 
 // When the model cannot see pictures, offer the ones that can. The list comes from the same provider catalog as Settings.
-type Choice = { provider: string; id: string; tools: boolean | null; context: number | null; loaded: boolean | null };
+type Choice = {
+    provider: string;
+    id: string;
+    tools: boolean | null;
+    context: number | null;
+    loaded: boolean | null;
+};
 const visionChoices = ref<Choice[] | null>(null);
 const loadChoices = async () => {
     if (visionChoices.value !== null) return;
     visionChoices.value = [];
     try {
-        const response = await fetch(`${props.base}/models`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const response = await fetch(`${props.base}/models`, {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+        });
         if (!response.ok) return;
-        const providers = (await response.json()).providers as { name: string; configured: boolean; models: (Omit<Choice, 'provider'> & { vision: boolean | null })[] }[];
+        const providers = (await response.json()).providers as {
+            name: string;
+            configured: boolean;
+            models: (Omit<Choice, 'provider'> & { vision: boolean | null })[];
+        }[];
         visionChoices.value = providers
             .filter((p) => p.configured)
-            .flatMap((p) => p.models.filter((m) => m.vision === true).map((m) => ({ provider: p.name, id: m.id, tools: m.tools, context: m.context, loaded: m.loaded })))
+            .flatMap((p) =>
+                p.models
+                    .filter((m) => m.vision === true)
+                    .map((m) => ({
+                        provider: p.name,
+                        id: m.id,
+                        tools: m.tools,
+                        context: m.context,
+                        loaded: m.loaded,
+                    })),
+            )
             // Models already loaded first, then ones that also call tools.
-            .sort((a, b) => Number(!!b.loaded) - Number(!!a.loaded) || Number(!!b.tools) - Number(!!a.tools));
+            .sort(
+                (a, b) =>
+                    Number(!!b.loaded) - Number(!!a.loaded) ||
+                    Number(!!b.tools) - Number(!!a.tools),
+            );
     } catch {
         visionChoices.value = [];
     }
@@ -122,7 +191,10 @@ const loadChoices = async () => {
 watch(blind, (isBlind) => isBlind && loadChoices(), { immediate: true });
 
 // What is answering: the provider and model, or the CLI's name (its own default model when none is set).
-const RUNTIME_NAMES: Record<string, string> = { 'codex-cli': 'Codex CLI', 'claude-cli': 'Claude CLI' };
+const RUNTIME_NAMES: Record<string, string> = {
+    'codex-cli': 'Codex CLI',
+    'claude-cli': 'Claude CLI',
+};
 const modelLabel = computed(() => {
     const a = props.agent;
     if (!a) return '';
@@ -134,76 +206,176 @@ const modelLabel = computed(() => {
 // The model dropdown by the message box. It lists every harness that can answer: the factory agent's providers, and each
 // CLI that is signed in. Picking a model from another harness switches the agent to that harness as well.
 const options = ref<ModelOption[]>([]);
-const isCli = computed(() => !!props.agent && props.agent.runtime in RUNTIME_NAMES);
+const isCli = computed(
+    () => !!props.agent && props.agent.runtime in RUNTIME_NAMES,
+);
 // An answer is in progress while the agent thinks, and until a stopped answer has ended.
-const thinking = computed(() => ['thinking', 'stopping'].includes(props.conversation?.turn_status ?? ''));
-const stop = () => props.conversation && router.post(`${props.base}/conversations/${props.conversation.id}/stop`, {}, { preserveScroll: true, preserveState: true });
+const thinking = computed(() =>
+    ['thinking', 'stopping'].includes(props.conversation?.turn_status ?? ''),
+);
+const stop = () =>
+    props.conversation &&
+    router.post(
+        `${props.base}/conversations/${props.conversation.id}/stop`,
+        {},
+        { preserveScroll: true, preserveState: true },
+    );
 // An option's value names the harness, the provider (empty for a CLI) and the model: "runtime::provider::model".
-const optionValue = (runtime: string, provider: string, model: string) => `${runtime}::${provider}::${model}`;
+const optionValue = (runtime: string, provider: string, model: string) =>
+    `${runtime}::${provider}::${model}`;
 const currentModel = computed(() => {
     const a = props.agent;
     if (!a) return '';
-    return isCli.value ? optionValue(a.runtime, '', a.model ?? '') : optionValue('laravel-ai', a.provider ?? '', a.model ?? '');
+    return isCli.value
+        ? optionValue(a.runtime, '', a.model ?? '')
+        : optionValue('laravel-ai', a.provider ?? '', a.model ?? '');
 });
 // The saved model stays in the list even when its harness no longer offers it, so the picker never hides what is in use.
-const shownOptions = computed(() => (options.value.some((o) => o.value === currentModel.value) ? options.value : [{ value: currentModel.value, label: modelLabel.value }, ...options.value]));
+const shownOptions = computed(() =>
+    options.value.some((o) => o.value === currentModel.value)
+        ? options.value
+        : [
+              { value: currentModel.value, label: modelLabel.value },
+              ...options.value,
+          ],
+);
 
 async function loadOptions() {
     if (!props.agent || !props.canManage) return;
     const json = async (url: string) => {
         try {
-            const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            const res = await fetch(url, {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            });
             return res.ok ? await res.json() : null;
         } catch {
             return null;
         }
     };
-    const [catalog, ...clis] = await Promise.all([json(`${props.base}/models`), ...Object.keys(RUNTIME_NAMES).map((runtime) => json(`${props.base}/runtime-status?runtime=${runtime}`))]);
+    const [catalog, ...clis] = await Promise.all([
+        json(`${props.base}/models`),
+        ...Object.keys(RUNTIME_NAMES).map((runtime) =>
+            json(`${props.base}/runtime-status?runtime=${runtime}`),
+        ),
+    ]);
 
     const list: ModelOption[] = [];
-    for (const p of ((catalog?.providers ?? []) as { name: string; configured: boolean; models: { id: string }[] }[]).filter((p) => p.configured)) {
-        for (const m of p.models) list.push({ value: optionValue('laravel-ai', p.name, m.id), label: m.id, group: p.name });
+    for (const p of (
+        (catalog?.providers ?? []) as {
+            name: string;
+            configured: boolean;
+            models: { id: string }[];
+        }[]
+    ).filter((p) => p.configured)) {
+        for (const m of p.models)
+            list.push({
+                value: optionValue('laravel-ai', p.name, m.id),
+                label: m.id,
+                group: p.name,
+            });
     }
-    for (const cli of clis as ({ runtime: string; signed_in: boolean; models: { id: string; label: string }[] } | null)[]) {
+    for (const cli of clis as ({
+        runtime: string;
+        signed_in: boolean;
+        models: { id: string; label: string }[];
+    } | null)[]) {
         // A CLI nobody signed in to cannot answer, so it is offered only when it is the one in use.
-        if (!cli || (!cli.signed_in && cli.runtime !== props.agent?.runtime)) continue;
-        const group = RUNTIME_NAMES[cli.runtime] + (cli.signed_in ? '' : ' (not signed in)');
-        list.push({ value: optionValue(cli.runtime, '', ''), label: 'Default model', group });
-        for (const m of cli.models) list.push({ value: optionValue(cli.runtime, '', m.id), label: m.label, group });
+        if (!cli || (!cli.signed_in && cli.runtime !== props.agent?.runtime))
+            continue;
+        const group =
+            RUNTIME_NAMES[cli.runtime] +
+            (cli.signed_in ? '' : ' (not signed in)');
+        list.push({
+            value: optionValue(cli.runtime, '', ''),
+            label: 'Default model',
+            group,
+        });
+        for (const m of cli.models)
+            list.push({
+                value: optionValue(cli.runtime, '', m.id),
+                label: m.label,
+                group,
+            });
     }
     options.value = list;
 }
-watch(() => [props.agent?.handle, props.canManage], () => { options.value = []; void loadOptions(); }, { immediate: true });
+watch(
+    () => [props.agent?.handle, props.canManage],
+    () => {
+        options.value = [];
+        void loadOptions();
+    },
+    { immediate: true },
+);
 
 function pickModel(value: string) {
-    const label = shownOptions.value.find((o) => o.value === value)?.label ?? value;
+    const label =
+        shownOptions.value.find((o) => o.value === value)?.label ?? value;
     const [runtime, provider, model] = value.split('::');
     const switching = runtime !== props.agent?.runtime;
-    router.patch(`${props.base}/agent`, runtime === 'laravel-ai' ? { runtime, provider, model } : { runtime, model: model || null }, {
-        preserveScroll: true,
-        preserveState: true,
-        onSuccess: () => toast.success(switching ? `Now running on ${RUNTIME_NAMES[runtime] ?? 'the factory agent'} with ${label}. It applies from your next message.` : `Now using ${label}. It applies from your next message.`),
-        onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not switch the model.')),
-    });
+    router.patch(
+        `${props.base}/agent`,
+        runtime === 'laravel-ai'
+            ? { runtime, provider, model }
+            : { runtime, model: model || null },
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () =>
+                toast.success(
+                    switching
+                        ? `Now running on ${RUNTIME_NAMES[runtime] ?? 'the factory agent'} with ${label}. It applies from your next message.`
+                        : `Now using ${label}. It applies from your next message.`,
+                ),
+            onError: (errors) =>
+                toast.error(
+                    String(
+                        Object.values(errors)[0] ??
+                            'Could not switch the model.',
+                    ),
+                ),
+        },
+    );
 }
 
 const switchTo = (choice: Choice) =>
-    router.patch(`${props.base}/agent`, { provider: choice.provider, model: choice.id }, {
-        preserveScroll: true,
-        preserveState: true,
-        onSuccess: () => toast.success(`Now using ${choice.id}. It applies from your next message.`),
-        onError: (errors) => toast.error(String(Object.values(errors)[0] ?? 'Could not switch the model.')),
-    });
+    router.patch(
+        `${props.base}/agent`,
+        { provider: choice.provider, model: choice.id },
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () =>
+                toast.success(
+                    `Now using ${choice.id}. It applies from your next message.`,
+                ),
+            onError: (errors) =>
+                toast.error(
+                    String(
+                        Object.values(errors)[0] ??
+                            'Could not switch the model.',
+                    ),
+                ),
+        },
+    );
 
 const send = () => {
     if (!canSend.value || !props.conversation) return;
     router.post(
         `${props.base}/conversations/${props.conversation.id}/messages`,
-        { message: text.value.trim(), images: attached.value.map((a) => a.file) },
-        { forceFormData: true, preserveScroll: true, onSuccess: () => {
-            text.value = '';
-            clearAttached();
-        } },
+        {
+            message: text.value.trim(),
+            images: attached.value.map((a) => a.file),
+        },
+        {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                text.value = '';
+                clearAttached();
+            },
+        },
     );
 };
 
@@ -213,66 +385,156 @@ const startDraft = (m: ChatMessage) => {
 
 const copy = (m: ChatMessage) => navigator.clipboard?.writeText(m.content);
 
-const cited = (c: FileCitation) => `${c.path.split('/').pop()}${c.start ? `:${c.start}${c.end ? `–${c.end}` : ''}` : ''}`;
+const cited = (c: FileCitation) =>
+    `${c.path.split('/').pop()}${c.start ? `:${c.start}${c.end ? `–${c.end}` : ''}` : ''}`;
 
 const createWorkItem = () => {
     if (!draft.value || !props.conversation) return;
-    router.post(`${props.base}/conversations/${props.conversation.id}/work-items`, draft.value, {
-        onSuccess: () => (draft.value = null),
-    });
+    router.post(
+        `${props.base}/conversations/${props.conversation.id}/work-items`,
+        draft.value,
+        {
+            onSuccess: () => (draft.value = null),
+        },
+    );
 };
 
 watch(
-    () => [props.conversation?.messages.length, props.conversation?.turn_status],
-    () => nextTick(() => list.value?.scrollTo({ top: list.value.scrollHeight })),
+    () => [
+        props.conversation?.messages.length,
+        props.conversation?.turn_status,
+    ],
+    () =>
+        nextTick(() => list.value?.scrollTo({ top: list.value.scrollHeight })),
     { immediate: true },
 );
 </script>
 
 <template>
-    <section class="relative z-10 flex min-h-0 flex-col border-l bg-background" aria-label="Agent">
+    <section
+        class="relative z-10 flex min-h-0 flex-col border-l bg-background"
+        aria-label="Agent"
+    >
         <header class="flex flex-col gap-2 border-b px-4 py-3">
             <div class="flex items-center justify-between text-sm">
                 <span class="flex min-w-0 items-center gap-2">
-                    <span class="truncate font-semibold">{{ agent?.name ?? 'No agent' }}</span>
-                    <span v-if="agent" class="shrink-0 rounded border px-1.5 text-[11px] text-muted-foreground" data-testid="agent-role">{{ agent.role === 'lead' ? 'Lead' : agent.handle }}</span>
+                    <span class="truncate font-semibold">{{
+                        agent?.name ?? 'No agent'
+                    }}</span>
+                    <span
+                        v-if="agent"
+                        class="shrink-0 rounded border px-1.5 text-[11px] text-muted-foreground"
+                        data-testid="agent-role"
+                        >{{
+                            agent.role === 'lead' ? 'Lead' : agent.handle
+                        }}</span
+                    >
                 </span>
                 <span class="text-xs text-muted-foreground">
-                    <template v-if="conversation?.turn_status === 'thinking'">working…</template>
-                    <template v-else-if="conversation?.turn_status === 'stopping'">stopping…</template>
-                    <template v-else-if="conversation?.turn_status === 'failed'">failed</template>
+                    <template v-if="conversation?.turn_status === 'thinking'"
+                        >working…</template
+                    >
+                    <template
+                        v-else-if="conversation?.turn_status === 'stopping'"
+                        >stopping…</template
+                    >
+                    <template v-else-if="conversation?.turn_status === 'failed'"
+                        >failed</template
+                    >
                     <template v-else>idle</template>
                 </span>
             </div>
-            <p v-if="agent?.lane" class="line-clamp-2 text-xs text-muted-foreground" :title="agent.lane">{{ agent.lane }}</p>
+            <p
+                v-if="agent?.lane"
+                class="line-clamp-2 text-xs text-muted-foreground"
+                :title="agent.lane"
+            >
+                {{ agent.lane }}
+            </p>
             <div class="flex gap-2">
-                <ConversationPicker v-if="conversations.length" :conversations="conversations" :current-id="conversation?.id ?? null" @select="open" />
-                <Button size="sm" variant="outline" :disabled="!agent" @click="start">New</Button>
-                <Button v-if="conversation && canManage" size="sm" variant="ghost" :disabled="thinking" aria-label="Delete this conversation" title="Delete this conversation" @click="removeConversation"><Trash2 class="size-4" /></Button>
+                <ConversationPicker
+                    v-if="conversations.length"
+                    :conversations="conversations"
+                    :current-id="conversation?.id ?? null"
+                    @select="open"
+                />
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :disabled="!agent"
+                    @click="start"
+                    >New</Button
+                >
+                <Button
+                    v-if="conversation && canManage"
+                    size="sm"
+                    variant="ghost"
+                    :disabled="thinking"
+                    aria-label="Delete this conversation"
+                    title="Delete this conversation"
+                    @click="removeConversation"
+                    ><Trash2 class="size-4"
+                /></Button>
             </div>
         </header>
 
-        <ContextBar v-if="context && context.bar === 'inline'" :context="context" class="border-b" />
+        <ContextBar
+            v-if="context && context.bar === 'inline'"
+            :context="context"
+            class="border-b"
+        />
 
         <div ref="list" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             <p v-if="!conversation" class="text-sm text-muted-foreground">
-                Press New to talk to {{ agent?.name ?? "this factory's agent" }}, or pick a starter on the left.
+                Press New to talk to
+                {{ agent?.name ?? "this factory's agent" }}, or pick a starter
+                on the left.
             </p>
 
-            <div v-for="m in conversation?.messages ?? []" :key="m.id" class="space-y-1 text-sm">
+            <div
+                v-for="m in conversation?.messages ?? []"
+                :key="m.id"
+                class="space-y-1 text-sm"
+            >
                 <div class="text-xs text-muted-foreground">{{ m.author }}</div>
 
                 <template v-if="m.role === 'user'">
                     <div v-if="m.images.length" class="flex flex-wrap gap-2">
-                        <button v-for="img in m.images" :key="img.url" type="button" class="overflow-hidden rounded-md border" :aria-label="'View picture'" @click="viewing = img">
-                            <img :src="img.url" alt="Attached picture" loading="lazy" class="max-h-32 max-w-full object-cover" />
+                        <button
+                            v-for="img in m.images"
+                            :key="img.url"
+                            type="button"
+                            class="overflow-hidden rounded-md border"
+                            :aria-label="'View picture'"
+                            @click="viewing = img"
+                        >
+                            <img
+                                :src="img.url"
+                                alt="Attached picture"
+                                loading="lazy"
+                                class="max-h-32 max-w-full object-cover"
+                            />
                         </button>
                     </div>
-                    <div v-if="m.content && m.subagent" class="rounded-lg bg-muted px-3 py-2">
+                    <div
+                        v-if="m.content && m.subagent"
+                        class="rounded-lg bg-muted px-3 py-2"
+                    >
                         <MarkdownContent :source="m.content" />
                     </div>
-                    <button v-if="m.handoff" class="text-xs text-muted-foreground underline hover:text-foreground" @click="open(m.handoff)">Open the conversation with {{ m.author }}</button>
-                    <div v-else-if="m.content && !m.subagent" class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ m.content }}</div>
+                    <button
+                        v-if="m.handoff"
+                        class="text-xs text-muted-foreground underline hover:text-foreground"
+                        @click="open(m.handoff)"
+                    >
+                        Open the conversation with {{ m.author }}
+                    </button>
+                    <div
+                        v-else-if="m.content && !m.subagent"
+                        class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap"
+                    >
+                        {{ m.content }}
+                    </div>
                 </template>
 
                 <template v-else>
@@ -280,84 +542,205 @@ watch(
                     <div v-if="m.content" class="rounded-lg bg-muted px-3 py-2">
                         <MarkdownContent :source="m.content" />
                     </div>
-                    <p v-if="m.citations.length" class="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-                        <span>{{ m.citations.length }} file reference{{ m.citations.length === 1 ? '' : 's' }}</span>
-                        <code v-for="c in m.citations" :key="c.path + c.start + c.end" :title="c.path" class="rounded border px-1.5 py-0.5 font-mono">{{ cited(c) }}</code>
+                    <p
+                        v-if="m.citations.length"
+                        class="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"
+                    >
+                        <span
+                            >{{ m.citations.length }} file reference{{
+                                m.citations.length === 1 ? '' : 's'
+                            }}</span
+                        >
+                        <code
+                            v-for="c in m.citations"
+                            :key="c.path + c.start + c.end"
+                            :title="c.path"
+                            class="rounded border px-1.5 py-0.5 font-mono"
+                            >{{ cited(c) }}</code
+                        >
                     </p>
-                    <div v-if="m.content" class="flex gap-3 text-xs text-muted-foreground">
-                        <button class="hover:text-foreground" @click="copy(m)">Copy</button>
-                        <button class="hover:text-foreground" @click="startDraft(m)">Create work item</button>
+                    <div
+                        v-if="m.content"
+                        class="flex gap-3 text-xs text-muted-foreground"
+                    >
+                        <button class="hover:text-foreground" @click="copy(m)">
+                            Copy
+                        </button>
+                        <button
+                            class="hover:text-foreground"
+                            @click="startDraft(m)"
+                        >
+                            Create work item
+                        </button>
                     </div>
                 </template>
-                <details v-if="conversation?.compacted_through === m.id" class="!mt-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground" data-testid="compaction-divider">
-                    <summary class="cursor-pointer">Everything above was summarized to make room. The agent now works from the summary.</summary>
-                    <MarkdownContent v-if="conversation.summary" :source="conversation.summary" class="mt-2" />
+                <details
+                    v-if="conversation?.compacted_through === m.id"
+                    class="!mt-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
+                    data-testid="compaction-divider"
+                >
+                    <summary class="cursor-pointer">
+                        Everything above was summarized to make room. The agent
+                        now works from the summary.
+                    </summary>
+                    <MarkdownContent
+                        v-if="conversation.summary"
+                        :source="conversation.summary"
+                        class="mt-2"
+                    />
                 </details>
             </div>
 
-            <p v-if="conversation?.turn_status === 'stopping'" class="text-xs text-muted-foreground">Stopping. The answer ends at its next step.</p>
-            <div v-if="conversation?.turn_status === 'thinking'" class="text-sm">
+            <p
+                v-if="conversation?.turn_status === 'stopping'"
+                class="text-xs text-muted-foreground"
+            >
+                Stopping. The answer ends at its next step.
+            </p>
+            <div
+                v-if="conversation?.turn_status === 'thinking'"
+                class="text-sm"
+            >
                 <template v-if="conversation.pending_input">
                     <div class="mb-1 text-xs text-muted-foreground">You</div>
-                    <div class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap">{{ conversation.pending_input }}</div>
+                    <div
+                        class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap"
+                    >
+                        {{ conversation.pending_input }}
+                    </div>
                 </template>
-                <ModelLoadBar v-if="modelLoad && modelLoad.status !== 'loaded'" :load="modelLoad" :offset="clockOffset" class="mt-2" />
-                <div v-else class="mt-2 text-xs text-muted-foreground">{{ agent?.name ?? 'Agent' }} is thinking…</div>
+                <ModelLoadBar
+                    v-if="modelLoad && modelLoad.status !== 'loaded'"
+                    :load="modelLoad"
+                    :offset="clockOffset"
+                    class="mt-2"
+                />
+                <div v-else class="mt-2 text-xs text-muted-foreground">
+                    {{ agent?.name ?? 'Agent' }} is thinking…
+                </div>
             </div>
 
-            <p v-if="conversation?.turn_status === 'failed'" class="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
+            <p
+                v-if="conversation?.turn_status === 'failed'"
+                class="rounded-lg border border-destructive/40 p-3 text-sm text-destructive"
+            >
                 The agent could not answer: {{ conversation.turn_error }}
             </p>
         </div>
 
-        <form v-if="draft" class="space-y-2 border-t p-4 text-sm" @submit.prevent="createWorkItem">
-            <input v-model="draft.title" class="w-full rounded-md border bg-background px-2 py-1" aria-label="Work item title" required />
-            <textarea v-model="draft.description" rows="4" class="w-full rounded-md border bg-background px-2 py-1" aria-label="Work item description" />
+        <form
+            v-if="draft"
+            class="space-y-2 border-t p-4 text-sm"
+            @submit.prevent="createWorkItem"
+        >
+            <input
+                v-model="draft.title"
+                class="w-full rounded-md border bg-background px-2 py-1"
+                aria-label="Work item title"
+                required
+            />
+            <textarea
+                v-model="draft.description"
+                rows="4"
+                class="w-full rounded-md border bg-background px-2 py-1"
+                aria-label="Work item description"
+            />
             <div class="flex gap-2">
                 <Button type="submit" size="sm">Create work item</Button>
-                <Button type="button" size="sm" variant="ghost" @click="draft = null">Cancel</Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    @click="draft = null"
+                    >Cancel</Button
+                >
             </div>
         </form>
 
         <form
             v-if="conversation"
             class="border-t p-4"
-            :class="{ 'bg-primary/5 ring-2 ring-primary/40 ring-inset': dragOver }"
+            :class="{
+                'bg-primary/5 ring-2 ring-primary/40 ring-inset': dragOver,
+            }"
             @submit.prevent="send"
             @dragover.prevent="dragOver = true"
             @dragleave="dragOver = false"
             @drop.prevent="onDrop"
         >
-            <p v-if="errors.message" class="mb-2 text-xs text-destructive">{{ errors.message }}</p>
+            <p v-if="errors.message" class="mb-2 text-xs text-destructive">
+                {{ errors.message }}
+            </p>
             <ul v-if="attached.length" class="mb-2 flex flex-wrap gap-2">
                 <li v-for="(a, i) in attached" :key="a.url" class="relative">
-                    <img :src="a.url" alt="Picture to send" class="size-14 rounded-md border object-cover" />
-                    <button type="button" class="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground hover:text-foreground" aria-label="Remove picture" @click="removeAttached(i)">
+                    <img
+                        :src="a.url"
+                        alt="Picture to send"
+                        class="size-14 rounded-md border object-cover"
+                    />
+                    <button
+                        type="button"
+                        class="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+                        aria-label="Remove picture"
+                        @click="removeAttached(i)"
+                    >
                         <X class="size-3" />
                     </button>
                 </li>
             </ul>
-            <div v-if="blind" class="mb-2 space-y-1.5 rounded-md border border-amber-500/50 p-2 text-xs">
-                <p class="text-amber-700 dark:text-amber-400">This agent's model ({{ agent?.model }}) cannot see pictures. Switch to one that can, or remove the picture.</p>
-                <p v-if="visionChoices === null" class="text-muted-foreground">Looking for models…</p>
+            <div
+                v-if="blind"
+                class="mb-2 space-y-1.5 rounded-md border border-amber-500/50 p-2 text-xs"
+            >
+                <p class="text-amber-700 dark:text-amber-400">
+                    This agent's model ({{ agent?.model }}) cannot see pictures.
+                    Switch to one that can, or remove the picture.
+                </p>
+                <p v-if="visionChoices === null" class="text-muted-foreground">
+                    Looking for models…
+                </p>
                 <ul v-if="visionChoices?.length" class="space-y-1">
-                    <li v-for="c in visionChoices.slice(0, 6)" :key="c.provider + c.id">
+                    <li
+                        v-for="c in visionChoices.slice(0, 6)"
+                        :key="c.provider + c.id"
+                    >
                         <button
                             type="button"
                             class="flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
                             :disabled="!canManage"
-                            :title="canManage ? `Use ${c.id}` : 'Only a project owner can change the model'"
+                            :title="
+                                canManage
+                                    ? `Use ${c.id}`
+                                    : 'Only a project owner can change the model'
+                            "
                             @click="switchTo(c)"
                         >
-                            <span class="min-w-0 truncate font-mono">{{ c.provider }} · {{ c.id }}</span>
+                            <span class="min-w-0 truncate font-mono"
+                                >{{ c.provider }} · {{ c.id }}</span
+                            >
                             <span class="shrink-0 text-muted-foreground">
-                                {{ c.loaded ? 'loaded' : c.loaded === false ? 'loads on first use' : '' }}{{ c.tools ? ' · tools' : '' }}
+                                {{
+                                    c.loaded
+                                        ? 'loaded'
+                                        : c.loaded === false
+                                          ? 'loads on first use'
+                                          : ''
+                                }}{{ c.tools ? ' · tools' : '' }}
                             </span>
                         </button>
                     </li>
                 </ul>
-                <p v-else-if="visionChoices" class="text-muted-foreground">No available model reports picture support. Load one in LM Studio or Ollama, or use a hosted provider in Settings, Model.</p>
-                <p v-if="visionChoices?.length && !canManage" class="text-muted-foreground">Ask a project owner to switch the model.</p>
+                <p v-else-if="visionChoices" class="text-muted-foreground">
+                    No available model reports picture support. Load one in LM
+                    Studio or Ollama, or use a hosted provider in Settings,
+                    Model.
+                </p>
+                <p
+                    v-if="visionChoices?.length && !canManage"
+                    class="text-muted-foreground"
+                >
+                    Ask a project owner to switch the model.
+                </p>
             </div>
             <textarea
                 v-model="text"
@@ -371,26 +754,74 @@ watch(
                 @keydown.ctrl.enter.prevent="send"
             />
             <div class="mt-2 flex items-center justify-between">
-                <button type="button" class="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" :disabled="attached.length >= MAX_IMAGES" @click="picker?.click()">
+                <button
+                    type="button"
+                    class="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    :disabled="attached.length >= MAX_IMAGES"
+                    @click="picker?.click()"
+                >
                     <Paperclip class="size-4" /> Attach
                 </button>
-                <input ref="picker" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="hidden" aria-label="Attach pictures" @change="onPick" />
-                <ModelPicker v-if="agent && canManage" :options="shownOptions" :current="currentModel" :label="modelLabel" :disabled="thinking" @select="pickModel" />
-                <span v-else-if="agent" class="mx-2 min-w-0 flex-1 truncate text-right text-xs text-muted-foreground" :title="modelLabel" data-testid="agent-model">{{ modelLabel }}</span>
+                <input
+                    ref="picker"
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    multiple
+                    class="hidden"
+                    aria-label="Attach pictures"
+                    @change="onPick"
+                />
+                <ModelPicker
+                    v-if="agent && canManage"
+                    :options="shownOptions"
+                    :current="currentModel"
+                    :label="modelLabel"
+                    :disabled="thinking"
+                    @select="pickModel"
+                />
+                <span
+                    v-else-if="agent"
+                    class="mx-2 min-w-0 flex-1 truncate text-right text-xs text-muted-foreground"
+                    :title="modelLabel"
+                    data-testid="agent-model"
+                    >{{ modelLabel }}</span
+                >
                 <span class="flex shrink-0 gap-2">
-                    <Button v-if="thinking" type="button" size="sm" variant="outline" :disabled="conversation?.turn_status === 'stopping'" title="Stop this answer" @click="stop"><Square class="size-3" /> Stop</Button>
-                    <Button type="submit" size="sm" :disabled="!canSend">Send</Button>
+                    <Button
+                        v-if="thinking"
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        :disabled="conversation?.turn_status === 'stopping'"
+                        title="Stop this answer"
+                        @click="stop"
+                        ><Square class="size-3" /> Stop</Button
+                    >
+                    <Button type="submit" size="sm" :disabled="!canSend"
+                        >Send</Button
+                    >
                 </span>
             </div>
         </form>
 
-        <Dialog :open="!!viewing" @update:open="(open: boolean) => !open && (viewing = null)">
+        <Dialog
+            :open="!!viewing"
+            @update:open="(open: boolean) => !open && (viewing = null)"
+        >
             <DialogContent class="sm:max-w-3xl">
                 <DialogTitle class="sr-only">Picture</DialogTitle>
-                <img v-if="viewing" :src="viewing.url" alt="Attached picture" class="mx-auto max-h-[80vh] rounded-md" />
+                <img
+                    v-if="viewing"
+                    :src="viewing.url"
+                    alt="Attached picture"
+                    class="mx-auto max-h-[80vh] rounded-md"
+                />
             </DialogContent>
         </Dialog>
-        <p v-if="errors.conversation || errors.run" class="border-t p-3 text-xs text-destructive">
+        <p
+            v-if="errors.conversation || errors.run"
+            class="border-t p-3 text-xs text-destructive"
+        >
             {{ errors.conversation || errors.run }}
         </p>
     </section>

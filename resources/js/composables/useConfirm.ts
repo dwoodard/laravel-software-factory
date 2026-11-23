@@ -1,7 +1,14 @@
 import { ref } from 'vue';
 
-export type ConfirmOptions = { title: string; description?: string; confirmLabel?: string; destructive?: boolean };
-type Pending = Required<Pick<ConfirmOptions, 'title' | 'confirmLabel' | 'destructive'>> & { description: string; resolve: (ok: boolean) => void };
+export type ConfirmOptions = {
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    destructive?: boolean;
+};
+type Pending = Required<
+    Pick<ConfirmOptions, 'title' | 'confirmLabel' | 'destructive'>
+> & { description: string; resolve: (ok: boolean) => void };
 
 // One confirmation at a time, shown by <ConfirmDialog /> in the app layout. It replaces the browser's confirm(), which
 // freezes the whole page until it is answered.

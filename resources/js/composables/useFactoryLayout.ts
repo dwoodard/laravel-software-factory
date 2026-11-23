@@ -7,23 +7,52 @@ export const SIZE_LIMITS = {
 
 export const SPLIT = { min: 240, fallback: 560 } as const;
 
-export type SettingsTab = 'agent' | 'context' | 'model' | 'prompt' | 'tools' | 'cron' | 'jobs' | 'subagents' | 'preferences' | 'approvals' | 'activity' | 'traces' | 'usage' | 'harness' | 'theme' | 'hotkeys';
+export type SettingsTab =
+    | 'agent'
+    | 'context'
+    | 'model'
+    | 'prompt'
+    | 'tools'
+    | 'cron'
+    | 'jobs'
+    | 'subagents'
+    | 'preferences'
+    | 'approvals'
+    | 'activity'
+    | 'traces'
+    | 'usage'
+    | 'harness'
+    | 'theme'
+    | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
 export function useFactoryLayout() {
-    const panels = useStorage('factory.panels', { list: true, focus: true, agent: true });
-    const sizes = useStorage<{ list: number; agent: number }>('factory.sizes', { list: SIZE_LIMITS.list.fallback, agent: SIZE_LIMITS.agent.fallback });
+    const panels = useStorage('factory.panels', {
+        list: true,
+        focus: true,
+        agent: true,
+    });
+    const sizes = useStorage<{ list: number; agent: number }>('factory.sizes', {
+        list: SIZE_LIMITS.list.fallback,
+        agent: SIZE_LIMITS.agent.fallback,
+    });
 
     // Width of the resources pane when it and the agent pane share the screen without the focus pane.
     const split = useStorage('factory.split', SPLIT.fallback);
-    const resizeSplit = (delta: number) => (split.value = Math.max(SPLIT.min, Math.round(split.value + delta)));
+    const resizeSplit = (delta: number) =>
+        (split.value = Math.max(SPLIT.min, Math.round(split.value + delta)));
     const resetSplit = () => (split.value = SPLIT.fallback);
 
     const clamp = (which: 'list' | 'agent', value: number) =>
-        Math.min(SIZE_LIMITS[which].max, Math.max(SIZE_LIMITS[which].min, Math.round(value)));
+        Math.min(
+            SIZE_LIMITS[which].max,
+            Math.max(SIZE_LIMITS[which].min, Math.round(value)),
+        );
 
-    const resize = (which: 'list' | 'agent', delta: number) => (sizes.value[which] = clamp(which, sizes.value[which] + delta));
-    const reset = (which: 'list' | 'agent') => (sizes.value[which] = SIZE_LIMITS[which].fallback);
+    const resize = (which: 'list' | 'agent', delta: number) =>
+        (sizes.value[which] = clamp(which, sizes.value[which] + delta));
+    const reset = (which: 'list' | 'agent') =>
+        (sizes.value[which] = SIZE_LIMITS[which].fallback);
 
     return { panels, sizes, resize, reset, split, resizeSplit, resetSplit };
 }

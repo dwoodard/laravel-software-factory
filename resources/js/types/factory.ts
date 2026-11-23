@@ -30,7 +30,11 @@ export type TeamMember = {
 };
 
 /** A conversation the lead opened with a member. */
-export type CostToday = { total: number; tokens: number; unpriced_tokens: number };
+export type CostToday = {
+    total: number;
+    tokens: number;
+    unpriced_tokens: number;
+};
 
 export type Handoff = {
     /** Where the lead handed it over: in a chat with a person, or in a scheduled job. */
@@ -77,10 +81,20 @@ export type ChatMessage = {
     citations: FileCitation[];
 };
 
-export type ToolActivity = { name: string; arguments: Record<string, unknown>; status: 'completed' | 'failed'; gist: string; summary: string };
+export type ToolActivity = {
+    name: string;
+    arguments: Record<string, unknown>;
+    status: 'completed' | 'failed';
+    gist: string;
+    summary: string;
+};
 
 /** A file reference the server checked against the project's workspace. */
-export type FileCitation = { path: string; start: number | null; end: number | null };
+export type FileCitation = {
+    path: string;
+    start: number | null;
+    end: number | null;
+};
 
 export type Conversation = ConversationSummary & {
     pending_input: string | null;
@@ -140,7 +154,14 @@ export type PageNode = {
 };
 
 /** What an agent looked at before it wrote a page, from the record of its tool calls. */
-export type PageEvidence = { files: string[]; files_read: number; searches: number; listings: number; pages_read: number; summary: string };
+export type PageEvidence = {
+    files: string[];
+    files_read: number;
+    searches: number;
+    listings: number;
+    pages_read: number;
+    summary: string;
+};
 
 export type PageView = {
     id: number;
@@ -169,7 +190,13 @@ export type ContextInfo = {
 };
 
 /** One part of what an agent is told before the conversation. */
-export type PromptSection = { key: 'custom' | 'team' | 'preferences' | 'summary'; title: string; source: string; text: string; tokens: number };
+export type PromptSection = {
+    key: 'custom' | 'team' | 'preferences' | 'summary';
+    title: string;
+    source: string;
+    text: string;
+    tokens: number;
+};
 
 export type PreferenceView = { id: number; text: string; by: string };
 
@@ -197,7 +224,13 @@ export type AgentSettings = {
     reasoning: string | null;
     defaults: { provider: string | null; model: string | null };
     tools_supported: boolean;
-    context: { window: number; compact_at_pct: number; force_at_pct: number; bar: 'inline' | 'full' | 'hidden'; compaction: boolean };
+    context: {
+        window: number;
+        compact_at_pct: number;
+        force_at_pct: number;
+        bar: 'inline' | 'full' | 'hidden';
+        compaction: boolean;
+    };
 };
 
 export type ToolSetting = {
@@ -211,7 +244,10 @@ export type ToolSetting = {
     params: { name: string; type: string; required: boolean }[];
 };
 
-export type SettingsPayload = { agent: AgentSettings | null; tools: ToolSetting[] };
+export type SettingsPayload = {
+    agent: AgentSettings | null;
+    tools: ToolSetting[];
+};
 
 /** Where a local model's load has got to. percent is null when the provider does not report one. */
 export type ModelLoadState = {
@@ -233,7 +269,13 @@ export type ApprovalView = {
     created_at: string | null;
 };
 
-export type TraceTool = { tool: string; status: string; ms: number | null; subagent: boolean; error: string | null };
+export type TraceTool = {
+    tool: string;
+    status: string;
+    ms: number | null;
+    subagent: boolean;
+    error: string | null;
+};
 
 export type TraceTurn = {
     id: string;
@@ -302,4 +344,8 @@ export type SubagentView = {
     tool_calls?: SubagentToolCallView[];
 };
 
-export type SubagentDefaults = { max_tool_calls: number; timeout_seconds: number; max_concurrent: number };
+export type SubagentDefaults = {
+    max_tool_calls: number;
+    timeout_seconds: number;
+    max_concurrent: number;
+};

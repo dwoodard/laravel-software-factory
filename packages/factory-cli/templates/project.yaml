@@ -1,5 +1,5 @@
 version: 1
 project:
-  name: example
+    name: example
 server:
-  profile: home
+    profile: home

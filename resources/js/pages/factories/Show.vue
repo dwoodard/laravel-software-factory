@@ -10,7 +10,10 @@ import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
-import { registerCommands, useCommandPalette } from '@/composables/useCommandPalette';
+import {
+    registerCommands,
+    useCommandPalette,
+} from '@/composables/useCommandPalette';
 import { SPLIT, useFactoryLayout } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import { costLabel, costTitle } from '@/lib/cost';
@@ -59,11 +62,19 @@ const props = defineProps<{
     cost: CostToday;
 }>();
 
-const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } = useFactoryLayout();
+const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } =
+    useFactoryLayout();
 const { currentFactory, lastFactory, openSettings } = useSettingsDialog();
 
 // Tell the app-wide settings popup which factory this page is.
-watch(() => props.factory.uuid, (uuid) => { currentFactory.value = uuid; lastFactory.value = uuid; }, { immediate: true });
+watch(
+    () => props.factory.uuid,
+    (uuid) => {
+        currentFactory.value = uuid;
+        lastFactory.value = uuid;
+    },
+    { immediate: true },
+);
 onBeforeUnmount(() => (currentFactory.value = null));
 
 const base = computed(() => `/factories/${props.factory.uuid}`);
@@ -72,7 +83,8 @@ const errors = computed(() => usePage().props.errors as Record<string, string>);
 const columns = computed(() => {
     // Without the focus pane, the side panes share the whole width.
     if (!panels.value.focus) {
-        if (panels.value.list && panels.value.agent) return `min(${split.value}px, calc(100% - ${SPLIT.min}px)) 6px minmax(0,1fr)`;
+        if (panels.value.list && panels.value.agent)
+            return `min(${split.value}px, calc(100% - ${SPLIT.min}px)) 6px minmax(0,1fr)`;
         return 'minmax(0,1fr)';
     }
 
@@ -85,28 +97,68 @@ const columns = computed(() => {
 
 // What the page needs again after something changed.
 const liveProps = () => [
-    'agent', 'team', 'handoffs', 'conversations', 'conversation', 'workItems', 'selectedItem', 'pages', 'page', 'pendingApprovals', 'context', 'theme', 'active', 'nextJob', 'cost',
+    'agent',
+    'team',
+    'handoffs',
+    'conversations',
+    'conversation',
+    'workItems',
+    'selectedItem',
+    'pages',
+    'page',
+    'pendingApprovals',
+    'context',
+    'theme',
+    'active',
+    'nextJob',
+    'cost',
 ];
 const refresh = () => router.reload({ only: liveProps() });
 
 // Live updates arrive over Reverb and only trigger a refetch. Polling runs while work is active as a fallback.
 useEcho(`factory.${props.factory.uuid}`, '.factory.updated', refresh);
 const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
-watch(() => props.active, (active) => (active ? resume() : pause()), { immediate: true });
+watch(
+    () => props.active,
+    (active) => (active ? resume() : pause()),
+    { immediate: true },
+);
 // Without a live connection nothing announces work that starts by itself, such as a scheduled job firing. So while the
 // socket is down the page asks again every few seconds, as long as the tab is in view.
 const socket = useConnectionStatus();
-useIntervalFn(() => socket.value !== 'connected' && !props.active && document.visibilityState === 'visible' && refresh(), 5000);
+useIntervalFn(
+    () =>
+        socket.value !== 'connected' &&
+        !props.active &&
+        document.visibilityState === 'visible' &&
+        refresh(),
+    5000,
+);
 // When a new approval appears, say so and offer to go straight to it.
-watch(() => props.pendingApprovals, (now, before) => {
-    if (now > before) {
-        toast.warning(now === 1 ? 'An agent is waiting for your approval' : `${now} approvals are waiting for you`, {
-            duration: 20000,
-            action: { label: 'Review', onClick: () => openSettings('approvals') },
-        });
-    }
-});
-watch(() => props.theme, (t) => (document.documentElement.dataset.theme = t), { immediate: true });
+watch(
+    () => props.pendingApprovals,
+    (now, before) => {
+        if (now > before) {
+            toast.warning(
+                now === 1
+                    ? 'An agent is waiting for your approval'
+                    : `${now} approvals are waiting for you`,
+                {
+                    duration: 20000,
+                    action: {
+                        label: 'Review',
+                        onClick: () => openSettings('approvals'),
+                    },
+                },
+            );
+        }
+    },
+);
+watch(
+    () => props.theme,
+    (t) => (document.documentElement.dataset.theme = t),
+    { immediate: true },
+);
 onBeforeUnmount(() => delete document.documentElement.dataset.theme);
 
 // The status line: who is working, or idle with a countdown to the next scheduled job.
@@ -115,7 +167,10 @@ const now = ref(Date.now());
 useIntervalFn(() => (now.value = Date.now()), 1000);
 const untilNextJob = computed(() => {
     if (!props.nextJob) return null;
-    const seconds = Math.max(0, Math.round((new Date(props.nextJob.at).getTime() - now.value) / 1000));
+    const seconds = Math.max(
+        0,
+        Math.round((new Date(props.nextJob.at).getTime() - now.value) / 1000),
+    );
     if (seconds < 90) return `${seconds}s`;
     if (seconds < 5400) return `${Math.round(seconds / 60)}m`;
     return `${Math.round(seconds / 3600)}h`;
@@ -128,38 +183,122 @@ const palette = useCommandPalette();
 // The team switcher. Switching keeps the open page or work item and shows the other agent's conversations.
 const teamOpen = ref(false);
 const switchAgent = (handle: string) =>
-    router.get(base.value, { m: handle, ...(props.page ? { page: props.page.id } : {}), ...(props.selectedItem ? { item: props.selectedItem.id } : {}) });
+    router.get(base.value, {
+        m: handle,
+        ...(props.page ? { page: props.page.id } : {}),
+        ...(props.selectedItem ? { item: props.selectedItem.id } : {}),
+    });
 
-const cid = () => (props.conversation ? { conversation: props.conversation.id } : {});
+const cid = () =>
+    props.conversation ? { conversation: props.conversation.id } : {};
 
 const commands = computed<Command[]>(() => {
     const list: Command[] = [];
 
-    list.push({ id: 'team:open', group: 'Team', label: 'Switch agent', hint: '`', run: () => (teamOpen.value = true) });
-    for (const m of props.team.filter((t) => !t.current)) {
-        list.push({ id: `team:${m.handle}`, group: 'Team', label: `Open ${m.name}`, hint: m.role === 'lead' ? 'lead' : m.handle, run: () => switchAgent(m.handle) });
-    }
-    list.push({ id: 'conv:new', group: 'Conversation', label: 'New conversation', run: () => router.post(`${base.value}/conversations`) });
-    for (const c of props.conversations) {
-        list.push({ id: `conv:${c.id}`, group: 'Conversation', label: c.title, run: () => router.get(base.value, { conversation: c.id }) });
-    }
-    props.pages.filter((p) => p.kind === 'page').forEach((p, i) => {
-        list.push({ id: `page:${p.id}`, group: 'Page', label: p.title, hint: i < 9 ? String(i + 1) : undefined, run: () => router.get(base.value, { page: p.id, ...cid() }) });
+    list.push({
+        id: 'team:open',
+        group: 'Team',
+        label: 'Switch agent',
+        hint: '`',
+        run: () => (teamOpen.value = true),
     });
-    list.push({ id: 'page:new', group: 'Page', label: 'New page', run: () => router.post(`${base.value}/pages`, { title: 'Untitled page', kind: 'page' }) });
+    for (const m of props.team.filter((t) => !t.current)) {
+        list.push({
+            id: `team:${m.handle}`,
+            group: 'Team',
+            label: `Open ${m.name}`,
+            hint: m.role === 'lead' ? 'lead' : m.handle,
+            run: () => switchAgent(m.handle),
+        });
+    }
+    list.push({
+        id: 'conv:new',
+        group: 'Conversation',
+        label: 'New conversation',
+        run: () => router.post(`${base.value}/conversations`),
+    });
+    for (const c of props.conversations) {
+        list.push({
+            id: `conv:${c.id}`,
+            group: 'Conversation',
+            label: c.title,
+            run: () => router.get(base.value, { conversation: c.id }),
+        });
+    }
+    props.pages
+        .filter((p) => p.kind === 'page')
+        .forEach((p, i) => {
+            list.push({
+                id: `page:${p.id}`,
+                group: 'Page',
+                label: p.title,
+                hint: i < 9 ? String(i + 1) : undefined,
+                run: () => router.get(base.value, { page: p.id, ...cid() }),
+            });
+        });
+    list.push({
+        id: 'page:new',
+        group: 'Page',
+        label: 'New page',
+        run: () =>
+            router.post(`${base.value}/pages`, {
+                title: 'Untitled page',
+                kind: 'page',
+            }),
+    });
     for (const w of props.workItems) {
-        list.push({ id: `item:${w.id}`, group: 'Work item', label: w.title, hint: w.status, run: () => router.get(base.value, { item: w.id, ...cid() }) });
+        list.push({
+            id: `item:${w.id}`,
+            group: 'Work item',
+            label: w.title,
+            hint: w.status,
+            run: () => router.get(base.value, { item: w.id, ...cid() }),
+        });
     }
     if (props.selectedItem) {
         const id = props.selectedItem.id;
-        list.push({ id: 'item:run', group: 'Work item', label: `Run "${props.selectedItem.title}"`, run: () => router.post(`${base.value}/work-items/${id}/run`, {}, { preserveScroll: true }) });
+        list.push({
+            id: 'item:run',
+            group: 'Work item',
+            label: `Run "${props.selectedItem.title}"`,
+            run: () =>
+                router.post(
+                    `${base.value}/work-items/${id}/run`,
+                    {},
+                    { preserveScroll: true },
+                ),
+        });
     }
     if (props.page || props.selectedItem) {
-        list.push({ id: 'close', group: 'View', label: 'Close the open page or work item', hint: "'", run: () => router.get(base.value, cid()) });
+        list.push({
+            id: 'close',
+            group: 'View',
+            label: 'Close the open page or work item',
+            hint: "'",
+            run: () => router.get(base.value, cid()),
+        });
     }
-    list.push({ id: 'pane:list', group: 'View', label: 'Toggle the resources pane', hint: '[', run: () => (panels.value.list = !panels.value.list) });
-    list.push({ id: 'pane:focus', group: 'View', label: 'Toggle the focus pane', hint: '\\', run: () => (panels.value.focus = !panels.value.focus) });
-    list.push({ id: 'pane:agent', group: 'View', label: 'Toggle the agent pane', hint: ']', run: () => (panels.value.agent = !panels.value.agent) });
+    list.push({
+        id: 'pane:list',
+        group: 'View',
+        label: 'Toggle the resources pane',
+        hint: '[',
+        run: () => (panels.value.list = !panels.value.list),
+    });
+    list.push({
+        id: 'pane:focus',
+        group: 'View',
+        label: 'Toggle the focus pane',
+        hint: '\\',
+        run: () => (panels.value.focus = !panels.value.focus),
+    });
+    list.push({
+        id: 'pane:agent',
+        group: 'View',
+        label: 'Toggle the agent pane',
+        hint: ']',
+        run: () => (panels.value.agent = !panels.value.agent),
+    });
 
     return list;
 });
@@ -169,7 +308,11 @@ registerCommands(() => commands.value);
 
 function pageSend(message: string, pageId: number) {
     if (!props.conversation) return;
-    router.post(`${base.value}/pages/${pageId}/send`, { message, conversation: props.conversation.id }, { preserveScroll: true });
+    router.post(
+        `${base.value}/pages/${pageId}/send`,
+        { message, conversation: props.conversation.id },
+        { preserveScroll: true },
+    );
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
@@ -178,17 +321,37 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
     // Esc drops focus from anything (field, button, link) so the hotkeys work again.
     if (e.key === 'Escape') return el !== document.body && el.blur();
-    if (typing || teamOpen.value || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable) return;
+    if (
+        typing ||
+        teamOpen.value ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        el.isContentEditable
+    )
+        return;
 
     if (e.key === '`' || e.key === '~') teamOpen.value = true;
     else if (e.key === '[') panels.value.list = !panels.value.list;
     else if (e.key === '\\') panels.value.focus = !panels.value.focus;
     else if (e.key === ']') panels.value.agent = !panels.value.agent;
-    else if (e.key === "'") router.get(base.value, props.conversation ? { conversation: props.conversation.id } : {});
+    else if (e.key === "'")
+        router.get(
+            base.value,
+            props.conversation ? { conversation: props.conversation.id } : {},
+        );
     else if (e.key === '/') document.getElementById('message-box')?.focus();
     else if (/^[1-9]$/.test(e.key)) {
-        const target = props.pages.filter((p) => p.kind === 'page')[Number(e.key) - 1];
-        if (target) router.get(base.value, { page: target.id, ...(props.conversation ? { conversation: props.conversation.id } : {}) });
+        const target = props.pages.filter((p) => p.kind === 'page')[
+            Number(e.key) - 1
+        ];
+        if (target)
+            router.get(base.value, {
+                page: target.id,
+                ...(props.conversation
+                    ? { conversation: props.conversation.id }
+                    : {}),
+            });
         else return;
     } else return;
 
@@ -200,28 +363,82 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     <Head :title="factory.name" />
 
     <div class="flex h-[calc(100svh-4.5rem)] flex-col border-t">
-        <div class="flex items-center justify-between gap-3 border-b px-4 py-1 text-xs text-muted-foreground">
+        <div
+            class="flex items-center justify-between gap-3 border-b px-4 py-1 text-xs text-muted-foreground"
+        >
             <span class="flex min-w-0 items-center gap-3">
-                <TeamSwitcher v-model:open="teamOpen" :base="base" :factory-name="factory.name" :team="team" :limit="teamLimit" :presets="presets" :can-manage="can.manage" @select="switchAgent" />
-                <span class="truncate">{{ factory.name }} · {{ factory.project }}</span>
-                <span class="flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5" data-testid="team-status">
-                    <span class="size-1.5 rounded-full" :class="working.length ? 'animate-pulse bg-emerald-500' : 'bg-muted-foreground/50'" />
-                    <span class="text-foreground">{{ working.length ? `Working: ${working.map((m) => m.name).join(', ')}` : 'Idle' }}</span>
-                    <span v-if="nextJob && untilNextJob" :title="`Scheduled job: ${nextJob.name}`">· {{ nextJob.name }} in {{ untilNextJob }}</span>
+                <TeamSwitcher
+                    v-model:open="teamOpen"
+                    :base="base"
+                    :factory-name="factory.name"
+                    :team="team"
+                    :limit="teamLimit"
+                    :presets="presets"
+                    :can-manage="can.manage"
+                    @select="switchAgent"
+                />
+                <span class="truncate"
+                    >{{ factory.name }} · {{ factory.project }}</span
+                >
+                <span
+                    class="flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5"
+                    data-testid="team-status"
+                >
+                    <span
+                        class="size-1.5 rounded-full"
+                        :class="
+                            working.length
+                                ? 'animate-pulse bg-emerald-500'
+                                : 'bg-muted-foreground/50'
+                        "
+                    />
+                    <span class="text-foreground">{{
+                        working.length
+                            ? `Working: ${working.map((m) => m.name).join(', ')}`
+                            : 'Idle'
+                    }}</span>
+                    <span
+                        v-if="nextJob && untilNextJob"
+                        :title="`Scheduled job: ${nextJob.name}`"
+                        >· {{ nextJob.name }} in {{ untilNextJob }}</span
+                    >
                 </span>
             </span>
             <span class="flex items-center gap-3">
-                <span class="text-foreground" :title="costTitle(cost.tokens, cost.unpriced_tokens)" data-testid="cost-today">{{ costLabel(cost.total, cost.unpriced_tokens) }}</span>
-                <button v-if="pendingApprovals" class="font-medium text-amber-600 underline" @click="openSettings('approvals')">
-                    {{ pendingApprovals }} approval{{ pendingApprovals > 1 ? 's' : '' }} waiting
+                <span
+                    class="text-foreground"
+                    :title="costTitle(cost.tokens, cost.unpriced_tokens)"
+                    data-testid="cost-today"
+                    >{{ costLabel(cost.total, cost.unpriced_tokens) }}</span
+                >
+                <button
+                    v-if="pendingApprovals"
+                    class="font-medium text-amber-600 underline"
+                    @click="openSettings('approvals')"
+                >
+                    {{ pendingApprovals }} approval{{
+                        pendingApprovals > 1 ? 's' : ''
+                    }}
+                    waiting
                 </button>
-                <button class="underline" @click="palette.show()">Commands (⌘K)</button>
-                <button class="underline" @click="openSettings()">Settings (⌘,)</button>
+                <button class="underline" @click="palette.show()">
+                    Commands (⌘K)
+                </button>
+                <button class="underline" @click="openSettings()">
+                    Settings (⌘,)
+                </button>
             </span>
         </div>
-        <ContextBar v-if="context && context.bar === 'full'" :context="context" class="border-b" />
+        <ContextBar
+            v-if="context && context.bar === 'full'"
+            :context="context"
+            class="border-b"
+        />
 
-        <div class="grid min-h-0 flex-1" :style="{ gridTemplateColumns: columns }">
+        <div
+            class="grid min-h-0 flex-1"
+            :style="{ gridTemplateColumns: columns }"
+        >
             <template v-if="panels.list">
                 <FactoryResources
                     :base="base"
@@ -233,13 +450,51 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :handoffs="handoffs"
                     :is-lead="agent?.role === 'lead'"
                 />
-                <PaneResizer v-if="panels.focus" @move="resize('list', $event)" @reset="reset('list')" />
-                <PaneResizer v-else-if="panels.agent" @move="resizeSplit" @reset="resetSplit" />
+                <PaneResizer
+                    v-if="panels.focus"
+                    @move="resize('list', $event)"
+                    @reset="reset('list')"
+                />
+                <PaneResizer
+                    v-else-if="panels.agent"
+                    @move="resizeSplit"
+                    @reset="resetSplit"
+                />
             </template>
-            <FactoryFocus v-if="panels.focus" :base="base" :factory="factory" :agent="agent" :work-items="workItems" :handoffs="handoffs" :can-manage="can.manage" :item="selectedItem" :page="page" :team="team" :conversation-id="conversation?.id ?? null" :busy="['thinking', 'stopping'].includes(conversation?.turn_status ?? '')" @page-send="pageSend" />
+            <FactoryFocus
+                v-if="panels.focus"
+                :base="base"
+                :factory="factory"
+                :agent="agent"
+                :work-items="workItems"
+                :handoffs="handoffs"
+                :can-manage="can.manage"
+                :item="selectedItem"
+                :page="page"
+                :team="team"
+                :conversation-id="conversation?.id ?? null"
+                :busy="
+                    ['thinking', 'stopping'].includes(
+                        conversation?.turn_status ?? '',
+                    )
+                "
+                @page-send="pageSend"
+            />
             <template v-if="panels.agent">
-                <PaneResizer v-if="panels.focus" @move="resize('agent', -$event)" @reset="reset('agent')" />
-                <FactoryAgent :base="base" :agent="agent" :conversations="conversations" :conversation="conversation" :errors="errors" :context="context" :can-manage="can.manage" />
+                <PaneResizer
+                    v-if="panels.focus"
+                    @move="resize('agent', -$event)"
+                    @reset="reset('agent')"
+                />
+                <FactoryAgent
+                    :base="base"
+                    :agent="agent"
+                    :conversations="conversations"
+                    :conversation="conversation"
+                    :errors="errors"
+                    :context="context"
+                    :can-manage="can.manage"
+                />
             </template>
         </div>
     </div>
