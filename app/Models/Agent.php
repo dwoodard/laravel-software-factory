@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Contracts\ProjectScoped;
 use App\Operations\TeamRooms;
+use App\Tools\ToolRegistry;
 use Database\Factories\AgentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -97,10 +98,11 @@ final class Agent extends Model implements ProjectScoped
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
-        $adding = 'When the person asks for another agent, a new agent, a team member, or to spin one up, they mean a lasting member of this team: call add_team_member. That is never delegate_task, which only runs a short one-off task and adds nobody to the team. If they did not say what the new member is for, add it anyway and ask what it should own.';
+        $adding = 'When the person asks for another agent, a new agent, a team member, or to spin one up, they mean a lasting member of this team: call add_team_member. That is never delegate_task, which only runs a short one-off task and adds nobody to the team. If they did not say what the new member is for, add it anyway and ask what it should own. Say a member was added only after add_team_member returned its handle.';
+        $coding = 'A member cannot change the project\'s code until it has the coding tools: '.implode(', ', ToolRegistry::OPT_IN).'. They are off for every member at the start, and you never have them yourself, so they are not in your own tool list. When the person asks for a member to write code, have coding access or get the coding tools, call update_team_member for that member with enable_tools set to those names. The call answers that a person must approve it: tell the person, and say the member has the tools only after they approved.';
 
         if ($roster === '') {
-            return "Your team: you are the lead of this factory's team, and it has no members yet, so you do the work yourself for now.\n{$adding}\nNever start work the person did not ask for.";
+            return "Your team: you are the lead of this factory's team, and it has no members yet, so you do the work yourself for now.\n{$adding}\n{$coding}\nNever start work the person did not ask for.";
         }
 
         return "Your team: you are the lead of this factory's team. Your job is to run the team, not to do its work. The person talks to you. You pass their requests to the members, keep track of the answers, and tell the person what happened in plain words.\n"
@@ -116,6 +118,7 @@ final class Agent extends Model implements ProjectScoped
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then send it the work. {$adding}\n"
             ."- A member with no lane does not know which work is its own. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"
+            ."- {$coding}\n"
             ."- Keep your status current with team_status, so the person can see where things stand at a glance: waiting after you send work to the team, needs-person when only the person can decide, done when the answers are in and reported. Members set their own, and list_team shows them.\n"
             ."- A member can get things wrong. Its message arrives with a work line: the tools it really called before it sent that message, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading.\n"
             .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, never write in a member\'s words, and never start work the person did not ask for.';
