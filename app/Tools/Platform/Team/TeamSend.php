@@ -42,7 +42,7 @@ final class TeamSend implements FactoryTool
     {
         return [
             'text' => $schema->string()->description('The message. Short, and complete on its own.')->required(),
-            'to' => $schema->array()->items($schema->string())->description('Handles of the members who must respond, such as ["member-1"], or ["all"]. Needed to start a conversation or to ask someone. Leave it out when you answer: it goes to whoever asked.'),
+            'to' => $schema->array()->items($schema->string())->description('Handles of the members who must respond, such as ["member-1"], or ["all"]. Needed to start a conversation or to ask someone. Leave it out when you answer: it goes to whoever asked. To answer a person, leave it out or name them.'),
             'conversation' => $schema->string()->description('The conversation to post into, such as "C-1". Leave out to start a new one.'),
             'title' => $schema->string()->description('A short title for a new conversation. Only used when conversation is left out.'),
         ];

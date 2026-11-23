@@ -80,7 +80,7 @@ test('the lead pings the team in one conversation, each member reads it, and the
     FactoryAgent::fake(['Docs is up.']);
     // With nobody named, an answer goes to whoever asked.
     expect(callTool('team_send', $docs, ['conversation' => 'C-1', 'text' => 'Up and idle.'], placeIn($room, $docs), $owner)['to'])->toBe(['lead']);
-    expect(heard($mine))->toHaveCount(1)->and(heard($mine)[0])->toContain('You are lead.', '<message from="docs" to="lead">', 'Up and idle.')
+    expect(heard($mine))->toHaveCount(1)->and(heard($mine)[0])->toContain('You are lead.', 'tell them in a line or two what came in', '<message from="docs" to="lead">', 'Up and idle.')->not->toContain('you stayed quiet')
         ->and(heard($mine, 'assistant'))->toBe(['Docs is up.'])
         ->and(heard(placeIn($room, $api)))->toHaveCount(1)
         ->and($factory->events()->where('kind', 'team.message')->count())->toBe(2);
@@ -113,7 +113,8 @@ test('a person posts in a conversation: a mention asks that member, and no menti
         ->and(heard(placeIn($room, $api)))->toHaveCount(1)->and(heard($mine))->toBe([]);
 
     // An answer to a person names nobody and gives no member a turn: the person reads the conversation.
-    expect(callTool('team_send', $docs, ['conversation' => 'C-1', 'text' => 'Twelve.'], placeIn($room, $docs), $owner)['to'])->toBe([])
+    expect(callTool('team_send', $docs, ['conversation' => 'C-1', 'text' => 'Twelve.'], placeIn($room, $docs), $owner)['to'])->toBe(['Dan'])
+        ->and(callTool('team_send', $docs, ['conversation' => 'C-1', 'to' => ['Dan'], 'text' => 'Twelve, counted twice.'], placeIn($room, $docs), $owner)['to'])->toBe(['Dan'])
         ->and(heard($mine))->toBe([])->and(heard(placeIn($room, $api)))->toHaveCount(1);
 
     FactoryAgent::fake(['Not mine.', 'Not mine.', 'Not mine.']);
@@ -123,8 +124,8 @@ test('a person posts in a conversation: a mention asks that member, and no menti
 
     // The page lists the conversation and shows the open one with who wrote what.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?open=C-1")->assertInertia(fn (Assert $page) => $page
-        ->where('me', 'Dan')->has('rooms', 1)->where('rooms.0.ref', 'C-1')->where('rooms.0.group', true)->where('rooms.0.count', 4)->where('rooms.0.members.0.handle', 'lead')
-        ->where('room.title', 'Routes')->has('room.messages', 4)
+        ->where('me', 'Dan')->has('rooms', 1)->where('rooms.0.ref', 'C-1')->where('rooms.0.group', true)->where('rooms.0.count', 5)->where('rooms.0.members.0.handle', 'lead')
+        ->where('room.title', 'Routes')->has('room.messages', 5)
         ->where('room.messages.0.handle', 'lead')->where('room.messages.0.to', ['docs', 'api'])
         ->where('room.messages.1.author', 'Dan')->where('room.messages.1.role', 'person')->where('room.messages.1.to', ['docs']));
 });
