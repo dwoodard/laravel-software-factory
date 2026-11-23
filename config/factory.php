@@ -28,6 +28,8 @@ return [
     'default_tools' => ['*'],
     // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
     'workspaces_path' => env('FACTORY_WORKSPACES_PATH', storage_path('app/factory/workspaces')),
+    // Where each factory keeps its own writable copy of the code, for the coding tools. Never the live application checkout, and never the read-only workspaces.
+    'working_copies_path' => env('FACTORY_WORKING_COPIES_PATH', storage_path('app/factory/working')),
     // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.
     'model_loading' => [
         'enabled' => (bool) env('FACTORY_PRELOAD_MODELS', true),

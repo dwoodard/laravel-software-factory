@@ -5,6 +5,7 @@ namespace App\Tools\Platform\Workspace;
 use App\Operations\OperationException;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
+use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
@@ -63,7 +64,7 @@ final class ListFiles implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = Workspace::for($context->factory->project);
+        $workspace = WorkingCopy::reader($context->factory);
 
         $depth = (int) ($input['depth'] ?? 1);
 

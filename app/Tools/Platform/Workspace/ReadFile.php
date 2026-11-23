@@ -5,6 +5,7 @@ namespace App\Tools\Platform\Workspace;
 use App\Operations\OperationException;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
+use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
@@ -74,7 +75,7 @@ final class ReadFile implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = Workspace::for($context->factory->project);
+        $workspace = WorkingCopy::reader($context->factory);
 
         if (! isset($input['files'])) {
             return ['snapshot' => $workspace->snapshot()] + $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));

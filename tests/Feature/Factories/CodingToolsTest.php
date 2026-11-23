@@ -1,0 +1,140 @@
+<?php
+
+use App\Models\ApprovalRequest;
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\ToolDefinition;
+use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
+use App\Tools\ToolContext;
+use App\Tools\ToolExecutor;
+use App\Tools\ToolRegistry;
+use App\Workspaces\WorkingCopy;
+use App\Workspaces\Workspace;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function () {
+    config(['factory.workspaces_path' => sys_get_temp_dir().'/factory-ws-'.uniqid(), 'factory.working_copies_path' => sys_get_temp_dir().'/factory-wc-'.uniqid()]);
+});
+
+afterEach(function () {
+    File::deleteDirectory((string) config('factory.workspaces_path'));
+    File::deleteDirectory((string) config('factory.working_copies_path'));
+});
+
+/** @return array{0: User, 1: FactoryInstance, 2: string} an owner, their factory with a prepared workspace, and the source repository */
+function codingFactory(bool $on = true): array
+{
+    $owner = User::factory()->create();
+    $project = grant(Project::factory()->create(), $owner);
+    $factory = FactoryInstance::factory()->for($project, 'project')->create();
+    $lead = $factory->createDefaultAgent();
+    $source = sourceRepo('code');
+    Workspace::for($project)->sync($source);
+
+    if ($on) {
+        foreach (ToolDefinition::query()->whereIn('name', ToolRegistry::OPT_IN)->pluck('id') as $tool) {
+            DB::table('factory_agent_tool')->insert(['agent_id' => $lead->id, 'tool_id' => $tool, 'enabled' => true]);
+        }
+    }
+
+    return [$owner, $factory, $source];
+}
+
+function code(FactoryInstance $factory, string $tool, array $input): array
+{
+    return app(ToolExecutor::class)->execute(ToolRegistry::find($tool), new ToolContext($factory, $factory->lead()), $input);
+}
+
+test('no agent starts with the coding tools, and one without them is refused', function () {
+    [, $factory] = codingFactory(on: false);
+
+    expect($factory->lead()->tools()->whereIn('name', ToolRegistry::OPT_IN)->count())->toBe(0)
+        ->and(code($factory, 'write_file', ['path' => 'a.txt', 'content' => 'x'])['error'])->toContain('not enabled')
+        ->and(WorkingCopy::for($factory)->exists())->toBeFalse();
+});
+
+test('an agent writes and edits files in the factory\'s own working copy, which the read tools then show, and nothing else changes', function () {
+    [, $factory, $source] = codingFactory();
+    $copy = WorkingCopy::for($factory);
+
+    $made = code($factory, 'write_file', ['path' => 'app/Farewell.php', 'content' => "<?php\n\nreturn 'bye';\n"]);
+    expect($made['created'])->toBeTrue()->and($copy->exists())->toBeTrue()
+        ->and(file_get_contents($copy->root.'/app/Farewell.php'))->toContain("'bye'");
+
+    $edited = code($factory, 'edit_file', ['path' => 'app/Greeter.php', 'old_text' => "return 'hello';", 'new_text' => "return 'hi';"]);
+    expect($edited['replaced'])->toBe(1);
+
+    // The read tools follow the working copy and say so. The project's snapshot and its source are untouched.
+    $read = code($factory, 'read_file', ['path' => 'app/Greeter.php']);
+    expect($read['content'])->toContain("return 'hi';")->and($read['snapshot'])->toContain('working copy')
+        ->and(code($factory, 'list_files', ['path' => 'app'])['entries'])->toContain('app/Farewell.php')
+        ->and(code($factory, 'search_files', ['pattern' => 'bye'])['matches'][0]['path'])->toBe('app/Farewell.php')
+        ->and(file_get_contents(Workspace::for($factory->project)->root.'/app/Greeter.php'))->toContain("return 'hello';")
+        ->and(file_get_contents($source.'/app/Greeter.php'))->toContain("return 'hello';")
+        ->and(is_file($source.'/app/Farewell.php'))->toBeFalse()
+        ->and($copy->status())->toContain('app/Greeter.php');
+
+    // Text that is missing, or there more than once, changes nothing.
+    code($factory, 'write_file', ['path' => 'twice.txt', 'content' => "a\na\n"]);
+    expect(code($factory, 'edit_file', ['path' => 'app/Greeter.php', 'old_text' => 'nowhere', 'new_text' => 'x'])['error'])->toContain('not in the file')
+        ->and(code($factory, 'edit_file', ['path' => 'twice.txt', 'old_text' => 'a', 'new_text' => 'b'])['error'])->toContain('2 times')
+        ->and(code($factory, 'edit_file', ['path' => 'twice.txt', 'old_text' => 'a', 'new_text' => 'b', 'replace_all' => true])['replaced'])->toBe(2);
+});
+
+test('writing is confined to the working copy and never touches a secret file', function () {
+    [, $factory] = codingFactory();
+    $outside = sys_get_temp_dir().'/factory-outside-'.uniqid().'.txt';
+
+    foreach (['../escape.txt', '/etc/hosts', '.git/config', 'a/../../b.txt', '.env', 'keys/new.pem', 'escape.txt/x'] as $path) {
+        expect(code($factory, 'write_file', ['path' => $path, 'content' => 'x']))->toHaveKey('error');
+    }
+
+    // A link that points out of the copy is not written through.
+    $copy = WorkingCopy::for($factory);
+    $copy->prepare();
+    symlink($outside, $copy->root.'/out.txt');
+    symlink(sys_get_temp_dir(), $copy->root.'/outdir');
+    expect(code($factory, 'write_file', ['path' => 'out.txt', 'content' => 'x']))->toHaveKey('error')
+        ->and(code($factory, 'write_file', ['path' => 'outdir/planted.txt', 'content' => 'x']))->toHaveKey('error')
+        ->and(file_exists($outside))->toBeFalse()->and(file_exists(sys_get_temp_dir().'/planted.txt'))->toBeFalse();
+});
+
+test('a command runs only after a person approves that exact command, without the server\'s environment', function () {
+    [$owner, $factory] = codingFactory();
+    putenv('FACTORY_TEST_SECRET=hunter2');
+    $command = 'echo "secret=[$FACTORY_TEST_SECRET]" && cat README.md && pwd';
+
+    $asked = code($factory, 'bash', ['command' => $command]);
+    expect($asked['approval_required'])->toBeTrue()->and($asked['summary'])->toContain('Run in the working copy: echo')
+        ->and($factory->events()->where('kind', 'code.ran')->count())->toBe(0);
+
+    // Still waiting: asking again does not run it, and a different command needs its own approval.
+    expect(code($factory, 'bash', ['command' => $command])['approval_required'])->toBeTrue();
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
+    expect(code($factory, 'bash', ['command' => 'echo other'])['approval_required'])->toBeTrue();
+
+    $ran = code($factory, 'bash', ['command' => $command]);
+    expect($ran['exit_code'])->toBe(0)->and($ran['output'])->toContain('secret=[]')->toContain('# code')->toContain(WorkingCopy::for($factory)->root)
+        ->and($factory->events()->where('kind', 'code.ran')->count())->toBe(1);
+
+    // The approval was for one run.
+    expect(code($factory, 'bash', ['command' => $command])['approval_required'])->toBeTrue();
+    putenv('FACTORY_TEST_SECRET');
+});
+
+test('deleting a factory removes its working copy', function () {
+    [, $factory] = codingFactory();
+    code($factory, 'write_file', ['path' => 'a.txt', 'content' => 'x']);
+    $root = WorkingCopy::for($factory)->root;
+    expect(is_dir($root))->toBeTrue();
+
+    $factory->delete();
+    expect(is_dir($root))->toBeFalse();
+});

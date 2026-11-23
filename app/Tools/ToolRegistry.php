@@ -3,6 +3,9 @@
 namespace App\Tools;
 
 use App\Models\ToolDefinition;
+use App\Tools\Platform\Coding\Bash;
+use App\Tools\Platform\Coding\EditFile;
+use App\Tools\Platform\Coding\WriteFile;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Cron\ListCronJobs;
@@ -41,10 +44,16 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, MessageTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, ReadMemberConversation::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, MessageTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, ReadMemberConversation::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class];
 
     /** Tools for running the team. A new factory gives them to its lead only, and the operations refuse a member that calls them. */
     public const TEAM = ['list_team', 'add_team_member', 'message_team_member', 'update_team_member', 'remove_team_member', 'read_member_conversation'];
+
+    /**
+     * Tools that change code or run commands. No agent starts with them: a person switches each one on in Settings,
+     * Tools, for the agent that should have it.
+     */
+    public const OPT_IN = ['write_file', 'edit_file', 'bash'];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array

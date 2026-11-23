@@ -33,7 +33,13 @@ final class Workspace
 
     private const ALLOWED_NAMES = ['.env.example', '.env.sample', '.env.dist'];
 
-    private function __construct(public readonly string $root) {}
+    private function __construct(public readonly string $root, private readonly bool $working = false) {}
+
+    /** The same careful reading, over a factory's working copy. Only WorkingCopy hands one out. */
+    public static function at(string $root): self
+    {
+        return new self($root, working: true);
+    }
 
     public static function for(Project $project): self
     {
@@ -95,6 +101,9 @@ final class Workspace
         }
 
         [$commit, $date] = array_pad(explode(' ', trim($this->git(['log', '-1', '--format=%h %cs'])), 2), 2, '');
+        if ($this->working) {
+            return "this factory's working copy, started from commit {$commit}. It holds what the coding tools changed, which the project itself does not have";
+        }
 
         return "commit {$commit}, committed {$date}";
     }
