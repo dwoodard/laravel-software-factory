@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers\Factories;
 
+use App\Agents\FactoryAgent;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
 use App\Models\FactoryInstance;
+use App\Models\Preference;
 use App\Models\ToolDefinition;
+use App\Models\WorkflowRun;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\CliRuntime;
+use App\Services\Compaction;
 use App\Services\ModelCapabilities;
 use App\Services\ModelCatalog;
 use App\Services\TraceReport;
@@ -47,6 +51,7 @@ class FactorySettingsController extends Controller
             'context.compact_at_pct' => ['sometimes', 'integer', 'min:10', 'max:95'],
             'context.force_at_pct' => ['sometimes', 'integer', 'min:20', 'max:99', 'gt:context.compact_at_pct'],
             'context.bar' => ['sometimes', 'in:inline,full,hidden'],
+            'context.compaction' => ['sometimes', 'boolean'],
         ]);
 
         $ops = [];
@@ -55,7 +60,7 @@ class FactorySettingsController extends Controller
                 $ops[$key] = $data[$key];
             }
         }
-        foreach (['window' => 'context_window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'bar' => 'context_bar'] as $from => $to) {
+        foreach (['window' => 'context_window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'bar' => 'context_bar', 'compaction' => 'compaction'] as $from => $to) {
             if (isset($data['context']) && array_key_exists($from, $data['context'])) {
                 $ops[$to] = $data['context'][$from];
             }
@@ -76,12 +81,18 @@ class FactorySettingsController extends Controller
         Gate::authorize('view', $factory);
 
         $agent = SelectedAgent::for($request, $factory);
+        // The open conversation, so the Prompt tab can show the summary the agent is given for it.
+        $conversation = is_string($request->query('conversation')) ? $factory->conversations()->where('agent_id', $agent?->id)->find($request->query('conversation')) : null;
         // The popup steps from one agent to the next with ?m=. Remembering it makes the next save act on the agent shown.
         $agent && $request->query('m') && SelectedAgent::remember($request, $factory, $agent);
 
         return response()->json([
             'settings' => self::payload($factory, $agent),
             'team' => FactoryOperations::for($factory)->team()->map(fn (Agent $a) => ['handle' => $a->handle, 'name' => $a->name])->values(),
+            // The whole prompt as the agent is given it, section by section, with a size estimated from length.
+            'prompt' => $agent ? array_map(fn (array $section) => $section + ['tokens' => (int) ceil(mb_strlen($section['text']) / 4)], FactoryAgent::sections($agent, $conversation)) : [],
+            'preferences' => FactoryOperations::for($factory)->preferences()->map(fn (Preference $p) => ['id' => $p->id, 'text' => $p->text, 'by' => $p->created_by])->values(),
+            'jobs' => self::jobsPayload($factory),
             'approvals' => FactoryController::approvalsPayload($factory),
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),
@@ -92,6 +103,65 @@ class FactorySettingsController extends Controller
             'theme' => FactoryOperations::for($factory)->theme($agent),
             'can_manage' => Gate::allows('update', $factory),
         ]);
+    }
+
+    /**
+     * The newest runs of this factory: scheduled jobs that fired and work items someone ran.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function jobsPayload(FactoryInstance $factory): array
+    {
+        return array_values(WorkflowRun::query()->whereIn('work_item_id', $factory->workItems()->select('id'))->with(['workItem:id,title', 'agent:id,name', 'steps:id,workflow_run_id,status,error'])
+            ->orderByDesc('id')->limit(40)->get()->map(fn (WorkflowRun $run) => [
+                'id' => $run->id, 'item' => $run->work_item_id, 'title' => $run->workItem?->title, 'agent' => $run->agent?->name, 'status' => $run->status,
+                'scheduled' => str_starts_with((string) $run->workItem?->title, 'Scheduled: '),
+                'started_at' => $run->getAttribute('started_at')?->toIso8601String(), 'finished_at' => $run->getAttribute('finished_at')?->toIso8601String(),
+                'error' => $run->steps->firstWhere('status', 'failed')?->error,
+            ])->all());
+    }
+
+    public function preferenceStore(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $data = $request->validate(['text' => ['required', 'string', 'max:500']]);
+
+        try {
+            FactoryOperations::for($factory)->preferenceCreate(Actor::human($request->user()), $data['text']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['preference' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    public function preferenceUpdate(Request $request, FactoryInstance $factory, int $preference): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $data = $request->validate(['text' => ['required', 'string', 'max:500']]);
+
+        try {
+            $ops = FactoryOperations::for($factory);
+            $ops->preferenceUpdate(Actor::human($request->user()), $ops->preferenceFind($preference), $data['text']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['preference' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    public function preferenceDestroy(Request $request, FactoryInstance $factory, int $preference): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+
+        try {
+            $ops = FactoryOperations::for($factory);
+            $ops->preferenceDelete(Actor::human($request->user()), $ops->preferenceFind($preference));
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['preference' => $e->getMessage()]);
+        }
+
+        return back();
     }
 
     public function theme(Request $request, FactoryInstance $factory): RedirectResponse
@@ -160,7 +230,7 @@ class FactorySettingsController extends Controller
                 'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
                 'defaults' => ['provider' => config('factory.default_provider'), 'model' => config('factory.default_model')],
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
-                'context' => ($agent->context ?? []) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'],
+                'context' => Compaction::settings($agent),
             ] : null,
             'tools' => ToolDefinition::query()->orderBy('name')->get()->map(fn ($t) => [
                 'id' => $t->id, 'name' => $t->name, 'version' => $t->version, 'approved' => $t->approved,

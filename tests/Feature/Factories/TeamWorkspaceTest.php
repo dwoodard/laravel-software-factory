@@ -8,6 +8,8 @@ use App\Models\ToolCall;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Services\Compaction;
+use App\Services\CronRunner;
 use App\Services\Recovery;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
@@ -94,4 +96,100 @@ test('a team card shows what the agent turns out: conversations for the lead, it
         ->where('team.0.role', 'lead')->where('team.0.crons', 1)->where('team.0.recent.0.label', 'Plan the release')->where('team.0.pages', 0)
         ->where('team.1.handle', 'docs')->where('team.1.crons', null)->where('team.1.pages', 1)->where('team.1.recent.0.label', 'API guide')->where('team.1.recent.0.page', $made->id)
         ->where('nextJob.name', 'Nightly')->has('nextJob.at'));
+});
+
+test('a long conversation is summarized, and the agent is then given the summary and only the newer messages', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $lead->update(['context' => ['window' => 2000, 'compact_at_pct' => 50, 'force_at_pct' => 80]]);
+    $ops = FactoryOperations::for($factory);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+
+    // Nothing to summarize in a conversation that has only its last exchange.
+    FactoryAgent::fake(['Noted.']);
+    $ops->conversationSend(Actor::human($owner), $conversation, 'The release is on Friday.');
+    expect($ops->conversationCompact(Actor::human($owner), $conversation->fresh()))->toBeFalse();
+
+    FactoryAgent::fake(['It ships from the main branch.', 'SUMMARY: release on Friday, ships from main.']);
+    $ops->conversationSend(Actor::human($owner), $conversation->fresh(), 'Which branch does it ship from?');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/conversations/{$conversation->id}/compact")->assertSessionHasNoErrors();
+
+    $compacted = $conversation->fresh();
+    $first = ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('id')->skip(1)->value('id');
+    expect($compacted->summary)->toBe('SUMMARY: release on Friday, ships from main.')->and($compacted->compacted_through)->toBe($first)
+        ->and($factory->events()->where('kind', 'conversation.compacted')->count())->toBe(1);
+
+    // The next answer is asked with the summary in the prompt and without the summarized messages.
+    FactoryAgent::fake(['Friday.']);
+    $ops->conversationSend(Actor::human($owner), $compacted, 'Remind me of the day.');
+    FactoryAgent::assertPrompted(fn ($prompt) => str_contains($prompt->agent->instructions(), 'SUMMARY: release on Friday')
+        && collect($prompt->agent->messages())->every(fn ($m) => ! str_contains((string) $m->content, 'The release is on Friday.')));
+
+    // A person still sees every message, with where the summary cut in.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$conversation->id}")->assertInertia(fn (Assert $page) => $page
+        ->has('conversation.messages', 6)->where('conversation.compacted_through', $first)->where('context.compacted', true)->where('context.compaction', true));
+
+    // Switched off, a full window no longer starts a summary.
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['context' => ['compaction' => false]])->assertSessionHasNoErrors();
+    expect(Compaction::due($compacted->fresh(), $lead->fresh()))->toBeNull();
+});
+
+test('a conversation that fills its window is summarized before the next answer', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $lead->update(['instructions' => 'Be brief.', 'context' => ['window' => 1024, 'compact_at_pct' => 20, 'force_at_pct' => 40]]);
+    $ops = FactoryOperations::for($factory);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+
+    FactoryAgent::fake([str_repeat('long answer ', 150)]);
+    $ops->conversationSend(Actor::human($owner), $conversation, 'Tell me everything.');
+    FactoryAgent::fake([str_repeat('more detail ', 150), 'BACKGROUND SUMMARY']);
+    $ops->conversationSend(Actor::human($owner), $conversation->fresh(), 'And more.');
+
+    // Past the first threshold after an answer, the summary was written in the background.
+    expect($conversation->fresh()->summary)->toBe('BACKGROUND SUMMARY');
+
+    FactoryAgent::fake([str_repeat('even more ', 200), 'FORCED SUMMARY', 'Short.', 'LATER SUMMARY']);
+    $ops->conversationSend(Actor::human($owner), $conversation->fresh(), 'Go on.');
+    $ops->conversationSend(Actor::human($owner), $conversation->fresh(), 'One more.');
+    expect($conversation->fresh()->summary)->not->toBe('BACKGROUND SUMMARY')->and($conversation->fresh()->turn_status)->toBe('idle');
+});
+
+test('preferences are written down by a person or an agent, and every agent of the factory is told them', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/preferences", ['text' => 'Keep pages short.'])->assertSessionHasNoErrors();
+    $made = app(ToolExecutor::class)->execute(ToolRegistry::find('create_user_preference'), new ToolContext($factory, $lead), ['text' => 'Dates as 2026-11-23.']);
+    $read = app(ToolExecutor::class)->execute(ToolRegistry::find('read_user_preferences'), new ToolContext($factory, $lead), []);
+    expect(array_column($read['preferences'], 'text'))->toBe(['Keep pages short.', 'Dates as 2026-11-23.'])->and($read['preferences'][1]['by'])->toBe('Lead');
+
+    app(ToolExecutor::class)->execute(ToolRegistry::find('update_user_preference'), new ToolContext($factory, $lead), ['id' => $made['id'], 'text' => 'Dates in ISO form.']);
+    expect((new FactoryAgent($member->fresh()))->instructions())->toContain('- Keep pages short.')->toContain('- Dates in ISO form.');
+
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings?m=docs")->assertOk()
+        ->assertJsonCount(2, 'preferences')->assertJsonPath('prompt.0.key', 'custom')->assertJsonPath('prompt.1.key', 'team')->assertJsonPath('prompt.2.key', 'preferences');
+
+    app(ToolExecutor::class)->execute(ToolRegistry::find('delete_user_preference'), new ToolContext($factory, $lead), ['id' => $made['id']]);
+    $first = FactoryOperations::for($factory)->preferences()->sole();
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}/preferences/{$first->id}")->assertSessionHasNoErrors();
+    expect(FactoryOperations::for($factory)->preferences())->toHaveCount(0)
+        ->and((new FactoryAgent($member->fresh()))->instructions())->not->toContain('like things done');
+
+    // A colleague who cannot change the factory cannot write one down.
+    $colleague = User::factory()->create();
+    grant($factory->project, $colleague, 'member');
+    $this->actingAs($colleague)->post("/factories/{$factory->uuid}/preferences", ['text' => 'x'])->assertForbidden();
+});
+
+test('the settings bundle lists the newest runs as jobs', function () {
+    FactoryAgent::fake(['Done.']);
+    [$owner, $factory] = workspaceFactory();
+    $job = $factory->cronJobs()->create(['name' => 'Nightly', 'schedule' => '0 3 * * *', 'prompt' => 'Check.']);
+    app(CronRunner::class)->fire($job, now()->format('Y-m-d H:i'));
+
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()
+        ->assertJsonCount(1, 'jobs')->assertJsonPath('jobs.0.title', 'Scheduled: Nightly')->assertJsonPath('jobs.0.status', 'completed')
+        ->assertJsonPath('jobs.0.scheduled', true)->assertJsonPath('jobs.0.agent', 'Lead');
 });
