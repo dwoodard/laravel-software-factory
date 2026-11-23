@@ -62,8 +62,8 @@ final class ReadMemberConversation implements FactoryTool
     {
         $member = FactoryOperations::for($context->factory)->teamFind($input['member']);
 
-        // The handoff opened from this conversation first, otherwise the member's most recent one with the lead.
-        $handoffs = $context->factory->conversations()->where('agent_id', $member->id)->whereNotNull('parent_conversation_id');
+        // The handoff opened from this conversation first, otherwise the member's most recent one with the lead. A question from a teammate is not one of them.
+        $handoffs = $context->factory->conversations()->where('agent_id', $member->id)->whereHas('parent', fn ($q) => $q->where('agent_id', $context->agent->id));
         $conversation = ($context->conversation ? (clone $handoffs)->where('parent_conversation_id', $context->conversation->id)->orderByDesc('updated_at')->first() : null)
             ?? $handoffs->orderByDesc('updated_at')->first();
         if (! $conversation) {

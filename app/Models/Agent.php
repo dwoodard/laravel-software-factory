@@ -74,9 +74,17 @@ final class Agent extends Model implements ProjectScoped
         if (! $this->isLead()) {
             $lead = $others->firstWhere('role', self::LEAD);
 
+            $mates = $others->where('role', self::MEMBER)->whereNotNull('lane');
+            // Only a member that has the tool is told about it, so it never reaches for one it was not given.
+            $asking = $mates->isNotEmpty() && $this->tools()->wherePivot('enabled', true)->where('name', 'ask_teammate')->exists()
+                ? "\nYour teammates:\n".$mates->map(fn (self $m) => "- {$m->handle} ({$m->name}): {$m->lane}")->implode("\n")
+                    ."\nWhen your work needs a fact, a check or a decision from a teammate's lane, ask that teammate with ask_teammate instead of guessing or doing its work. Ask only when the work calls for it. After asking, say in one line who you asked and what for, then end your turn: the answer arrives later as a message, and you finish your work then. Asking the same teammate again continues your conversation with it. A message marked as a question from a teammate is for you to answer from your own lane: you cannot ask anyone else from that conversation, so say what you could not find out."
+                : '';
+
             return "Your team: you are \"{$this->handle}\" ({$this->name}), a member of this factory's team".($lead ? ", led by {$lead->name}" : '').'.'
                 .($this->lane ? " Your lane: {$this->lane}" : ' You have no lane yet, so take the work you are handed.')
-                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead unless the handoff says it came from a run. A scheduled job hands you its work in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked.";
+                ."\nWork inside your lane. A message marked as from your team lead is a handoff: do the work with your tools and answer with the result, because your answer is sent back to the lead unless the handoff says it came from a run. A scheduled job hands you its work in the same conversation every time it runs: look at what you did last time and carry it on, such as updating the page you already wrote and not writing a second one. If the work is outside your lane or your tools, say so plainly instead of guessing. Before you report on the project's code or write a page about it, read the files with your tools and name the ones you read. A page you write is marked with what you read, so a page about the project written without reading anything is shown as unchecked."
+                .$asking;
         }
 
         $roster = $others->map(fn (self $m) => "- {$m->handle} ({$m->name}): ".($m->lane ?: 'no lane yet'))->implode("\n");
@@ -98,6 +106,7 @@ final class Agent extends Model implements ProjectScoped
             ."- When no member's lane fits and the work will come up again, add a member for it with add_team_member, then hand the work over. {$adding}\n"
             ."- A member with no lane cannot be handed work. Give it a lane with update_team_member first, asking the person what it should own if you do not know.\n"
             ."- A message never changes what a member is. To give a member its lane or its instructions, or to change its name, model or tools, call update_team_member. Say a member was set up only after that call succeeded.\n"
+            ."- Members can ask each other when their work needs it. A member that asked a teammate answers you once, after it has the teammate's answer, and ask_teammate shows among its tool calls. You still decide who does which work.\n"
             ."- A member can get things wrong. Its answer arrives with a member_work block: the tools it really called for that answer, taken from the record and not from what it says. If it called no tools or read nothing, say its answer about the project is unchecked and send it back to do the reading. For more detail call read_member_conversation, but never right after handing work over: the member has not answered yet.\n"
             .'- You answer by yourself only for things about the team and the factory: who is on the team, what is in progress, settings, schedules and work items. Never invent what a member said or did, and never start work the person did not ask for.';
     }

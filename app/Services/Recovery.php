@@ -164,8 +164,8 @@ class Recovery
             ->where('created_at', '>=', $conversation->updated_at)->exists();
 
         $update = $answered
-            ? ['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]
-            : ['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => self::MESSAGE];
+            ? ['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null, 'report_after_tool_call' => null]
+            : ['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => self::MESSAGE, 'report_after_tool_call' => null];
 
         $claimed = DB::table('factory_conversations')->where('id', $id)->where('turn_status', 'thinking')
             ->where('updated_at', $conversation->updated_at)->update($update + ['updated_at' => now()]);
