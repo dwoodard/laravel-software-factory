@@ -461,13 +461,12 @@ const toolGroups = computed(() => {
         NonNullable<typeof props.settings>['tools']
     >();
     for (const t of props.settings?.tools ?? []) {
-        if (
-            q &&
-            ![t.name, t.description ?? '', t.group].some((v) =>
-                v.toLowerCase().includes(q),
-            )
-        )
-            continue;
+        // "Title only" shows names alone, so it searches names alone. The other views also search what they show.
+        const searched =
+            toolView.value === 'title'
+                ? [t.name]
+                : [t.name, t.description ?? '', t.group];
+        if (q && !searched.some((v) => v.toLowerCase().includes(q))) continue;
         groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
     }
 
