@@ -9,7 +9,7 @@ import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { buildFrameHtml, isFrameEscape, parseFrameMessage } from '@/lib/frame';
 import { plainTitle } from '@/lib/markdown';
-import type { AgentSummary, FactorySummary, Handoff, PageView, SelectedItem, WorkItemSummary } from '@/types/factory';
+import type { AgentSummary, FactorySummary, Handoff, PageView, SelectedItem, TeamMember, WorkItemSummary } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -20,7 +20,40 @@ const props = defineProps<{
     canManage?: boolean;
     item: SelectedItem | null;
     page: PageView | null;
+    team?: TeamMember[];
+    conversationId?: string | null;
+    busy?: boolean;
 }>();
+
+// Starters for a factory with nothing in it yet. Each is a message the open agent can act on with the tools it has.
+const starters = computed(() => {
+    const members = (props.team ?? []).filter((m) => m.role !== 'lead');
+    if (props.agent?.role !== 'lead') {
+        return [
+            'What is your focus?',
+            'Write a page that maps this codebase: main folders, languages and entry points',
+            'List the pages you have written and say what each is for',
+        ];
+    }
+    if (!members.length) {
+        return ['Look at this project and suggest three team members with a lane each', 'Add an inspector who reads this project and explains what is there'];
+    }
+
+    return [
+        'What can each member of the team do?',
+        members.length > 1 ? `Ask ${members[0].name} and ${members[1].name} for a one-page summary of their specialty` : `Ask ${members[0].name} for a one-page summary of its specialty`,
+    ];
+});
+const pagesMade = computed(() => (props.team ?? []).find((m) => m.current)?.pages ?? 0);
+const isEmpty = computed(() => (props.agent?.role === 'lead' ? !props.handoffs.length : pagesMade.value === 0));
+
+// A starter goes to the open conversation, or opens one and sends its first message.
+const startWith = (message: string) => {
+    if (props.busy) return;
+    const done = { preserveScroll: true, onError: (e: Record<string, string>) => toast.error(String(Object.values(e)[0] ?? 'Could not send that.')) };
+    if (props.conversationId) router.post(`${props.base}/conversations/${props.conversationId}/messages`, { message }, done);
+    else router.post(`${props.base}/conversations`, { message }, done);
+};
 
 const emit = defineEmits<{ 'page-send': [message: string, pageId: number] }>();
 
@@ -168,9 +201,7 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
 
             <template v-if="agent?.role === 'lead'">
                 <h3 class="mt-8 mb-2 text-sm font-semibold">Handoffs</h3>
-                <p v-if="!handoffs.length" class="max-w-md text-sm text-muted-foreground">
-                    Ask the lead to get the team working. It hands work to the member whose lane fits, and every handoff shows up here as a conversation.
-                </p>
+                <p v-if="!handoffs.length" class="max-w-md text-sm text-muted-foreground">None yet.</p>
                 <ul v-else class="max-w-xl divide-y rounded-lg border text-sm">
                     <li v-for="h in handoffs" :key="h.id">
                         <Link :href="`${base}?conversation=${h.id}`" class="flex items-center justify-between gap-3 px-3 py-2 hover:bg-muted">
@@ -180,6 +211,17 @@ const time = (value: string | null) => (value ? new Date(value).toLocaleString()
                     </li>
                 </ul>
             </template>
+            <div v-if="agent && isEmpty" class="mx-auto mt-10 max-w-md text-center" data-testid="empty-state">
+                <h3 class="text-base font-semibold">{{ agent.role === 'lead' ? `Ask ${agent.name} to get the team working.` : 'No pages yet' }}</h3>
+                <p class="mt-2 text-sm text-muted-foreground">
+                    {{ agent.role === 'lead'
+                        ? 'The lead hands work to the member whose lane fits. Every handoff shows up here as a conversation.'
+                        : agent.lane ? `${agent.name} has made no pages yet. Its pages show up here and on its team card.` : `${agent.name} is a blank member with no lane yet. Ask it what it should own, or give it a lane in Settings.` }}
+                </p>
+                <div class="mt-4 flex flex-col items-center gap-2">
+                    <button v-for="s in starters" :key="s" type="button" class="max-w-full rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50" :disabled="busy" @click="startWith(s)">{{ s }}</button>
+                </div>
+            </div>
             <p class="mt-8 text-sm text-muted-foreground">Select a work item on the left, or talk to {{ agent?.name ?? 'the agent' }} on the right. Press ` to switch agents.</p>
         </div>
     </section>

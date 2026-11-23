@@ -42,19 +42,3 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     h: 'theme',
     '?': 'hotkeys',
 };
-
-export const HOTKEYS: [string, string][] = [
-    ['Cmd+K', 'Command palette: jump to any page, work item, conversation or setting (Ctrl+K off macOS)'],
-    ['[', 'Show or hide the resources pane'],
-    ['\\', 'Show or hide the focus pane'],
-    [']', 'Show or hide the agent pane'],
-    ['`', 'Open the agent team: switch agents or add a member'],
-    ['1 to 9', 'Open the Nth page'],
-    ["'", 'Close the open page or work item'],
-    ['/', 'Go to the message box'],
-    ['Cmd+, or ,', 'Open settings (Ctrl+, off macOS). Cmd+, also works while typing'],
-    ['S M C T R A O E U H', 'Settings, from any page: agent and prompts, model, context, tools, cron, approvals, activity, traces, usage, theme (G for subagents)'],
-    ['← →', 'In settings: the previous or next agent on the team'],
-    ['?', 'Show this list'],
-    ['Esc', 'Leave the message box or close settings'],
-];

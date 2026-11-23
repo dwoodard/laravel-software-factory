@@ -48,7 +48,7 @@ class Recovery
         $lost->each(fn (int $id) => ExecuteWorkflowRun::dispatch($id));
         $result['requeued'] = $lost->count();
 
-        $staleTurns = Conversation::query()->where('turn_status', 'thinking')
+        $staleTurns = Conversation::query()->whereIn('turn_status', ['thinking', 'stopping'])
             ->where('updated_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))->pluck('id');
 
         foreach ($staleTurns as $id) {
@@ -148,8 +148,14 @@ class Recovery
     {
         $conversation = Conversation::query()->find($id);
 
-        if (! $conversation || $conversation->turn_status !== 'thinking') {
+        if (! $conversation || ! in_array($conversation->turn_status, ['thinking', 'stopping'], true)) {
             return null;
+        }
+
+        // A turn a person stopped has nothing left to wait for.
+        if ($conversation->turn_status === 'stopping') {
+            return DB::table('factory_conversations')->where('id', $id)->where('turn_status', 'stopping')
+                ->update(['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null, 'updated_at' => now()]) === 1 ? 'recovered' : null;
         }
 
         // The worker may have died after the reply was stored but before the status was updated.

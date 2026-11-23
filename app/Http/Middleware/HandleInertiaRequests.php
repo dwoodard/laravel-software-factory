@@ -48,6 +48,7 @@ class HandleInertiaRequests extends Middleware
                 ? Project::query()->visibleTo($request->user())->with('factories:id,project_id,name,uuid')->orderBy('name')->get()
                     ->flatMap(fn (Project $p) => $p->factories->map(fn ($f) => ['uuid' => $f->uuid, 'name' => $f->name, 'project' => $p->name]))->values()->all()
                 : [],
+            'hotkeys' => config('factory.hotkeys'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

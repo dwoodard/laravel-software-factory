@@ -7,6 +7,7 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
+use App\Models\Page;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
@@ -17,6 +18,7 @@ use App\Support\AgentPresets;
 use App\Support\Evidence;
 use App\Support\MessagePresenter;
 use App\Support\SelectedAgent;
+use Cron\CronExpression;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -116,6 +118,7 @@ class FactoryController extends Controller
     {
         return $factory->cronJobs()->orderBy('id')->get()->map(fn ($j) => [
             'id' => $j->id, 'name' => $j->name, 'schedule' => $j->schedule, 'prompt' => $j->prompt, 'enabled' => $j->enabled, 'last_run_at' => $j->getAttribute('last_run_at')?->toIso8601String(),
+            'next_run_at' => $j->enabled && CronExpression::isValidExpression($j->schedule) ? (new CronExpression($j->schedule))->getNextRunDate(now())->format(DATE_ATOM) : null,
         ])->values()->all();
     }
 
@@ -136,6 +139,9 @@ class FactoryController extends Controller
         $conversation = $named ?? $conversations->first();
 
         $items = $factory->workItems()->with('runs:id,work_item_id,status')->orderByDesc('id')->get();
+        $pages = $factory->pages()->orderBy('kind')->orderBy('title')->get(['id', 'parent_id', 'agent_id', 'kind', 'title', 'updated_by', 'updated_at']);
+        $cron = self::cronPayload($factory);
+        $next = collect($cron)->whereNotNull('next_run_at')->sortBy('next_run_at')->first();
         $item = $request->query('item') ? $items->firstWhere('id', (int) $request->query('item')) : null;
 
         return Inertia::render('factories/Show', [
@@ -146,6 +152,12 @@ class FactoryController extends Controller
                 'model' => $a->runtime === 'laravel-ai' ? ($a->model ?: config('factory.default_model')) : $a->runtime,
                 'working' => $all->contains(fn (Conversation $c) => $c->agent_id === $a->id && $c->turn_status === 'thinking'),
                 'conversations' => $all->where('agent_id', $a->id)->count(),
+                'pages' => $pages->where('agent_id', $a->id)->where('kind', 'page')->count(),
+                // What the agent turns out: the lead talks and hands work over, a member writes pages.
+                'recent' => $a->isLead()
+                    ? $all->where('agent_id', $a->id)->take(4)->map(fn (Conversation $c) => ['label' => $c->title, 'conversation' => $c->id])->values()
+                    : $pages->where('agent_id', $a->id)->where('kind', 'page')->sortByDesc('updated_at')->take(4)->map(fn (Page $p) => ['label' => $p->title, 'page' => $p->id])->values(),
+                'crons' => $a->isLead() ? collect($cron)->where('enabled', true)->count() : null,
                 'current' => $a->id === $agent?->id,
             ])->values(),
             'teamLimit' => (int) config('factory.team.max_members'),
@@ -159,12 +171,14 @@ class FactoryController extends Controller
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
             'can' => ['manage' => Gate::allows('update', $factory)],
-            'pages' => $factory->pages()->orderBy('kind')->orderBy('title')->get(['id', 'parent_id', 'kind', 'title', 'updated_by', 'updated_at'])->values(),
+            'pages' => $pages->values(),
+            // The next scheduled job, for the status line: the team is idle until then.
+            'nextJob' => $next ? ['name' => $next['name'], 'at' => $next['next_run_at']] : null,
             'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by, 'evidence' => $page->evidence ? $page->evidence + ['summary' => Evidence::summary($page->evidence)] : null] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme($agent),
-            'active' => $all->contains('turn_status', 'thinking')
+            'active' => $all->contains(fn (Conversation $c) => in_array($c->turn_status, ['thinking', 'stopping'], true))
                 || $items->contains(fn (WorkItem $w) => $w->runs->contains(fn ($r) => in_array($r->status, ['pending', 'running'], true))),
         ]);
     }

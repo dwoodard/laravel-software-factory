@@ -119,6 +119,7 @@ final class FactoryOperations
         $page = $this->factory->pages()->create([
             'title' => $data['title'], 'kind' => $data['kind'] ?? 'page', 'parent_id' => $parentId,
             'html' => $data['html'] ?? '', 'updated_by' => $actor->name(), 'evidence' => $actor->isAgent() ? ($data['evidence'] ?? null) : null,
+            'agent_id' => $actor->agent?->id,
         ]);
         $this->record($actor, 'page.created', "Page created: {$page->title}", "page:{$page->id}");
 
@@ -372,6 +373,26 @@ final class FactoryOperations
         $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
     }
 
+    /**
+     * A person stops the answer in progress. The model call that is running cannot be cut off, so the turn is marked as
+     * stopping: every tool call from then on is refused, which ends the answer at its next step, and no new message is
+     * taken until it has ended. Returns false when nothing was being answered.
+     */
+    public function conversationStop(Actor $actor, Conversation $conversation): bool
+    {
+        if ($conversation->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such conversation in this factory.');
+        }
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can stop an answer.');
+        }
+
+        $stopped = Conversation::query()->whereKey($conversation->id)->where('turn_status', 'thinking')->update(['turn_status' => 'stopping']) === 1;
+        $stopped && $this->record($actor, 'conversation.stopped', 'Answer stopped', "conversation:{$conversation->id}");
+
+        return $stopped;
+    }
+
     /** Delete a conversation and its messages for good. One that is being answered is left alone. */
     public function conversationDelete(Actor $actor, Conversation $conversation): void
     {
@@ -381,7 +402,7 @@ final class FactoryOperations
         if (! $actor->isHuman()) {
             throw new OperationException('denied', 'Only a person can delete a conversation.');
         }
-        if ($conversation->turn_status === 'thinking') {
+        if (in_array($conversation->turn_status, ['thinking', 'stopping'], true)) {
             throw new OperationException('invalid', 'The agent is still answering here. Delete it after the answer.');
         }
 
@@ -409,7 +430,7 @@ final class FactoryOperations
     /** Only one answer is in progress in a conversation. Whoever sets it to thinking owns the next turn. */
     private function claimTurn(Conversation $conversation, string $message, string $busy): void
     {
-        $claimed = Conversation::query()->whereKey($conversation->id)->where('turn_status', '!=', 'thinking')->update([
+        $claimed = Conversation::query()->whereKey($conversation->id)->whereNotIn('turn_status', ['thinking', 'stopping'])->update([
             'turn_status' => 'thinking', 'pending_input' => $message, 'turn_error' => null,
             'title' => $conversation->title === 'New conversation' ? Str::limit($message, 60) : $conversation->title,
         ]);
@@ -680,6 +701,7 @@ final class FactoryOperations
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
             'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'],
             'theme' => $this->theme($agent), 'themes' => self::THEMES,
+            'hotkeys' => collect((array) config('factory.hotkeys'))->mapWithKeys(fn (array $k) => [$k[0] => $k[1]])->all(),
         ];
     }
 

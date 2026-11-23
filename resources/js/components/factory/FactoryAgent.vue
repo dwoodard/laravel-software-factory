@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
-import { Paperclip, Trash2, X } from '@lucide/vue';
+import { Paperclip, Square, Trash2, X } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
@@ -98,7 +98,7 @@ const onPick = (event: Event) => {
 
 // A picture sent to a model that cannot see it would be ignored, so say so before sending.
 const blind = computed(() => attached.value.length > 0 && props.agent?.vision === false);
-const canSend = computed(() => (text.value.trim() !== '' || attached.value.length > 0) && !blind.value && props.conversation?.turn_status !== 'thinking');
+const canSend = computed(() => (text.value.trim() !== '' || attached.value.length > 0) && !blind.value && !['thinking', 'stopping'].includes(props.conversation?.turn_status ?? ''));
 
 // When the model cannot see pictures, offer the ones that can. The list comes from the same provider catalog as Settings.
 type Choice = { provider: string; id: string; tools: boolean | null; context: number | null; loaded: boolean | null };
@@ -134,7 +134,9 @@ const modelLabel = computed(() => {
 // The model dropdown by the message box. A CLI runtime offers its own models, the factory agent offers its providers' models.
 const options = ref<ModelOption[]>([]);
 const isCli = computed(() => !!props.agent && props.agent.runtime in RUNTIME_NAMES);
-const thinking = computed(() => props.conversation?.turn_status === 'thinking');
+// An answer is in progress while the agent thinks, and until a stopped answer has ended.
+const thinking = computed(() => ['thinking', 'stopping'].includes(props.conversation?.turn_status ?? ''));
+const stop = () => props.conversation && router.post(`${props.base}/conversations/${props.conversation.id}/stop`, {}, { preserveScroll: true, preserveState: true });
 // The value of the option that is in use now: a model id for a CLI, "provider::model" for the factory agent.
 const currentModel = computed(() => {
     const a = props.agent;
@@ -229,6 +231,7 @@ watch(
                 </span>
                 <span class="text-xs text-muted-foreground">
                     <template v-if="conversation?.turn_status === 'thinking'">working…</template>
+                    <template v-else-if="conversation?.turn_status === 'stopping'">stopping…</template>
                     <template v-else-if="conversation?.turn_status === 'failed'">failed</template>
                     <template v-else>idle</template>
                 </span>
@@ -245,7 +248,7 @@ watch(
 
         <div ref="list" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             <p v-if="!conversation" class="text-sm text-muted-foreground">
-                Start a conversation to talk to {{ agent?.name ?? "this factory's agent" }}.
+                Press New to talk to {{ agent?.name ?? "this factory's agent" }}, or pick a starter on the left.
             </p>
 
             <div v-for="m in conversation?.messages ?? []" :key="m.id" class="space-y-1 text-sm">
@@ -280,6 +283,7 @@ watch(
                 </template>
             </div>
 
+            <p v-if="conversation?.turn_status === 'stopping'" class="text-xs text-muted-foreground">Stopping. The answer ends at its next step.</p>
             <div v-if="conversation?.turn_status === 'thinking'" class="text-sm">
                 <template v-if="conversation.pending_input">
                     <div class="mb-1 text-xs text-muted-foreground">You</div>
@@ -361,7 +365,10 @@ watch(
                 <input ref="picker" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="hidden" aria-label="Attach pictures" @change="onPick" />
                 <ModelPicker v-if="agent && canManage" :options="shownOptions" :current="currentModel" :label="modelLabel" :disabled="thinking" @select="pickModel" />
                 <span v-else-if="agent" class="mx-2 min-w-0 flex-1 truncate text-right text-xs text-muted-foreground" :title="modelLabel" data-testid="agent-model">{{ modelLabel }}</span>
-                <Button type="submit" size="sm" :disabled="!canSend">Send</Button>
+                <span class="flex shrink-0 gap-2">
+                    <Button v-if="thinking" type="button" size="sm" variant="outline" :disabled="conversation?.turn_status === 'stopping'" title="Stop this answer" @click="stop"><Square class="size-3" /> Stop</Button>
+                    <Button type="submit" size="sm" :disabled="!canSend">Send</Button>
+                </span>
             </div>
         </form>
 
