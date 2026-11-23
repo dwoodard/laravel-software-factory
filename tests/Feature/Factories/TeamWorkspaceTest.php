@@ -264,3 +264,17 @@ test('a lead on a CLI is told who is on the team and how each runs, and that it 
     DB::table('factory_agent_tool')->where('agent_id', $alone->lead()->id)->update(['enabled' => false]);
     expect($withTeam->invoke(app(ClaudeCliRuntime::class), $alone->lead(), 'Hello'))->toBe('Hello');
 });
+
+test('a person switches an agent to another harness and model in one step, and back', function () {
+    [$owner, $factory] = workspaceFactory();
+    $lead = $factory->lead();
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'claude-cli', 'model' => 'haiku'])->assertSessionHasNoErrors();
+    expect([$lead->fresh()->runtime, $lead->fresh()->model])->toBe(['claude-cli', 'haiku']);
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'claude-cli', 'model' => null])->assertSessionHasNoErrors();
+    expect($lead->fresh()->model)->toBeNull();
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['runtime' => 'laravel-ai', 'provider' => 'ollama', 'model' => 'small'])->assertSessionHasNoErrors();
+    expect([$lead->fresh()->runtime, $lead->fresh()->provider, $lead->fresh()->model])->toBe(['laravel-ai', 'ollama', 'small']);
+});
