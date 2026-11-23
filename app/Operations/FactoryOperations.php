@@ -624,7 +624,7 @@ final class FactoryOperations
             throw new OperationException('denied', "A team may make {$max} handoffs per hour. ".($from ? 'Tell the person and try again later.' : 'Say so in your answer and hand nothing more over in this run.'));
         }
 
-        $conversation = $from && ! $fresh ? $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('created_at')->first() : null;
+        $conversation = $from && ! $fresh ? $this->factory->conversations()->where('agent_id', $member->id)->where('parent_conversation_id', $from->id)->orderByDesc('updated_at')->orderByDesc('id')->first() : null;
         if (! $conversation) {
             $conversation = $this->factory->conversations()->create(['agent_id' => $member->id, 'parent_conversation_id' => $from?->id, 'started_by_user_id' => $user->id, 'title' => Str::limit(self::plainTitle($message), 60)]);
             app(ConversationStore::class)->storeConversation(SdkConversation::participantType($user), SdkConversation::participantKey($user), $conversation->title, $conversation->id);

@@ -170,10 +170,14 @@ test('the lead hands work to a member and the answer comes back to the lead conv
 
     // New, unrelated work gets a conversation of its own when the lead asks for one, and its answer comes back the same way.
     FactoryAgent::fake(['The changelog is written.', 'Docs wrote the changelog.']);
-    $new = callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Write the changelog.', 'new_conversation' => true], $mine, $owner);
+    $new = callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Write the changelog.', 'conversation' => 'new'], $mine, $owner);
     expect($new['conversation'])->not->toBe($handoff->id)
         ->and(Conversation::query()->where('parent_conversation_id', $mine->id)->where('agent_id', $member->id)->count())->toBe(2)
         ->and(ConversationMessage::query()->where('conversation_id', $mine->id)->where('role', 'assistant')->orderByDesc('created_at')->orderByDesc('id')->value('content'))->toBe('Docs wrote the changelog.');
+
+    // A follow-up continues the conversation the lead used last with that member.
+    FactoryAgent::fake(['Yes.', 'Docs says yes.']);
+    expect(callTool('message_team_member', $lead, ['member' => 'docs', 'message' => 'Is it dated?', 'conversation' => 'continue'], $mine, $owner)['conversation'])->toBe($new['conversation']);
 });
 
 test('a handoff is refused for a member, an unknown handle, outside a conversation or run, and past the hourly limit', function () {

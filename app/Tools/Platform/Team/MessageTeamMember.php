@@ -28,7 +28,7 @@ final class MessageTeamMember implements FactoryTool
 
     public function description(): string
     {
-        return 'Hand work to a team member, or ask it a question. Write the message so it makes sense on its own: the member does not see your conversation with the person. It returns at once and does not wait: tell the person who you asked, then end your turn. The answer arrives later as a message. A later handoff to the same member continues your conversation with it. For a new piece of work that has nothing to do with the last, set new_conversation so the member starts clean. To ask several members, call this once for each. In a scheduled job or other run there is nobody to report to and the answer does not come back: tell the member in the message where to record its result, such as a page. Only the team lead can do this.';
+        return 'Hand work to a team member, or ask it a question. Write the message so it makes sense on its own: the member does not see your conversation with the person. It returns at once and does not wait: tell the person who you asked, then end your turn. The answer arrives later as a message. A later handoff to the same member continues your conversation with it. Only for a new piece of work that has nothing to do with the last, set conversation to "new" so the member starts clean. To ask several members, call this once for each. In a scheduled job or other run there is nobody to report to and the answer does not come back: tell the member in the message where to record its result, such as a page. Only the team lead can do this.';
     }
 
     public function readOnly(): bool
@@ -42,7 +42,7 @@ final class MessageTeamMember implements FactoryTool
         return [
             'member' => $schema->string()->description('The handle of the member, from list_team, such as "member-1".')->required(),
             'message' => $schema->string()->description('What you want the member to do or answer, with everything it needs to know.')->required(),
-            'new_conversation' => $schema->boolean()->description('True to start a new conversation with the member, for work that has nothing to do with what you handed it before. Leave out to continue your conversation with it, so it remembers.'),
+            'conversation' => $schema->string()->enum(['continue', 'new'])->description('Use "continue" for a follow-up, a correction, "look again" or anything else about work you already handed this member: it goes into your conversation with it, so the member remembers. Use "new" only when the work has nothing to do with what you handed it before. Leave out to continue.'),
         ];
     }
 
@@ -52,7 +52,7 @@ final class MessageTeamMember implements FactoryTool
         return [
             'member' => ['required', 'string', 'max:64'],
             'message' => ['required', 'string', 'max:8000'],
-            'new_conversation' => ['nullable', 'boolean'],
+            'conversation' => ['nullable', 'in:continue,new'],
         ];
     }
 
@@ -71,7 +71,7 @@ final class MessageTeamMember implements FactoryTool
 
         // In a conversation the answer comes back to it. A run has none, so the answer stays with the member.
         if ($context->conversation && $context->user) {
-            $conversation = $ops->teamMessage(Actor::agent($context->agent), $member, $input['message'], $context->conversation, $context->user, (bool) ($input['new_conversation'] ?? false));
+            $conversation = $ops->teamMessage(Actor::agent($context->agent), $member, $input['message'], $context->conversation, $context->user, ($input['conversation'] ?? 'continue') === 'new');
 
             return ['member' => $member->handle, 'conversation' => $conversation->id, 'status' => 'working', 'note' => 'Handed over. Do not wait for it: the answer arrives as a message.'];
         }
