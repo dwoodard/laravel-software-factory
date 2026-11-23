@@ -178,8 +178,16 @@ final class TeamRooms
         $toPerson = $toPeople !== [];
         if ($recipients->isEmpty() && $to === []) {
             $others = $room->messages()->where(fn ($q) => $q->whereNull('agent_id')->orWhere('agent_id', '!=', $author->id))->orderByDesc('id')->limit(30)->get();
-            $asked = $others->first(fn (RoomMessage $m) => in_array($author->handle, $m->recipients(), true)) ?? $others->first();
+            // Asked of this member: a message that names it, or a person's that names no member at all.
+            $agentHandles = $team->keys()->all();
+            $asked = $others->first(fn (RoomMessage $m) => in_array($author->handle, $m->recipients(), true) || ($m->user_id !== null && array_intersect($m->recipients(), $agentHandles) === []))
+                ?? $others->first();
             $asker = $asked?->agent_id ? $team->firstWhere('id', $asked->agent_id) : null;
+            // The lead answers members only on purpose. Without a name its words are for the person, who reads its chat:
+            // sent to a member they would give that member a turn for an acknowledgement.
+            if ($asker && $author->isLead()) {
+                throw new OperationException('invalid', 'Name in to the members who must act on this. If it is only an update or a thank-you, send nothing: tell the person in your answer instead.');
+            }
             $asker && $members->has($asker->id) && $recipients = collect([$asker]);
             // A person asked. They read the conversation themselves, so no member is given a turn for the answer.
             if ($asked !== null && $asked->user_id !== null) {

@@ -142,10 +142,16 @@ test('a person posts in a conversation: a mention asks that member, and no menti
         ->and(heard($mine)[0])->toContain('to="nobody by name"', 'Who owns the changelog?')
         ->and(heard(placeIn($room, $api))[1])->toContain('None of them names you. Read them')->not->toContain('Do that work now');
 
+    // The lead answers a person's open question to the person, and cannot post to a member without naming one.
+    expect(callTool('team_send', $factory->lead(), ['conversation' => 'C-1', 'text' => 'Docs owns it.'], $mine, $owner)['to'])->toBe(['Dan']);
+    FactoryAgent::fake(['ok']);
+    callTool('team_send', $docs, ['conversation' => 'C-1', 'to' => ['lead'], 'text' => 'I do.'], placeIn($room, $docs), $owner);
+    expect(callTool('team_send', $factory->lead(), ['conversation' => 'C-1', 'text' => 'Thanks, Docs.'], $mine, $owner)['error'])->toContain('Name in to the members who must act', 'tell the person in your answer instead');
+
     // The page lists the conversation and shows the open one with who wrote what.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?open=C-1")->assertInertia(fn (Assert $page) => $page
-        ->where('me', 'Dan')->has('rooms', 1)->where('rooms.0.ref', 'C-1')->where('rooms.0.group', true)->where('rooms.0.count', 6)->where('rooms.0.members.0.handle', 'lead')
-        ->where('room.title', 'Routes')->has('room.messages', 6)
+        ->where('me', 'Dan')->has('rooms', 1)->where('rooms.0.ref', 'C-1')->where('rooms.0.group', true)->where('rooms.0.count', 8)->where('rooms.0.members.0.handle', 'lead')
+        ->where('room.title', 'Routes')->has('room.messages', 8)
         ->where('room.messages.0.handle', 'lead')->where('room.messages.0.to', ['docs', 'api'])
         ->where('room.messages.1.author', 'Dan')->where('room.messages.1.role', 'person')->where('room.messages.1.to', ['docs']));
 });
