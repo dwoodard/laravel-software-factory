@@ -11,12 +11,14 @@ use App\Models\CronJob;
 use App\Models\CronRun;
 use App\Models\FactoryInstance;
 use App\Models\Page;
+use App\Models\Preference;
 use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Services\Activity;
+use App\Services\Compaction;
 use App\Services\CronRunner;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
@@ -693,20 +695,20 @@ final class FactoryOperations
     public function agentSettings(Agent $agent): array
     {
         $this->ownAgent($agent);
-        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
+        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true];
 
         return [
             'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'instructions' => $agent->instructions,
             'provider' => $agent->provider ?: config('factory.default_provider'), 'model' => $agent->model ?: config('factory.default_model'),
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
-            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'],
+            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'], 'compaction' => (bool) $context['compaction'],
             'theme' => $this->theme($agent), 'themes' => self::THEMES,
             'hotkeys' => collect((array) config('factory.hotkeys'))->mapWithKeys(fn (array $k) => [$k[0] => $k[1]])->all(),
         ];
     }
 
     /**
-     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar.
+     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar, compaction.
      * Whether an agent may do this is decided by whether it has the update_settings tool enabled, not per change.
      * The exception is the runtime: a CLI runtime runs outside the factory's tool checks, so an agent needs a person's approval for that exact switch.
      *
@@ -732,7 +734,7 @@ final class FactoryOperations
         }
 
         $context = (array) $agent->context;
-        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar'] as $from => $to) {
+        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar', 'compaction' => 'compaction'] as $from => $to) {
             if (array_key_exists($from, $data)) {
                 $context[$to] = $data[$from];
             }
@@ -749,6 +751,72 @@ final class FactoryOperations
         if ($agent->factory_id !== $this->factory->id) {
             throw new OperationException('not_found', 'No such agent in this factory.');
         }
+    }
+
+    // --- preferences ---------------------------------------------------------------------------------------
+
+    /** @return Collection<int, Preference> */
+    public function preferences()
+    {
+        return Preference::query()->where('factory_id', $this->factory->id)->orderBy('id')->get();
+    }
+
+    public function preferenceFind(int $id): Preference
+    {
+        return Preference::query()->where('factory_id', $this->factory->id)->find($id) ?? throw new OperationException('not_found', 'No such preference in this factory. Call read_user_preferences to see the ids.');
+    }
+
+    public function preferenceCreate(Actor $actor, string $text): Preference
+    {
+        if (Preference::query()->where('factory_id', $this->factory->id)->count() >= self::MAX_PREFERENCES) {
+            throw new OperationException('denied', 'A factory keeps at most '.self::MAX_PREFERENCES.' preferences. Remove or rewrite one first.');
+        }
+
+        $preference = Preference::query()->create(['factory_id' => $this->factory->id, 'text' => trim($text), 'created_by' => $actor->name()]);
+        $this->record($actor, 'preference.created', 'Preference written down: '.Str::limit($preference->text, 80));
+
+        return $preference;
+    }
+
+    public function preferenceUpdate(Actor $actor, Preference $preference, string $text): Preference
+    {
+        $preference->update(['text' => trim($text)]);
+        $this->record($actor, 'preference.updated', 'Preference rewritten: '.Str::limit($preference->text, 80));
+
+        return $preference;
+    }
+
+    public function preferenceDelete(Actor $actor, Preference $preference): void
+    {
+        $preference->delete();
+        $this->record($actor, 'preference.deleted', 'Preference removed: '.Str::limit($preference->text, 80));
+    }
+
+    /** Every agent is told the preferences, so the cap keeps them from crowding out the work. */
+    public const MAX_PREFERENCES = 30;
+
+    // --- compaction ----------------------------------------------------------------------------------------
+
+    /**
+     * A person asks for the older messages of a conversation to be summarized now. Returns false when there is nothing
+     * to summarize yet. It runs while the conversation is idle, so it cannot cut into an answer.
+     */
+    public function conversationCompact(Actor $actor, Conversation $conversation): bool
+    {
+        if ($conversation->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such conversation in this factory.');
+        }
+        if ($conversation->agent?->runtime !== 'laravel-ai') {
+            throw new OperationException('invalid', 'This agent runs on a CLI, which keeps its own memory. Start a new conversation to give it a new context.');
+        }
+        if (in_array($conversation->turn_status, ['thinking', 'stopping'], true)) {
+            throw new OperationException('invalid', 'The agent is still answering here. Compact it after the answer.');
+        }
+
+        $done = app(Compaction::class)->compact($conversation);
+        $done && $this->record($actor, 'conversation.compacted', 'Older messages were summarized to make room', "conversation:{$conversation->id}");
+
+        return $done;
     }
 
     // --- theme ---------------------------------------------------------------------------------------------

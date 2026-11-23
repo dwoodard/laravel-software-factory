@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\FactoryOperations;
 use App\Services\Activity;
+use App\Services\Compaction;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
 use App\Support\Evidence;
@@ -186,13 +187,13 @@ class FactoryController extends Controller
     /** @return array<string, mixed> */
     private function contextPayload(Conversation $conversation, Agent $agent): array
     {
-        $chars = ConversationMessage::query()->where('conversation_id', $conversation->id)->whereIn('role', ['user', 'assistant'])->get()
-            ->sum(fn (ConversationMessage $m) => mb_strlen((string) $m->content)) + mb_strlen((string) $agent->instructions);
-        $settings = ($agent->context ?? []) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline'];
-        $tokens = (int) ceil($chars / 4);
+        $settings = Compaction::settings($agent);
+        $tokens = Compaction::tokens($conversation, $agent);
 
-        return ['tokens' => $tokens, 'window' => (int) $settings['window'], 'pct' => min(100, round($tokens / max(1, (int) $settings['window']) * 100, 1)),
-            'compact_at_pct' => (int) $settings['compact_at_pct'], 'force_at_pct' => (int) $settings['force_at_pct'], 'bar' => $settings['bar'], 'estimated' => true];
+        return ['tokens' => $tokens, 'window' => $settings['window'], 'pct' => min(100, round($tokens / max(1, $settings['window']) * 100, 1)),
+            'compact_at_pct' => $settings['compact_at_pct'], 'force_at_pct' => $settings['force_at_pct'], 'bar' => $settings['bar'], 'estimated' => true,
+            // Only the factory agent runtime is compacted. A CLI keeps its own session.
+            'compaction' => $settings['compaction'] && $agent->runtime === 'laravel-ai', 'compacted' => $conversation->compacted_through !== null];
     }
 
     /**
@@ -256,6 +257,9 @@ class FactoryController extends Controller
             'turn_status' => $conversation->turn_status,
             'at' => $conversation->updated_at?->toIso8601String(),
             'pending_input' => $conversation->pending_input,
+            // Messages up to this one were summarized. The agent no longer sees them word for word.
+            'compacted_through' => $conversation->compacted_through,
+            'summary' => $conversation->summary,
             'turn_error' => $conversation->turn_error,
             'messages' => $messages->map(fn (ConversationMessage $m) => $presenter->present($m, $authors->all()))->filter()->values(),
         ];

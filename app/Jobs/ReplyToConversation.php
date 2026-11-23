@@ -7,8 +7,10 @@ use App\Models\ToolCall;
 use App\Models\User;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\Compaction;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /** One turn of a conversation. The SDK stores the messages, this job tracks the turn state. */
@@ -52,10 +54,20 @@ class ReplyToConversation implements ShouldQueue
 
         try {
             $agent = $conversation->agent ?? throw new \RuntimeException('The conversation has no agent.');
+            // Past the second threshold the answer waits for the summary, so the request still fits the window.
+            if (Compaction::due($conversation, $agent) === 'force') {
+                try {
+                    app(Compaction::class)->compact($conversation) && Activity::record($conversation->factoryInstance, 'conversation.compacted', 'Older messages were summarized to make room', null, "conversation:{$conversation->id}");
+                } catch (Throwable $e) {
+                    Log::warning('A conversation could not be compacted before its answer: '.$e->getMessage(), ['conversation' => $conversation->id]);
+                }
+            }
             $runtimes->for($agent->runtime)->reply($agent, $conversation->id, User::query()->findOrFail($this->userId), $this->message, $this->images);
 
             $conversation->update(['turn_status' => 'idle', 'pending_input' => null, 'turn_error' => null]);
             Activity::record($conversation->factoryInstance, 'conversation.replied', 'The agent replied', null, "conversation:{$conversation->id}");
+            // Past the first threshold the summary is written in the background, while the person can keep going.
+            Compaction::due($conversation->refresh(), $agent) !== null && CompactConversation::dispatch($conversation->id);
         } catch (Throwable $e) {
             $conversation->update(['turn_status' => 'failed', 'pending_input' => null, 'turn_error' => $this->explain($e, $conversation)]);
             Activity::record($conversation->factoryInstance, 'conversation.failed', 'The agent could not answer: '.$e->getMessage(), null, "conversation:{$conversation->id}");

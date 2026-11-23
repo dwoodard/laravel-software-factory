@@ -67,6 +67,22 @@ class ConversationController extends Controller
         return back();
     }
 
+    /** Summarize the older messages now, so the conversation takes up less of the model's window. */
+    public function compact(Request $request, FactoryInstance $factory, Conversation $conversation): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+
+        try {
+            $done = FactoryOperations::for($factory)->conversationCompact(Actor::human($request->user()), $conversation);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['conversation' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages(['conversation' => 'The summary could not be written: '.$e->getMessage()]);
+        }
+
+        return back()->with('compacted', $done);
+    }
+
     public function stop(Request $request, FactoryInstance $factory, Conversation $conversation): RedirectResponse
     {
         Gate::authorize('view', $factory);

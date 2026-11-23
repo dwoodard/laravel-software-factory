@@ -26,6 +26,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [FactoryController::class, 'show'])->name('factory.show');
         Route::post('conversations', [ConversationController::class, 'store'])->name('factory.conversations.store');
         Route::post('conversations/{conversation}/messages', [ConversationController::class, 'message'])->name('factory.conversations.message');
+        Route::post('conversations/{conversation}/compact', [ConversationController::class, 'compact'])->name('factory.conversations.compact');
+        Route::post('preferences', [FactorySettingsController::class, 'preferenceStore'])->name('factory.preferences.store');
+        Route::patch('preferences/{preference}', [FactorySettingsController::class, 'preferenceUpdate'])->whereNumber('preference')->name('factory.preferences.update');
+        Route::delete('preferences/{preference}', [FactorySettingsController::class, 'preferenceDestroy'])->whereNumber('preference')->name('factory.preferences.destroy');
         Route::post('conversations/{conversation}/stop', [ConversationController::class, 'stop'])->name('factory.conversations.stop');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');
         Route::post('team', [TeamController::class, 'store'])->name('factory.team.store');

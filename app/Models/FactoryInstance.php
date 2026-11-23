@@ -58,6 +58,7 @@ final class FactoryInstance extends Model implements ProjectScoped
             $own('factory_work_items')->delete();
             $own('factory_conversations')->update(['parent_conversation_id' => null]);
             $own('factory_conversations')->delete();
+            $own('factory_preferences')->delete();
             $own('factory_events')->delete();
             $own('factory_login_links')->delete();
             DB::table('factory_agent_tool')->whereIn('agent_id', $agents)->delete();
