@@ -647,6 +647,27 @@ final class FactoryOperations
     }
 
     /**
+     * An agent says where it stands, in one line. It is the agent's own word, shown to the person on the team and to
+     * the other agents in list_team. It changes nothing else: the work a status describes is in the conversations.
+     */
+    public function teamStatus(Actor $actor, string $state, ?string $text): Agent
+    {
+        $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent sets a status, and only its own.');
+        $this->ownAgent($agent);
+        if (! in_array($state, Agent::STATES, true)) {
+            throw new OperationException('invalid', 'A status is one of: '.implode(', ', Agent::STATES).'.');
+        }
+
+        // One line, whatever the agent wrote: line breaks become spaces before the marks are taken off.
+        $text = trim((string) preg_replace('/\s+/', ' ', (string) $text));
+        $text = $text === '' ? '' : Str::limit(self::plainTitle($text), 140, '');
+        $agent->update(['status_state' => $state, 'status_text' => $text === '' ? null : $text, 'status_at' => now()]);
+        $this->record($actor, 'team.status', "{$agent->handle} is {$state}".($text === '' ? '' : ": {$text}"), "agent:{$agent->id}");
+
+        return $agent;
+    }
+
+    /**
      * The person members' turns run for when an agent messages the team from a run: whoever started the run, or for a
      * scheduled job, which nobody started, the project's first owner. The name is for the record and gives no extra rights.
      */

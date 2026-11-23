@@ -288,3 +288,23 @@ test('how many lines of a message the chat shows is a setting of the agent', fun
     expect(callTool('update_settings', $docs, ['chat_lines' => 12]))->not->toHaveKey('error')
         ->and(FactoryOperations::for($factory)->agentSettings($docs->fresh())['chat_lines'])->toBe(12);
 });
+
+test('an agent sets its own one-line status, which the team card and the team list show', function () {
+    $owner = User::factory()->create();
+    [$factory, $docs] = roomTeam($owner);
+    $lead = $factory->lead();
+
+    expect($docs->tools()->pluck('name')->all())->toContain('team_status')
+        ->and(callTool('team_status', $lead, ['state' => 'waiting', 'text' => "Asked the team\nfor **their** lanes"]))->toBe(['state' => 'waiting', 'text' => 'Asked the team for their lanes'])
+        ->and(callTool('team_status', $docs, ['state' => 'needs-person']))->toBe(['state' => 'needs-person', 'text' => null])
+        ->and(callTool('team_status', $docs, ['state' => 'busy'])['error'])->toContain('Invalid arguments')
+        ->and($factory->events()->where('kind', 'team.status')->count())->toBe(2);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->where('team.0.status.state', 'waiting')->where('team.0.status.text', 'Asked the team for their lanes')->has('team.0.status.at')
+        ->where('team.1.status.state', 'needs-person')->where('team.1.status.text', null)->where('team.2.status', null));
+
+    $listed = collect(callTool('list_team', $lead, [])['team'])->keyBy('handle');
+    expect($listed['lead']['says']['state'])->toBe('waiting')->and($listed['docs']['says']['state'])->toBe('needs-person')->and($listed['api']['says'])->toBeNull()
+        ->and($lead->teamRules())->toContain('team_status')->and($docs->teamRules())->toContain('team_status');
+});

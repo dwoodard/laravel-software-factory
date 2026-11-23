@@ -155,6 +155,8 @@ class FactoryController extends Controller
                 'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane,
                 'model' => $a->runtime === 'laravel-ai' ? ($a->model ?: config('factory.default_model')) : $a->runtime,
                 'working' => $all->contains(fn (Conversation $c) => $c->agent_id === $a->id && $c->turn_status === 'thinking'),
+                // What the agent last said about where it stands, with team_status.
+                'status' => $a->status(),
                 'conversations' => $all->where('agent_id', $a->id)->count(),
                 'pages' => $pages->where('agent_id', $a->id)->where('kind', 'page')->count(),
                 // What the agent turns out: the lead talks and passes work on, a member writes pages.
