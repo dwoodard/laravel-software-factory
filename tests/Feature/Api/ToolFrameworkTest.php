@@ -190,6 +190,8 @@ test('a preset gives a factory its mission, lifecycle and a real agent prompt', 
 });
 
 test('an agent needs approval to delete a folder with content, once per approval', function () {
+    // Deciding an approval tells the conversation that asked. Here the agent only acknowledges, and the call is made again by hand.
+    FactoryAgent::fake(['Noted.']);
     $context = toolContext(['delete_page', 'list_pages']);
     $factory = $context->factory;
     $folder = $factory->pages()->create(['title' => 'Reports', 'kind' => 'folder']);
@@ -220,6 +222,8 @@ test('an agent needs approval to delete a folder with content, once per approval
 });
 
 test('an agent clearing several work items needs approval, and only pending ones with no run in progress go', function () {
+    // Deciding an approval tells the conversation that asked. Here the agent only acknowledges, and the call is made again by hand.
+    FactoryAgent::fake(['Noted.']);
     $context = toolContext(['clear_work_items']);
     $factory = $context->factory;
     $pending = $factory->workItems()->createMany([['title' => 'a'], ['title' => 'b']]);

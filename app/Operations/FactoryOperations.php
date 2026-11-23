@@ -107,6 +107,31 @@ final class FactoryOperations
         }
 
         $this->record($actor, 'approval.decided', "Approval {$approval->id} {$status}");
+        $this->tellAsker($actor, $approval->refresh(), $approve);
+    }
+
+    /**
+     * An approval lets the agent do the thing. It does not do it: the agent has to make the call again. So the
+     * conversation that asked is told the decision, in the name of the person who made it, and the agent carries on
+     * by itself. When that conversation is busy or gone, nothing is sent and the person can tell the agent.
+     */
+    private function tellAsker(Actor $actor, ApprovalRequest $approval, bool $approved): void
+    {
+        /** @var array<string, mixed> $asked */
+        $asked = (array) $approval->requested_action;
+        $conversation = isset($asked['conversation']) ? $this->factory->conversations()->whereKey((string) $asked['conversation'])->first() : null;
+        if (! $conversation || ! $actor->user) {
+            return;
+        }
+
+        $what = isset($asked['tool']) ? " ({$asked['tool']} with the same arguments)" : '';
+        try {
+            $this->conversationSend($actor, $conversation, $approved
+                ? "[Automatic message: I approved request {$approval->id}: {$approval->summary}. Make the same tool call again now{$what}, then tell me what changed.]"
+                : "[Automatic message: I denied request {$approval->id}: {$approval->summary}. Do not ask for it again unless I say so.]");
+        } catch (OperationException) {
+            // The agent is still answering. It is told the request needs approval, and the person can say it is decided.
+        }
     }
 
     // --- pages ---------------------------------------------------------------------------------------------

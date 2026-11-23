@@ -2,6 +2,7 @@
 
 namespace App\Tools;
 
+use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\SubagentRun;
 use App\Models\ToolCall;
@@ -50,6 +51,10 @@ class ToolExecutor
             return $this->finish($context, $name, 'completed', $input, $result, null, $started, $call);
         } catch (ApprovalRequired $e) {
             $this->finish($context, $name, 'approval_required', $input, null, $e->summary, $started, $call);
+            // What was asked for and where, so the person sees the exact call and the agent can be told when it is decided.
+            ApprovalRequest::query()->whereKey($e->approvalId)->whereNull('requested_action')->update(['requested_action' => json_encode(array_filter([
+                'tool' => $name, 'arguments' => $input, 'asked_by' => $context->agent->name, 'conversation' => $context->conversation?->id,
+            ]))]);
 
             return [
                 'approval_required' => true, 'approval_id' => $e->approvalId, 'summary' => $e->summary,
