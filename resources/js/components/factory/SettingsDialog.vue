@@ -229,6 +229,7 @@ const form = ref({
     force: 90,
     bar: 'inline',
     compaction: true,
+    chatLines: 0,
 });
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
@@ -266,6 +267,7 @@ watch(
             force: a.context.force_at_pct,
             bar: a.context.bar,
             compaction: a.context.compaction,
+            chatLines: a.context.chat_lines,
         };
     },
     { immediate: true },
@@ -794,6 +796,7 @@ const err = (key: string) => props.errors[key];
                             saveAgent({
                                 name: form.name,
                                 lane: form.lane || null,
+                                context: { chat_lines: form.chatLines },
                             })
                         "
                     >
@@ -811,6 +814,24 @@ const err = (key: string) => props.errors[key];
                                 maxlength="500"
                                 class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                             />
+                        </label>
+                        <label class="block"
+                            >Chat: lines shown per message (longer messages get
+                            a "Show all" button, here and in team conversations)
+                            <select
+                                v-model.number="form.chatLines"
+                                class="mt-1 block rounded-md border bg-background px-2 py-1"
+                                data-testid="chat-lines"
+                            >
+                                <option :value="0">All lines</option>
+                                <option
+                                    v-for="n in [3, 6, 12, 24, 48]"
+                                    :key="n"
+                                    :value="n"
+                                >
+                                    {{ n }} lines
+                                </option>
+                            </select>
                         </label>
                         <Button type="submit" :disabled="!canManage"
                             >Save</Button

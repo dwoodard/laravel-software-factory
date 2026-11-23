@@ -77,6 +77,8 @@ export type AgentSummary = {
     model: string | null;
     /** Whether the model can see pictures. null means the provider does not say. */
     vision: boolean | null;
+    /** How many lines of each message this agent's chat shows before "Show all". Zero shows everything. */
+    chat_lines: number;
 };
 
 export type ConversationSummary = {
@@ -250,6 +252,7 @@ export type AgentSettings = {
         force_at_pct: number;
         bar: 'inline' | 'full' | 'hidden';
         compaction: boolean;
+        chat_lines: number;
     };
 };
 

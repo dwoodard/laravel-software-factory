@@ -2,6 +2,7 @@
 import { router } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
+import ClampedBlock from '@/components/factory/ClampedBlock.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import { Button } from '@/components/ui/button';
 import { ago } from '@/lib/time';
@@ -13,6 +14,8 @@ const props = defineProps<{
     room: RoomView;
     me: string;
     canManage?: boolean;
+    /** How many lines of each message to show before "Show all": the open agent's chat setting. */
+    lines?: number;
 }>();
 
 const text = ref('');
@@ -166,7 +169,9 @@ watch(
                         ><template v-else>{{ p.piece }}</template></template
                     >
                 </p>
-                <MarkdownContent v-else :source="m.text" />
+                <ClampedBlock v-else :lines="lines ?? 0">
+                    <MarkdownContent :source="m.text" />
+                </ClampedBlock>
                 <p
                     v-if="m.work"
                     class="mt-1 text-[11px] text-muted-foreground"

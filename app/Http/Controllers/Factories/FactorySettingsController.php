@@ -53,6 +53,7 @@ class FactorySettingsController extends Controller
             'context.force_at_pct' => ['sometimes', 'integer', 'min:20', 'max:99', 'gt:context.compact_at_pct'],
             'context.bar' => ['sometimes', 'in:inline,full,hidden'],
             'context.compaction' => ['sometimes', 'boolean'],
+            'context.chat_lines' => ['sometimes', 'integer', 'min:0', 'max:200'],
         ]);
 
         $ops = [];
@@ -61,7 +62,7 @@ class FactorySettingsController extends Controller
                 $ops[$key] = $data[$key];
             }
         }
-        foreach (['window' => 'context_window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'bar' => 'context_bar', 'compaction' => 'compaction'] as $from => $to) {
+        foreach (['window' => 'context_window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'bar' => 'context_bar', 'compaction' => 'compaction', 'chat_lines' => 'chat_lines'] as $from => $to) {
             if (isset($data['context']) && array_key_exists($from, $data['context'])) {
                 $ops[$to] = $data['context'][$from];
             }

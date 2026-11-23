@@ -74,6 +74,8 @@ test('the lead pings the team in one conversation, each member reads it, and the
     expect($sent)->toMatchArray(['conversation' => 'C-1', 'title' => 'Team ping', 'to' => ['docs', 'api']])
         ->and($room->members()->count())->toBe(3)->and($room->messages()->count())->toBe(1)
         ->and(heard(placeIn($room, $docs))[0])->toContain('[Team conversation C-1 "Team ping". In it: lead (Lead), docs (Docs), api (API). You are docs.', '<message from="lead" to="docs, api">', 'Are you up?')
+        // A member that is named is told to do the work first, and nothing about staying quiet.
+        ->and(heard(placeIn($room, $docs))[0])->toContain('One of them asks something of you. Do that work now with your tools')->not->toContain('None of them names you')
         ->and(heard(placeIn($room, $docs), 'assistant'))->toBe(['Docs here.'])
         ->and(heard(placeIn($room, $api), 'assistant'))->toBe(['API here.'])
         // The lead's place in the room is the conversation it sent from, and nothing has come back to it yet.
@@ -137,7 +139,8 @@ test('a person posts in a conversation: a mention asks that member, and no menti
     FactoryAgent::fake(['Not mine.', 'Not mine.', 'Not mine.']);
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/messages", ['text' => 'Who owns the changelog?'])->assertRedirect();
     expect(heard(placeIn($room, $docs)))->toHaveCount(4)->and(heard(placeIn($room, $api)))->toHaveCount(2)->and(heard($mine))->toHaveCount(1)
-        ->and(heard($mine)[0])->toContain('to="nobody by name"', 'Who owns the changelog?');
+        ->and(heard($mine)[0])->toContain('to="nobody by name"', 'Who owns the changelog?')
+        ->and(heard(placeIn($room, $api))[1])->toContain('None of them names you. Read them')->not->toContain('Do that work now');
 
     // The page lists the conversation and shows the open one with who wrote what.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?open=C-1")->assertInertia(fn (Assert $page) => $page
@@ -262,4 +265,20 @@ test('a message carries the tools its sender really called before sending it, an
     (new ReplyToConversation($place->id, $owner->id, 'Again.'))->handle(app(AgentRuntimeRegistry::class));
     expect($room->messages()->orderByDesc('id')->first()->only(['author', 'text']))->toBe(['author' => 'Docs (could not answer)', 'text' => 'I could not answer: The model is not loaded.'])
         ->and(heard($mine))->toHaveCount(2);
+});
+
+test('how many lines of a message the chat shows is a setting of the agent', function () {
+    $owner = User::factory()->create();
+    [$factory, $docs] = roomTeam($owner);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs")->assertInertia(fn (Assert $page) => $page->where('agent.chat_lines', 0));
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['context' => ['chat_lines' => 6]])->assertRedirect();
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['context' => ['chat_lines' => 999]])->assertSessionHasErrors('context.chat_lines');
+
+    // It is that agent's own setting: the lead's chat is unchanged, and the agent can change its own with its settings tool.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs")->assertInertia(fn (Assert $page) => $page->where('agent.chat_lines', 6));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('settings.agent.context.chat_lines', 6);
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=lead")->assertInertia(fn (Assert $page) => $page->where('agent.chat_lines', 0));
+    expect(callTool('update_settings', $docs, ['chat_lines' => 12]))->not->toHaveKey('error')
+        ->and(FactoryOperations::for($factory)->agentSettings($docs->fresh())['chat_lines'])->toBe(12);
 });

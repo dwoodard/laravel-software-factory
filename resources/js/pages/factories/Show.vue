@@ -483,6 +483,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :room="room"
                 :me="me"
                 :can-manage="can.manage"
+                :lines="agent?.chat_lines ?? 0"
             />
             <FactoryFocus
                 v-else-if="panels.focus"

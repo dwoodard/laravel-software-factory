@@ -663,20 +663,20 @@ final class FactoryOperations
     public function agentSettings(Agent $agent): array
     {
         $this->ownAgent($agent);
-        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true];
+        $context = (array) $agent->context + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true, 'chat_lines' => 0];
 
         return [
             'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'instructions' => $agent->instructions,
             'provider' => $agent->provider ?: config('factory.default_provider'), 'model' => $agent->model ?: config('factory.default_model'),
             'reasoning' => $agent->reasoning, 'context_window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'],
-            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'], 'compaction' => (bool) $context['compaction'],
+            'force_at_pct' => (int) $context['force_at_pct'], 'context_bar' => $context['bar'], 'compaction' => (bool) $context['compaction'], 'chat_lines' => (int) $context['chat_lines'],
             'theme' => $this->theme($agent), 'themes' => self::THEMES,
             'hotkeys' => collect((array) config('factory.hotkeys'))->mapWithKeys(fn (array $k) => [$k[0] => $k[1]])->all(),
         ];
     }
 
     /**
-     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar, compaction.
+     * Keys: name, lane, instructions, provider, model, reasoning, runtime, context_window, compact_at_pct, force_at_pct, context_bar, compaction, chat_lines.
      * Whether an agent may do this is decided by whether it has the update_settings tool enabled, not per change.
      * The exception is the runtime: a CLI runtime runs outside the factory's tool checks, so an agent needs a person's approval for that exact switch.
      *
@@ -702,7 +702,7 @@ final class FactoryOperations
         }
 
         $context = (array) $agent->context;
-        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar', 'compaction' => 'compaction'] as $from => $to) {
+        foreach (['context_window' => 'window', 'compact_at_pct' => 'compact_at_pct', 'force_at_pct' => 'force_at_pct', 'context_bar' => 'bar', 'compaction' => 'compaction', 'chat_lines' => 'chat_lines'] as $from => $to) {
             if (array_key_exists($from, $data)) {
                 $context[$to] = $data[$from];
             }

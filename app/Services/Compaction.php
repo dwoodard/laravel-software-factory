@@ -28,12 +28,14 @@ TXT;
 
     public function __construct(private LaravelAiRuntime $runtime) {}
 
-    /** @return array{window: int, compact_at_pct: int, force_at_pct: int, bar: string, compaction: bool} */
+    /** @return array{window: int, compact_at_pct: int, force_at_pct: int, bar: string, compaction: bool, chat_lines: int} */
     public static function settings(Agent $agent): array
     {
-        $context = ((array) $agent->context) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true];
+        $context = ((array) $agent->context) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true, 'chat_lines' => 0];
 
-        return ['window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'], 'force_at_pct' => (int) $context['force_at_pct'], 'bar' => (string) $context['bar'], 'compaction' => (bool) $context['compaction']];
+        return ['window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'], 'force_at_pct' => (int) $context['force_at_pct'], 'bar' => (string) $context['bar'], 'compaction' => (bool) $context['compaction'],
+            // How many lines of each message this agent's chat shows before "Show all". Zero shows everything.
+            'chat_lines' => max(0, (int) $context['chat_lines'])];
     }
 
     /**

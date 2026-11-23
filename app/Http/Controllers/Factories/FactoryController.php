@@ -236,7 +236,7 @@ class FactoryController extends Controller
      */
     public static function agentSummary(Agent $agent): array
     {
-        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane];
+        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'chat_lines' => Compaction::settings($agent)['chat_lines']];
 
         if ($agent->runtime !== 'laravel-ai') {
             return $who + ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];
