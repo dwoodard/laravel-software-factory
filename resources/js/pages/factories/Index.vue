@@ -33,27 +33,19 @@ type ProjectGroup = {
     factories: FactoryCard[];
 };
 
-const props = defineProps<{
+defineProps<{
     projects: ProjectGroup[];
-    presets: {
-        key: string;
-        name: string;
-        mission: string;
-        lifecycle: string;
-    }[];
 }>();
 
 // The project a new factory is being made in. null while the form is closed.
 const creatingIn = ref<ProjectGroup | null>(null);
-const form = ref({ name: '', preset: '', mission: '' });
+const form = ref({ name: '', mission: '' });
 const saving = ref(false);
 
 const startCreate = (project: ProjectGroup) => {
-    form.value = { name: '', preset: '', mission: '' };
+    form.value = { name: '', mission: '' };
     creatingIn.value = project;
 };
-const presetMission = () =>
-    props.presets.find((p) => p.key === form.value.preset)?.mission ?? '';
 
 const create = () => {
     if (!creatingIn.value) return;
@@ -62,7 +54,6 @@ const create = () => {
         `/projects/${creatingIn.value.id}/factories`,
         {
             name: form.value.name,
-            preset: form.value.preset || null,
             mission: form.value.mission || null,
         },
         {
@@ -186,30 +177,12 @@ const remove = async (factory: FactoryCard) => {
                         />
                     </label>
                     <label class="block"
-                        >Start from
-                        <select
-                            v-model="form.preset"
-                            class="mt-1 w-full rounded-md border bg-background px-2 py-1"
-                        >
-                            <option value="">A blank factory</option>
-                            <option
-                                v-for="p in presets"
-                                :key="p.key"
-                                :value="p.key"
-                            >
-                                {{ p.name }} ({{ p.lifecycle }})
-                            </option>
-                        </select>
-                    </label>
-                    <label class="block"
                         >Mission (optional)
                         <textarea
                             v-model="form.mission"
                             rows="3"
                             maxlength="2000"
-                            :placeholder="
-                                presetMission() || 'What this factory is for'
-                            "
+                            placeholder="What this factory is for"
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
