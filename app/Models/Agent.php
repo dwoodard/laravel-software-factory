@@ -57,7 +57,7 @@ final class Agent extends Model implements ProjectScoped
             .($a->isLead() ? '' : '. Lane: '.($a->lane ?: 'none yet'));
         $team = self::query()->where('factory_id', $this->factory_id)->orderByRaw('role = ? desc', [self::LEAD])->orderBy('id')->get();
 
-        return "Your team, as it was when this conversation started: you are \"{$this->handle}\" ({$this->name}), the lead.\n".$team->map($line)->implode("\n")
+        return "Your team, as the factory last told you: you are \"{$this->handle}\" ({$this->name}), the lead.\n".$team->map($line)->implode("\n")
             ."\nYou run on a CLI, which has no team tools: you cannot hand work to a member, add one or read their conversations from here. When the person asks for that, say so and say that switching you to the factory agent in Settings, Harness gives you those tools. Answer questions about who is on the team from the list above.";
     }
 
