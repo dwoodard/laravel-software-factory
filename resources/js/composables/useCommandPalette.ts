@@ -12,7 +12,9 @@ export function useCommandPalette() {
         open,
         toggle: () => (open.value = !open.value),
         show: () => (open.value = true),
-        pageCommands: computed(() => [...registry.values()].flatMap((getter) => getter())),
+        pageCommands: computed(() =>
+            [...registry.values()].flatMap((getter) => getter()),
+        ),
     };
 }
 

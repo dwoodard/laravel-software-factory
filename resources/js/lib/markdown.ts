@@ -13,15 +13,39 @@ import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import MarkdownIt from 'markdown-it';
 
-const languages = { bash, css, diff, javascript, json, php, python, sql, typescript, xml, yaml };
-for (const [name, definition] of Object.entries(languages)) hljs.registerLanguage(name, definition);
+const languages = {
+    bash,
+    css,
+    diff,
+    javascript,
+    json,
+    php,
+    python,
+    sql,
+    typescript,
+    xml,
+    yaml,
+};
+for (const [name, definition] of Object.entries(languages))
+    hljs.registerLanguage(name, definition);
 hljs.registerAliases(['sh', 'shell', 'zsh'], { languageName: 'bash' });
 hljs.registerAliases(['js', 'jsx'], { languageName: 'javascript' });
 hljs.registerAliases(['ts', 'tsx', 'vue'], { languageName: 'typescript' });
 hljs.registerAliases(['html'], { languageName: 'xml' });
 hljs.registerAliases(['yml'], { languageName: 'yaml' });
 
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const escape = (text: string) =>
+    text.replace(
+        /[&<>"']/g,
+        (c) =>
+            ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;',
+            })[c]!,
+    );
 
 // Raw HTML in the model's text is never rendered: html is off, and the result is sanitized again below.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
@@ -29,7 +53,13 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
 md.renderer.rules.fence = (tokens, index) => {
     const token = tokens[index];
     const lang = token.info.trim().split(/\s+/)[0].toLowerCase();
-    const body = lang && hljs.getLanguage(lang) ? hljs.highlight(token.content, { language: lang, ignoreIllegals: true }).value : escape(token.content);
+    const body =
+        lang && hljs.getLanguage(lang)
+            ? hljs.highlight(token.content, {
+                  language: lang,
+                  ignoreIllegals: true,
+              }).value
+            : escape(token.content);
 
     return `<div class="md-code"><div class="md-code-bar"><span>${escape(lang || 'text')}</span><button type="button" data-copy>Copy</button></div><pre><code class="hljs">${body}</code></pre></div>`;
 };
@@ -47,12 +77,19 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 export function renderMarkdown(source: string): string {
     if (typeof window === 'undefined') return `<p>${escape(source)}</p>`;
 
-    return DOMPurify.sanitize(md.render(source), { FORBID_TAGS: ['style', 'form', 'input', 'iframe'], FORBID_ATTR: ['style'] });
+    return DOMPurify.sanitize(md.render(source), {
+        FORBID_TAGS: ['style', 'form', 'input', 'iframe'],
+        FORBID_ATTR: ['style'],
+    });
 }
 
 /** A one-line plain title from Markdown text: the first line without headings, list marks, emphasis or backticks. */
 export function plainTitle(text: string, max = 120): string {
-    const line = text.split('\n').map((l) => l.trim()).find((l) => l !== '') ?? '';
+    const line =
+        text
+            .split('\n')
+            .map((l) => l.trim())
+            .find((l) => l !== '') ?? '';
 
     return line
         .replace(/^(#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/, '')

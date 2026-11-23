@@ -4,9 +4,11 @@ Reference client (unfinished example, not the build order): `/Users/dustin/proje
 What we have learned, and what broke and why: [findings.md](findings.md)
 
 ## Goal
+
 Open any project, run `factory`, connect to a persistent factory, give it work, close the editor, and come back later to find the work and its history intact.
 
 ## Minimum viable factory (acceptance checklist)
+
 - [x] Register a project through the CLI
 - [x] Create more than one factory within a project
 - [x] Submit a work item to a selected factory from the CLI (`factory run`)
@@ -18,6 +20,7 @@ Open any project, run `factory`, connect to a persistent factory, give it work, 
 - [x] Ask a factory about a project from any folder (`factory ask`, `/factory` in Claude Code) and get an answer grounded in that project's code
 
 ## Build order (do not skip ahead)
+
 1. [x] Project-scoped authorization and ownership
 2. [x] Durable execution recovery
 3. [x] CLI work lifecycle: `factory run`, `factory runs`, `factory result`
@@ -27,7 +30,9 @@ Open any project, run `factory`, connect to a persistent factory, give it work, 
 Still deferred: workflow designer, tool builder, Pi Durable.
 
 ---
+
 ## Next
+
 1. [ ] **Prove the loop.** Pick one recurring job for this repo and run it for two weeks (see findings.md). Count work items a person accepts, time saved and mistakes caught.
 2. [ ] **Browser pass.** Click through everything listed under "Not yet seen in a browser" below and fix what is wrong.
 3. [ ] **Context compaction.** Thresholds are stored and shown, nothing acts on them. Small local models need it.
@@ -35,9 +40,11 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 5. [x] **Delete in the client.** Owners delete a conversation (agent pane), a work item (focus pane), a team member (switcher) and a factory (list), each after confirming.
 
 ---
+
 ## Status by area (details)
 
 ## Foundation
+
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
 - [x] Pest, Pint, build and `vue-tsc` working; 292 tests pass
@@ -50,6 +57,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [ ] [AGENTS.md](../AGENTS.md) guardrails still say "require approval for consequential operations"; tool permission is now the gate
 
 ## Domain model
+
 - [x] Projects with UUID identity
 - [x] Factories with lifecycle (persistent or temporary), status, and a theme in `settings`
 - [x] Agents with provider, model, reasoning, context, instructions and tools
@@ -63,6 +71,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Pictures on messages (private disk, per factory, random names, served only through an authorized route)
 
 ## API and CLI
+
 - [x] `/api/v1` CRUD for all models, Sanctum-protected; integer ids only (a UUID or `8abc` is a 404)
 - [x] Idempotent project registration
 - [x] `factory:token` command to issue tokens
@@ -78,6 +87,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [ ] Single factory state endpoint (busy flag, last-activity cursor); the page props cover this for the browser
 
 ## Execution
+
 - [x] Queued job runs an AI step and records results, with failures recorded
 - [x] Laravel AI runtime working (verified live on LM Studio and Ollama)
 - [x] Job timeout 900s, per-request timeout 240s, matching queue and recovery limits
@@ -105,6 +115,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [ ] Event-driven triggers
 
 ## Agent team (2026-11-22, branch `feature/agent-team`)
+
 - [x] Each factory's agents are a team: one lead (the first agent) and numbered or named members, each with a handle and a lane
 - [x] Team switcher at the top left of a factory page: backtick opens it, arrows and Enter or 1 to 9 pick an agent, owners add a member; `?m=<handle>` and the session remember the open agent
 - [x] Conversations, settings, tools and the model picker act on the open agent
@@ -132,12 +143,15 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 - [x] Deleting a factory or a conversation also removes its messages from the SDK tables
 
 ## Admin and realtime
+
 - [x] Filament resources for all 8 models; panel and Horizon limited to admin emails
 - [ ] Filament run viewer with results, and an action to execute a work item
 - [x] Reverb broadcasting: every activity event tells open clients to refetch (server verified)
 
 ## Client (reference: `apps/client`)
+
 Layout and core
+
 - [x] Three panes: pages and work items, focus, agent conversation; draggable resizers that remember their sizes; pane toggles
 - [x] Pages as HTML in a sandboxed iframe with a CSP that blocks network access
 - [x] Page-to-agent messages (`data-send`, `factory.send()`), labeled with the page, rate-limited
@@ -147,6 +161,7 @@ Layout and core
 - [x] No native `confirm()` or `alert()`: in-app confirmation dialog and toasts
 
 Settings and controls (one popup, from any page, grouped Essentials, Core, Advanced)
+
 - [x] Agent, Model, Context, Prompt, Tools, Cron, Approvals, Activity, Theme, Hotkeys
 - [x] Theme: light, dark or system for you, plus named factory themes (`default`, `midnight`, `deep-ocean`); an agent tool can set it
 - [x] Tools tab: grouped, searchable, Title / Description / Params views, one switch each
@@ -157,6 +172,7 @@ Settings and controls (one popup, from any page, grouped Essentials, Core, Advan
 - [ ] Per-task model stack and one-off override (for example: use a vision model only for a picture)
 
 Conversation and pages
+
 - [x] Conversation picker with search, grouped by day, named from the first message
 - [x] Markdown rendering (sanitized), code highlighting and copy, tables
 - [x] Tool activity: a plain summary line, then each call with its arguments and a one-line result
@@ -168,10 +184,13 @@ Conversation and pages
 - [x] Page tree: expand and collapse, drag and drop to move, Shift and Cmd/Ctrl multi-select, right-click menu, inline rename, duplicate, batch delete, keyboard control
 
 Live updates
+
 - [x] Events stream that only triggers refetches, so a reconnect reloads persisted state (Reverb)
 
 ## Not yet seen in a browser
+
 Built and checked by tests and type checks only. Click through each and report what is wrong.
+
 - [ ] Page tree: drag and drop, right-click menu, multi-select, rename
 - [ ] Pictures: paste, drop, attach, viewer, and the vision picker buttons
 - [ ] Tool activity summary and the argument and result lines
@@ -181,6 +200,7 @@ Built and checked by tests and type checks only. Click through each and report w
 - [ ] Theme tab and named themes, Settings from a page that is not a factory
 
 ## Tooling and housekeeping
+
 - [x] Work committed locally on `main`; Dustin pushes
 - [ ] `setup.sh` bootstrap script updated to `factory` names and the fixes
 - [x] This repo's own `.factory/` registered with `factory init` (the project id changed after a database rebuild; check it is committed)
@@ -188,6 +208,7 @@ Built and checked by tests and type checks only. Click through each and report w
 - [x] Test leftovers and old agent prompts in the dev factory: gone with that factory, which was deleted on 2026-11-22
 
 ## Open decisions
+
 - [x] Client location: Inertia pages in this app (decided)
 - [x] Where the controls live: model, prompt, context and tools on the agent; theme on the factory
 - [x] Server workspace strategy: server-owned read-only clones first. A local runner is the later option for running tests.

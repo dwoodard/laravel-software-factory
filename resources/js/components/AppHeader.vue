@@ -61,7 +61,9 @@ const mainNavItems: NavItem[] = [
 ];
 
 const rightNavItems = computed<NavItem[]>(() =>
-    page.props.auth.isAdmin ? [{ title: 'Admin', href: '/admin', icon: ShieldCheck }] : [],
+    page.props.auth.isAdmin
+        ? [{ title: 'Admin', href: '/admin', icon: ShieldCheck }]
+        : [],
 );
 </script>
 

@@ -40,6 +40,8 @@ function key(event: KeyboardEvent) {
         @dblclick="emit('reset')"
         @keydown="key"
     >
-        <span class="absolute left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/50 transition group-hover:bg-primary-foreground/80 group-focus-visible:bg-primary-foreground/80" />
+        <span
+            class="absolute top-1/2 left-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/50 transition group-hover:bg-primary-foreground/80 group-focus-visible:bg-primary-foreground/80"
+        />
     </div>
 </template>

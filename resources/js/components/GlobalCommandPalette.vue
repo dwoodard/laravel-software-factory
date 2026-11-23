@@ -20,15 +20,44 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 const go = (url: string) => () => router.get(url);
 
 const commands = computed<Command[]>(() => {
-    const links = (page.props.factoryLinks ?? []) as { uuid: string; name: string; project: string }[];
+    const links = (page.props.factoryLinks ?? []) as {
+        uuid: string;
+        name: string;
+        project: string;
+    }[];
 
     return [
         ...pageCommands.value,
-        { id: 'go:factories', group: 'Go to', label: 'All factories', run: go('/factories') },
-        ...links.map((f) => ({ id: `factory:${f.uuid}`, group: 'Factory', label: `${f.name} (${f.project})`, run: go(`/factories/${f.uuid}`) })),
-        { id: 'go:profile', group: 'Settings', label: 'Profile', run: go('/settings/profile') },
-        { id: 'go:security', group: 'Settings', label: 'Security', run: go('/settings/security') },
-        { id: 'go:appearance', group: 'Settings', label: 'Appearance and theme', run: go('/settings/appearance') },
+        {
+            id: 'go:factories',
+            group: 'Go to',
+            label: 'All factories',
+            run: go('/factories'),
+        },
+        ...links.map((f) => ({
+            id: `factory:${f.uuid}`,
+            group: 'Factory',
+            label: `${f.name} (${f.project})`,
+            run: go(`/factories/${f.uuid}`),
+        })),
+        {
+            id: 'go:profile',
+            group: 'Settings',
+            label: 'Profile',
+            run: go('/settings/profile'),
+        },
+        {
+            id: 'go:security',
+            group: 'Settings',
+            label: 'Security',
+            run: go('/settings/security'),
+        },
+        {
+            id: 'go:appearance',
+            group: 'Settings',
+            label: 'Appearance and theme',
+            run: go('/settings/appearance'),
+        },
     ];
 });
 </script>

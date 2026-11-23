@@ -97,8 +97,8 @@ Open question: which recurring job should it be pointed at first?
 - **O9,** Not yet seen in a browser: the page tree (drag, right-click, multi-select), the picture attach and vision picker,
   the tool activity summary, the model load bar, the confirmation dialog on top of Settings.
 - **O10,** `factory ask` cannot attach pictures. The API for it takes text only.
-----
 
+---
 
 ## Codebase health review, first run (2026-11-11)
 

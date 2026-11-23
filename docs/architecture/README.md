@@ -17,7 +17,6 @@ The `setup.sh` creates a Laravel app, installs packages, scaffolds tables and CL
 initializes a private GitHub repository if enabled. It does not configure the MySQL
 server or Redis daemon, run migrations, provision WSL2, or deploy.
 
-
 ## What this project is
 
 Laravel Software Factory is the platform that creates, configures and operates software factories for any project. It is not one factory for its own repository.
@@ -40,13 +39,13 @@ A tool receives a `ToolContext` built by the platform from the agent record. The
 An agent that has to call a tool once per item is slow, loops, and repeats itself. So a tool that can sensibly act on
 several things takes a list as well as a single value, with one convention:
 
-| The tool | One | Several |
-|---|---|---|
-| `delete_page`, `move_page`, `read_page`, `delete_cron_job` | `id` | `ids` |
-| `create_work_item`, `create_folder` | `title` | `items` |
-| `write_page` | `title`, `html` | `pages` |
-| `create_cron_job` | `name`, `schedule`, `prompt` | `jobs` |
-| `read_file`, `list_files`, `search_files` | `path`, `pattern` | `files`, `paths`, `patterns` |
+| The tool                                                   | One                          | Several                      |
+| ---------------------------------------------------------- | ---------------------------- | ---------------------------- |
+| `delete_page`, `move_page`, `read_page`, `delete_cron_job` | `id`                         | `ids`                        |
+| `create_work_item`, `create_folder`                        | `title`                      | `items`                      |
+| `write_page`                                               | `title`, `html`              | `pages`                      |
+| `create_cron_job`                                          | `name`, `schedule`, `prompt` | `jobs`                       |
+| `read_file`, `list_files`, `search_files`                  | `path`, `pattern`            | `files`, `paths`, `patterns` |
 
 Rules every batch follows:
 
@@ -76,4 +75,3 @@ look at. The platform loads it first, through a contract, and shows how far it g
 - **Safety:** a loader runs a fixed action. The model name must be a plain id, must be one the provider itself lists, and is
   never an option or a path. Starting a load from the Model tab is for project owners.
 - **Setting:** `FACTORY_PRELOAD_MODELS=false` turns this off. `LMSTUDIO_CLI` is the path to `lms` if it is not on the workers' PATH.
-

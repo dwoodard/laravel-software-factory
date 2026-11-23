@@ -1,7 +1,8 @@
 // Pages are HTML kept for a factory. They render in a sandboxed iframe with no network access and no
 // access to the app. A page can talk back only through factory.send(), which the server treats as untrusted input.
 
-const CSP = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:";
+const CSP =
+    "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:";
 
 const BRIDGE = `
 window.factory = { send: function (m) { parent.postMessage({ factory: "send", message: String(m).slice(0, 2000) }, "*"); } };
@@ -31,10 +32,13 @@ export function isDarkColor(color: string): boolean {
 }
 
 // The frame takes the app's colors so a page matches the theme, whether or not the system is in dark mode.
-export function buildFrameHtml(html: string, vars: { fg: string; accent: string; bg: string }): string {
+export function buildFrameHtml(
+    html: string,
+    vars: { fg: string; accent: string; bg: string },
+): string {
     const scheme = isDarkColor(vars.bg) ? 'dark' : 'light';
 
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><base target="_blank"><style>:root{color-scheme:${scheme};--fg:${vars.fg};--bg:${vars.bg};--accent:${vars.accent}}${BASE_CSS}</style></head><body>${html}<script>${BRIDGE}<\/script></body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><base target="_blank"><style>:root{color-scheme:${scheme};--fg:${vars.fg};--bg:${vars.bg};--accent:${vars.accent}}${BASE_CSS}</style></head><body>${html}<script>${BRIDGE}</script></body></html>`;
 }
 
 /** Accept only the one message shape the bridge sends. Anything else is ignored. */
@@ -48,5 +52,9 @@ export function parseFrameMessage(data: unknown): string | null {
 
 /** A page frame reports Esc so the app can take focus back from it. */
 export function isFrameEscape(data: unknown): boolean {
-    return typeof data === 'object' && data !== null && (data as { factory?: unknown }).factory === 'escape';
+    return (
+        typeof data === 'object' &&
+        data !== null &&
+        (data as { factory?: unknown }).factory === 'escape'
+    );
 }

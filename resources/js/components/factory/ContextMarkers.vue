@@ -5,7 +5,11 @@ import { computed, ref } from 'vue';
 // the next request waits for one. Values are percent of the window.
 const compact = defineModel<number>('compact', { required: true });
 const force = defineModel<number>('force', { required: true });
-const props = defineProps<{ window: number; used?: number | null; disabled?: boolean }>();
+const props = defineProps<{
+    window: number;
+    used?: number | null;
+    disabled?: boolean;
+}>();
 const emit = defineEmits<{ commit: [] }>();
 
 const track = ref<HTMLElement>();
@@ -40,25 +44,58 @@ const key = (which: 'compact' | 'force', e: KeyboardEvent) => {
     e.preventDefault();
     // Stop here, so the arrows move the marker and not the popup's agent.
     e.stopPropagation();
-    set(which, (which === 'compact' ? compact.value : force.value) + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1));
+    set(
+        which,
+        (which === 'compact' ? compact.value : force.value) +
+            (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1),
+    );
     emit('commit');
 };
 
-const short = (tokens: number) => (tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1000 ? `${+(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k` : String(tokens));
+const short = (tokens: number) =>
+    tokens >= 1_000_000
+        ? `${+(tokens / 1_000_000).toFixed(1)}M`
+        : tokens >= 1000
+          ? `${+(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k`
+          : String(tokens);
 const tokensAt = (pct: number) => short(Math.round((props.window * pct) / 100));
-const usedPct = computed(() => (props.used == null ? 0 : Math.min(100, (props.used / Math.max(1, props.window)) * 100)));
+const usedPct = computed(() =>
+    props.used == null
+        ? 0
+        : Math.min(100, (props.used / Math.max(1, props.window)) * 100),
+);
 </script>
 
 <template>
     <div>
         <div class="relative mb-1 h-4 text-[11px] text-muted-foreground">
-            <span class="absolute -translate-x-1/2 font-mono text-primary" :style="{ left: `${compact}%` }">{{ tokensAt(compact) }}</span>
-            <span class="absolute -translate-x-1/2 font-mono text-foreground" :style="{ left: `${force}%` }">{{ tokensAt(force) }}</span>
+            <span
+                class="absolute -translate-x-1/2 font-mono text-primary"
+                :style="{ left: `${compact}%` }"
+                >{{ tokensAt(compact) }}</span
+            >
+            <span
+                class="absolute -translate-x-1/2 font-mono text-foreground"
+                :style="{ left: `${force}%` }"
+                >{{ tokensAt(force) }}</span
+            >
         </div>
         <div class="flex items-center gap-3">
-            <div ref="track" class="relative h-3 min-w-0 flex-1 rounded-full bg-muted" @pointermove="move" @pointerup="up" @pointercancel="up">
-                <div class="h-full rounded-full bg-primary/60" :style="{ width: `${usedPct}%` }" />
-                <div class="absolute inset-y-0 rounded-r-full bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(127_127_127/0.25)_3px,rgb(127_127_127/0.25)_6px)]" :style="{ left: `${force}%`, right: 0 }" />
+            <div
+                ref="track"
+                class="relative h-3 min-w-0 flex-1 rounded-full bg-muted"
+                @pointermove="move"
+                @pointerup="up"
+                @pointercancel="up"
+            >
+                <div
+                    class="h-full rounded-full bg-primary/60"
+                    :style="{ width: `${usedPct}%` }"
+                />
+                <div
+                    class="absolute inset-y-0 rounded-r-full bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(127_127_127/0.25)_3px,rgb(127_127_127/0.25)_6px)]"
+                    :style="{ left: `${force}%`, right: 0 }"
+                />
                 <button
                     type="button"
                     role="slider"
@@ -88,7 +125,10 @@ const usedPct = computed(() => (props.used == null ? 0 : Math.min(100, (props.us
                     @keydown="key('force', $event)"
                 />
             </div>
-            <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ used == null ? '–' : short(used) }} / {{ short(window) }} · {{ Math.round(usedPct) }}%</span>
+            <span class="shrink-0 font-mono text-xs text-muted-foreground"
+                >{{ used == null ? '–' : short(used) }} / {{ short(window) }} ·
+                {{ Math.round(usedPct) }}%</span
+            >
         </div>
     </div>
 </template>

@@ -8,32 +8,91 @@ import { SETTINGS_KEYS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
-import type { ActivityView, ApprovalView, ContextInfo, CronView, JobView, PreferenceView, PromptSection, SettingsPayload, SubagentDefaults, SubagentView, TraceTurn, UsageRow } from '@/types/factory';
+import type {
+    ActivityView,
+    ApprovalView,
+    ContextInfo,
+    CronView,
+    JobView,
+    PreferenceView,
+    PromptSection,
+    SettingsPayload,
+    SubagentDefaults,
+    SubagentView,
+    TraceTurn,
+    UsageRow,
+} from '@/types/factory';
 
-type Bundle = { settings: SettingsPayload; team: { handle: string; name: string }[]; prompt: PromptSection[]; preferences: PreferenceView[]; jobs: JobView[]; approvals: ApprovalView[]; activity: ActivityView[]; usage: Record<string, UsageRow[]>; traces: TraceTurn[]; cron: CronView[]; subagents: SubagentView[]; subagent_defaults: SubagentDefaults; theme: string; can_manage: boolean };
+type Bundle = {
+    settings: SettingsPayload;
+    team: { handle: string; name: string }[];
+    prompt: PromptSection[];
+    preferences: PreferenceView[];
+    jobs: JobView[];
+    approvals: ApprovalView[];
+    activity: ActivityView[];
+    usage: Record<string, UsageRow[]>;
+    traces: TraceTurn[];
+    cron: CronView[];
+    subagents: SubagentView[];
+    subagent_defaults: SubagentDefaults;
+    theme: string;
+    can_manage: boolean;
+};
 
-const { open, tab, currentFactory, lastFactory, openSettings } = useSettingsDialog();
+const { open, tab, currentFactory, lastFactory, openSettings } =
+    useSettingsDialog();
 const page = usePage();
-const links = computed(() => (page.props.factoryLinks ?? []) as { uuid: string; name: string; project: string }[]);
+const links = computed(
+    () =>
+        (page.props.factoryLinks ?? []) as {
+            uuid: string;
+            name: string;
+            project: string;
+        }[],
+);
 
 // The factory the factory settings apply to: the open page's, else the one used last, else the first one the person can reach.
 const factory = computed(() => {
-    const reachable = (uuid: string | null) => links.value.find((f) => f.uuid === uuid);
+    const reachable = (uuid: string | null) =>
+        links.value.find((f) => f.uuid === uuid);
 
-    return reachable(currentFactory.value) ?? reachable(lastFactory.value) ?? links.value[0] ?? null;
+    return (
+        reachable(currentFactory.value) ??
+        reachable(lastFactory.value) ??
+        links.value[0] ??
+        null
+    );
 });
-const base = computed(() => (factory.value ? `/factories/${factory.value.uuid}` : null));
+const base = computed(() =>
+    factory.value ? `/factories/${factory.value.uuid}` : null,
+);
 
 // On a factory page the popup knows the open conversation: Compact now acts on it, and the Prompt tab shows its summary.
-const onFactoryPage = computed(() => !!currentFactory.value && currentFactory.value === factory.value?.uuid);
-const openConversation = computed(() => (onFactoryPage.value ? ((page.props.conversation as { id: string } | null)?.id ?? null) : null));
-const contextTokens = computed(() => (onFactoryPage.value ? ((page.props.context as ContextInfo | null)?.tokens ?? null) : null));
-const settingsUrl = (from: string, extra = '') => `${from}/settings?${openConversation.value ? `conversation=${openConversation.value}&` : ''}${extra}`;
+const onFactoryPage = computed(
+    () =>
+        !!currentFactory.value && currentFactory.value === factory.value?.uuid,
+);
+const openConversation = computed(() =>
+    onFactoryPage.value
+        ? ((page.props.conversation as { id: string } | null)?.id ?? null)
+        : null,
+);
+const contextTokens = computed(() =>
+    onFactoryPage.value
+        ? ((page.props.context as ContextInfo | null)?.tokens ?? null)
+        : null,
+);
+const settingsUrl = (from: string, extra = '') =>
+    `${from}/settings?${openConversation.value ? `conversation=${openConversation.value}&` : ''}${extra}`;
 
 const bundle = ref<Bundle | null>(null);
 const load = async () => {
     if (!base.value) return (bundle.value = null);
-    const response = await fetch(settingsUrl(base.value), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const response = await fetch(settingsUrl(base.value), {
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+    });
     bundle.value = response.ok ? await response.json() : null;
 };
 watch([open, base], ([isOpen]) => isOpen && load());
@@ -43,10 +102,14 @@ watch([open, base], ([isOpen]) => isOpen && load());
 const switchAgent = async (handle: string) => {
     const from = base.value;
     if (!from) return;
-    const response = await fetch(`${from}/settings?m=${encodeURIComponent(handle)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const response = await fetch(
+        `${from}/settings?m=${encodeURIComponent(handle)}`,
+        { headers: { Accept: 'application/json' }, credentials: 'same-origin' },
+    );
     if (!response.ok || base.value !== from) return;
     bundle.value = await response.json();
-    if (currentFactory.value && currentFactory.value === factory.value?.uuid) router.get(from, { m: handle }, { preserveScroll: true });
+    if (currentFactory.value && currentFactory.value === factory.value?.uuid)
+        router.get(from, { m: handle }, { preserveScroll: true });
 };
 
 // A factory page refetches its props whenever the factory reports activity. While the popup is open its lists follow:
@@ -55,21 +118,55 @@ const switchAgent = async (handle: string) => {
 const follow = async () => {
     const [from, editing] = [base.value, bundle.value];
     if (!open.value || !from || !editing) return;
-    const response = await fetch(settingsUrl(from), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-    if (response.ok && open.value && base.value === from && bundle.value === editing) {
-        bundle.value = { ...(await response.json()), settings: editing.settings };
+    const response = await fetch(settingsUrl(from), {
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+    });
+    if (
+        response.ok &&
+        open.value &&
+        base.value === from &&
+        bundle.value === editing
+    ) {
+        bundle.value = {
+            ...(await response.json()),
+            settings: editing.settings,
+        };
     }
 };
 watch(() => page.props, follow);
 
-const errors = computed(() => (page.props.errors ?? {}) as Record<string, string>);
+const errors = computed(
+    () => (page.props.errors ?? {}) as Record<string, string>,
+);
 
 const COMMANDS: [SettingsTab, string, string][] = [
-    ['agent', 'Agent name and lane', 'S'], ['context', 'Context and compaction', 'C'], ['model', 'Model', 'M'], ['prompt', 'Prompt', 'P'], ['tools', 'Tools', 'T'],
-    ['jobs', 'Jobs', 'J'], ['preferences', 'Preferences', 'L'], ['harness', 'Harness', 'N'],
-    ['cron', 'Cron jobs', 'R'], ['subagents', 'Subagents', 'G'], ['approvals', 'Approvals', 'A'], ['activity', 'Activity log', 'O'], ['traces', 'Traces', 'E'], ['usage', 'Usage', 'U'], ['theme', 'Theme and appearance', 'H'], ['hotkeys', 'Hotkeys', '?'],
+    ['agent', 'Agent name and lane', 'S'],
+    ['context', 'Context and compaction', 'C'],
+    ['model', 'Model', 'M'],
+    ['prompt', 'Prompt', 'P'],
+    ['tools', 'Tools', 'T'],
+    ['jobs', 'Jobs', 'J'],
+    ['preferences', 'Preferences', 'L'],
+    ['harness', 'Harness', 'N'],
+    ['cron', 'Cron jobs', 'R'],
+    ['subagents', 'Subagents', 'G'],
+    ['approvals', 'Approvals', 'A'],
+    ['activity', 'Activity log', 'O'],
+    ['traces', 'Traces', 'E'],
+    ['usage', 'Usage', 'U'],
+    ['theme', 'Theme and appearance', 'H'],
+    ['hotkeys', 'Hotkeys', '?'],
 ];
-registerCommands(() => COMMANDS.map(([t, label, hint]): Command => ({ id: `settings:${t}`, group: 'Settings', label, hint, run: () => openSettings(t) })));
+registerCommands(() =>
+    COMMANDS.map(([t, label, hint]): Command => ({
+        id: `settings:${t}`,
+        group: 'Settings',
+        label,
+        hint,
+        run: () => openSettings(t),
+    })),
+);
 
 // Esc closes settings, including while a field inside has focus. Another dialog on top (a confirmation) gets Esc first.
 useEventListener(
@@ -92,7 +189,14 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     }
 
     const el = e.target as HTMLElement;
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable) return;
+    if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        el.isContentEditable
+    )
+        return;
 
     const to = SETTINGS_KEYS[e.key.toLowerCase()];
     if (to && (!e.shiftKey || e.key === '?')) {
