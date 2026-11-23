@@ -88,6 +88,18 @@ test('an agent writes and edits files in the factory\'s own working copy, which 
         ->and(code($factory, 'edit_file', ['path' => 'twice.txt', 'old_text' => 'a', 'new_text' => 'b', 'replace_all' => true])['replaced'])->toBe(2);
 });
 
+test('write_file refuses to replace a file with a small part of it, and says to use edit_file', function () {
+    [, $factory] = codingFactory();
+    $whole = "<?php\n\n".str_repeat("// a line of the file that is already there\n", 40);
+    code($factory, 'write_file', ['path' => 'big.php', 'content' => $whole]);
+
+    $refused = code($factory, 'write_file', ['path' => 'big.php', 'content' => "<?php\n// ... existing content unchanged\n"]);
+
+    expect($refused['error'])->toContain('edit_file')
+        ->and(file_get_contents(WorkingCopy::for($factory)->root.'/big.php'))->toBe($whole)
+        ->and(code($factory, 'write_file', ['path' => 'big.php', 'content' => $whole."// one more line\n"]))->toHaveKey('bytes');
+});
+
 test('writing is confined to the working copy and never touches a secret file', function () {
     [, $factory] = codingFactory();
     $outside = sys_get_temp_dir().'/factory-outside-'.uniqid().'.txt';

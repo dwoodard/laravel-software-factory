@@ -20,6 +20,9 @@ final class WorkingCopy
 
     public const MAX_OUTPUT_CHARS = 6000;
 
+    /** An existing file this big is not replaced by content under half its size. */
+    public const SHRINK_CHECK_BYTES = 400;
+
     /** The same files the read-only workspace never shows are never written here. */
     private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
@@ -86,6 +89,10 @@ final class WorkingCopy
 
         $target = $this->target($path);
         $created = ! is_file($target);
+        // A model that means to change a few lines sometimes sends only those lines, which would throw the rest away.
+        if (! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
+            throw new OperationException('invalid', "Not written: {$path} has {$had} bytes and this content has ".strlen($content).', so most of the file would be lost. write_file replaces the whole file and never keeps what you leave out. To change part of it, use edit_file with the exact text to replace and its replacement.');
+        }
         file_put_contents($target, $content);
         // Told to git without staging it, so the read tools list and search the new file.
         $created && $this->git(['add', '--intent-to-add', '--', $path], $this->root);
