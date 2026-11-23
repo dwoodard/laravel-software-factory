@@ -172,7 +172,8 @@ const remove = async (factory: FactoryCard) => {
                             v-model="form.name"
                             required
                             maxlength="255"
-                            placeholder="Such as Billing"
+                            autocomplete="off"
+                            placeholder="What it works on, such as Code review"
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
