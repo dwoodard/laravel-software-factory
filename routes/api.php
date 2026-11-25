@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\WorkflowRunController;
 use App\Http\Controllers\Api\WorkflowRunResultController;
 use App\Http\Controllers\Api\WorkItemController;
 use App\Http\Controllers\Api\WorkItemExecutionController;
+use App\Http\Controllers\Api\WorkItemSpecController;
 use App\Support\AgentPresets;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -49,6 +50,10 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::get('conversations/{conversation}', [ConversationApiController::class, 'show']);
     Route::post('factories/{factory}/open-link', FactoryOpenLinkController::class);
     Route::post('work-items/{work_item}/execute', WorkItemExecutionController::class);
+    Route::get('work-items/{work_item}/spec', [WorkItemSpecController::class, 'show']);
+    Route::put('work-items/{work_item}/spec', [WorkItemSpecController::class, 'update']);
+    Route::post('work-items/{work_item}/spec/approve', [WorkItemSpecController::class, 'approve']);
+    Route::post('work-items/{work_item}/spec/reopen', [WorkItemSpecController::class, 'reopen']);
     Route::put('agents/{agent}/tools', AgentToolController::class);
     Route::apiResource('tools', ToolDefinitionController::class);
 });

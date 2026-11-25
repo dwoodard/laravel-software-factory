@@ -14,6 +14,7 @@ use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -227,4 +228,31 @@ test('an agent that can draft specs is told how, and one that cannot is not', fu
 
     expect($keys($factory->lead()))->toContain('spec')->and($keys($member))->not->toContain('spec')
         ->and((new FactoryAgent($factory->lead()))->instructions())->toContain('## Writing a spec')->toContain('Never invent a requirement');
+});
+
+test('the API reads a spec for members and lets only the owner write, approve and reopen it', function () {
+    [$owner, $factory, $item] = specFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $url = "/api/v1/work-items/{$item->id}/spec";
+
+    Sanctum::actingAs($member);
+    $this->getJson($url)->assertOk()->assertJsonPath('data.spec_status', 'none');
+    $this->putJson($url, goodSpec())->assertForbidden();
+
+    Sanctum::actingAs($owner);
+    $this->putJson($url, goodSpec())->assertOk()->assertJsonPath('data.spec_status', 'draft')->assertJsonCount(4, 'data.criteria');
+    $this->putJson($url, goodSpec([['text' => 'x', 'kind' => 'review']]))->assertUnprocessable()->assertJsonValidationErrors('spec');
+
+    Sanctum::actingAs($member);
+    $this->postJson("{$url}/approve")->assertForbidden();
+
+    Sanctum::actingAs($owner);
+    $this->postJson("{$url}/approve")->assertOk()->assertJsonPath('data.spec_status', 'ready')->assertJsonPath('data.spec_approved_by', $owner->name);
+    $this->postJson("{$url}/approve")->assertUnprocessable();
+    $this->postJson("{$url}/reopen")->assertOk()->assertJsonPath('data.spec_status', 'draft');
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->getJson($url)->assertNotFound();
+    $this->getJson("/api/v1/work-items/{$item->id}abc/spec")->assertNotFound();
 });
