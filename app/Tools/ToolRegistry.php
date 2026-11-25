@@ -38,6 +38,9 @@ use App\Tools\Platform\Team\TeamStatus;
 use App\Tools\Platform\Team\UpdateTeamMember;
 use App\Tools\Platform\WorkItems\ClearWorkItems;
 use App\Tools\Platform\WorkItems\CreateWorkItem;
+use App\Tools\Platform\WorkItems\DraftSpec;
+use App\Tools\Platform\WorkItems\GetWorkItem;
+use App\Tools\Platform\WorkItems\JudgeCriterion;
 use App\Tools\Platform\WorkItems\ListWorkItems;
 use App\Tools\Platform\Workspace\ListFiles;
 use App\Tools\Platform\Workspace\ReadFile;
@@ -49,7 +52,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class];
 
     /** Tools for changing the team. A new factory gives them to its lead only, and the operations refuse a member that calls them. Every agent can message the team. */
     public const TEAM = ['list_team', 'add_team_member', 'update_team_member', 'remove_team_member', 'interrupt_member'];
@@ -58,7 +61,10 @@ final class ToolRegistry
      * Tools that change code or run commands. No agent starts with them: a person switches each one on in Settings,
      * Tools, for the agent that should have it.
      */
-    public const OPT_IN = ['write_file', 'edit_file', 'bash', 'list_checks', 'run_check'];
+    public const OPT_IN = ['write_file', 'edit_file', 'bash', 'list_checks', 'run_check', 'judge_criterion'];
+
+    /** Tools a new factory gives its lead and no member: the lead turns requests into specs. A person can switch them on for anyone. */
+    public const LEAD = ['draft_spec'];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array

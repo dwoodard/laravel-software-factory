@@ -3,6 +3,7 @@
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolCall;
+use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\Actor;
@@ -153,4 +154,67 @@ test('a work item of another factory is refused', function () {
     [, , $other] = specFactory();
 
     expect(fn () => FactoryOperations::for($factory)->specDraft(Actor::human($owner), $other, goodSpec()))->toThrow(OperationException::class, 'No such work item');
+});
+
+test('a new lead can draft specs and every agent can read a work item, while judging stays off until switched on', function () {
+    [$owner, $factory] = specFactory();
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Ada']);
+    $enabled = fn ($agent) => $agent->tools()->wherePivot('enabled', true)->pluck('name')->all();
+
+    expect($enabled($lead))->toContain('draft_spec', 'get_work_item')->not->toContain('judge_criterion')
+        ->and($enabled($member))->toContain('get_work_item')->not->toContain('draft_spec', 'judge_criterion');
+});
+
+test('the lead drafts a spec with its tool, and reads it back with get_work_item', function () {
+    [, $factory, $item] = specFactory();
+    $lead = $factory->lead();
+
+    $drafted = callTool('draft_spec', $lead, ['work_item_id' => $item->id] + goodSpec());
+    expect($drafted['work_item']['spec_status'])->toBe('draft')->and($drafted['work_item']['criteria'])->toHaveCount(4);
+
+    $read = callTool('get_work_item', $lead, ['id' => $item->id]);
+    expect($read['work_item'])->goal->toBe('The greeter says hello politely.')->spec_status->toBe('draft')
+        ->and($read['work_item']['criteria'][1])->toMatchArray(['kind' => 'check', 'check_name' => 'test-filter', 'check_arg' => 'hello', 'status' => 'unknown']);
+
+    expect(callTool('draft_spec', $lead, ['work_item_id' => $item->id] + goodSpec([['text' => 'x', 'kind' => 'check', 'check_name' => 'deploy']]))['error'])->toContain('does not have');
+    expect(callTool('get_work_item', $lead, ['id' => 999999])['error'])->toContain('No such work item');
+});
+
+test('an agent creates a work item with a spec as a draft, and a spec that does not hold creates nothing', function () {
+    [, $factory] = specFactory();
+    $lead = $factory->lead();
+
+    $made = callTool('create_work_item', $lead, ['title' => 'Polite greeter'] + goodSpec());
+    $item = WorkItem::find($made['work_item']['id']);
+    expect($made['work_item']['spec_status'])->toBe('draft')->and($item->source)->toBe('agent')->and($item->criteria()->count())->toBe(4);
+
+    $count = WorkItem::count();
+    expect(callTool('create_work_item', $lead, ['title' => 'Broken'] + goodSpec([['text' => 'x', 'kind' => 'review']]))['error'])->toContain('must be a check')
+        ->and(WorkItem::count())->toBe($count);
+});
+
+test('a reviewer with judge_criterion judges a review criterion of its own factory only', function () {
+    [$owner, $factory, $item] = specFactory();
+    FactoryOperations::for($factory)->specDraft(Actor::human($owner), $item, goodSpec());
+    $lead = $factory->lead();
+    $review = $item->criteria()->where('kind', 'review')->first();
+
+    expect(callTool('judge_criterion', $lead, ['criterion_id' => $review->id, 'pass' => true, 'reason' => 'Polite.'])['error'])->toContain('not enabled');
+
+    $lead->tools()->attach(ToolDefinition::where('name', 'judge_criterion')->value('id'), ['enabled' => true]);
+    expect(callTool('judge_criterion', $lead, ['criterion_id' => $review->id, 'pass' => true, 'reason' => 'It says "Good morning".'])['criterion']['status'])->toBe('pass');
+
+    [, , $other] = specFactory();
+    FactoryOperations::for($other->factoryInstance)->specDraft(Actor::human(User::factory()->create()), $other, goodSpec());
+    expect(callTool('judge_criterion', $lead, ['criterion_id' => $other->criteria()->where('kind', 'review')->value('id'), 'pass' => true, 'reason' => 'x'])['error'])->toContain('No such criterion');
+});
+
+test('a work item records where it came from', function () {
+    [$owner, $factory] = specFactory();
+    $ops = FactoryOperations::for($factory);
+
+    expect($ops->workItemCreate(Actor::human($owner), ['title' => 'a'])->source)->toBe('person')
+        ->and($ops->workItemCreate(Actor::human($owner), ['title' => 'b', 'source' => 'cli'])->source)->toBe('cli')
+        ->and($ops->workItemCreate(Actor::agent($factory->lead()), ['title' => 'c', 'source' => 'person'])->source)->toBe('agent');
 });

@@ -417,15 +417,28 @@ final class FactoryOperations
 
     // --- work items ----------------------------------------------------------------------------------------
 
-    /** @param array{title: string, description?: string|null, conversation_id?: string|null} $data */
+    public const WORK_ITEM_SOURCES = ['person', 'agent', 'cron', 'cli'];
+
+    /**
+     * A work item records who made it: a person in the client, an agent, a scheduled job or the CLI. An agent's item is
+     * always the agent's, whatever it claims.
+     *
+     * @param  array{title: string, description?: string|null, conversation_id?: string|null, source?: string|null}  $data
+     */
     public function workItemCreate(Actor $actor, array $data): WorkItem
     {
+        $source = $actor->isAgent() ? 'agent' : (in_array($data['source'] ?? null, self::WORK_ITEM_SOURCES, true) ? $data['source'] : ($actor->isHuman() ? 'person' : 'cron'));
         $item = $this->factory->workItems()->create([
-            'title' => self::plainTitle($data['title']), 'description' => $data['description'] ?? null, 'conversation_id' => $data['conversation_id'] ?? null,
+            'title' => self::plainTitle($data['title']), 'description' => $data['description'] ?? null, 'conversation_id' => $data['conversation_id'] ?? null, 'source' => $source,
         ]);
         $this->record($actor, 'work-item.created', "Work item created: {$item->title}", "work-item:{$item->id}");
 
         return $item;
+    }
+
+    public function workItemFind(int $id): WorkItem
+    {
+        return $this->factory->workItems()->whereKey($id)->first() ?? throw new OperationException('not_found', 'No such work item in this factory. Call list_work_items to see the ids.');
     }
 
     /** Set an item aside without running it. It stays in the record but leaves the list. */

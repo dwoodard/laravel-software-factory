@@ -109,7 +109,7 @@ test('runs and results can be read for the CLI', function () {
 
     $this->getJson("/api/v1/factories/{$factory->id}/runs")->assertOk()->assertJsonPath('data.0.id', $started['id'])->assertJsonPath('data.0.work_item_title', 'Review billing');
     $this->getJson("/api/v1/workflow-runs/{$started['id']}/result")->assertOk()
-        ->assertJsonPath('factory.uuid', $factory->uuid)->assertJsonPath('steps.0.step_key', 'ai')->assertJsonPath('history.0.kind', 'run.started');
+        ->assertJsonPath('factory.uuid', $factory->uuid)->assertJsonPath('steps.0.step_key', 'ai')->assertJsonPath('history.0.kind', 'work-item.created')->assertJsonPath('history.1.kind', 'run.started');
 
     Sanctum::actingAs(User::factory()->create());
     $this->getJson("/api/v1/factories/{$factory->id}/runs")->assertNotFound();

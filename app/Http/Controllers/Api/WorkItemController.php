@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\WorkItemResource;
 use App\Models\FactoryInstance;
 use App\Models\WorkItem;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -24,9 +26,13 @@ class WorkItemController extends Controller
     public function store(Request $request, FactoryInstance $factory): JsonResponse
     {
         Gate::authorize('view', $factory);
-        $data = $request->validate($this->rules());
+        $request->validate(['title' => 'required|string|max:255', 'description' => 'nullable|string']);
+        // The CLI is what calls the API. The item is made through the operations layer, so it is recorded.
+        $item = FactoryOperations::for($factory)->workItemCreate(Actor::human($request->user()), [
+            'title' => $request->string('title')->toString(), 'description' => $request->filled('description') ? $request->string('description')->toString() : null, 'source' => 'cli',
+        ]);
 
-        return (new WorkItemResource($factory->workItems()->create($data)->refresh()))->response()->setStatusCode(201);
+        return (new WorkItemResource($item->refresh()))->response()->setStatusCode(201);
     }
 
     public function show(WorkItem $workItem): JsonResource

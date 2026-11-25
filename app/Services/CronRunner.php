@@ -41,7 +41,7 @@ class CronRunner
         }
 
         $factory = $job->factoryInstance;
-        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt]);
+        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt, 'source' => 'cron']);
         // The run is told its work item before the work starts, so the work can tell which job fired it.
         $run->update(['work_item_id' => $item->id]);
         $started = $this->start->handle($item, null);

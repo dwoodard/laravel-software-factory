@@ -40,6 +40,11 @@ const SAY: Record<string, Say> = {
         i === 1 && c[0].arguments.title
             ? `Created work item "${c[0].arguments.title}"`
             : `Created ${count(i, 'work item')}`,
+    draft_spec: (_i, c) =>
+        `Drafted the spec of work item ${c[0].arguments.work_item_id ?? ''}`.trim(),
+    get_work_item: (_i, c) =>
+        c.length > 1 ? `Read work items ×${c.length}` : 'Read a work item',
+    judge_criterion: (_i, c) => `Judged ${count(c.length, 'criterion', 'criteria')}`,
     list_cron_jobs: () => 'Listed scheduled jobs',
     create_cron_job: (i) => `Scheduled ${count(i, 'job')}`,
     delete_cron_job: (i) => `Removed ${count(i, 'scheduled job')}`,
