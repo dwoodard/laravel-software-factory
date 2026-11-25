@@ -182,11 +182,82 @@ were run. No work item was created: a draft exists and is waiting on a decision.
 
 ### Phase 1 specs drafted (2026-11-25)
 
-1. Work item 237, "factory ask can't attach pictures...", drafted by the dev factory's lead with `factory run --draft`.
-   Goal and scope right, 3 evidence and 1 review criteria, no check criteria because the project has no checks set.
-   Not approved yet.
+Drafted by the dev factory's lead (`claude-cli`/sonnet) from fuzzy requests, with `factory run "..." --draft`. The
+project's checks were set first (setup, test, test-filter, lint, stan), each verified to pass on the unchanged code in
+the factory's working copy. None needed rewriting by hand. Two (237, 242) first used a filter check naming an existing
+test file, which passes before any change; `spec.md` now says a filter names a test that does not exist yet, and both
+redrafts did. Approval by a person is still to do.
 
+```text
+Work item 237: factory ask can't attach pictures, the API for it only takes text. let it take an image file
+Spec:      draft, waiting for approval
+Goal:      `factory ask` can attach a picture: the ask API accepts image files along with the message, and the CLI lets people pass an image file to send.
+In scope:  app/Http/Controllers/Api/ConversationController.php, packages/factory-cli/bin/factory, tests/Feature/Api/ConversationApiTest.php
+Out:       app/Services/ImageUploads.php limits and accepted types (reuse as is: PNG, JPEG, GIF, WebP, 4 pictures, 5 MB), migrations, authentication and authorization, config and dependencies, the web chat upload path (app/Http/Controllers/Factories/ConversationController.php)
+Criteria:
+  · 1. The full test suite passes.  [check test]
+  · 2. A new test posts a valid picture as multipart images[] to the ask endpoint and gets 202, with the file stored and passed on to conversationSend.  [check test-filter test_ask_accepts_a_valid_image]
+  · 3. A new test gets 422 for a non-image file, an oversized file, and more than 4 pictures, and no file is left stored.  [check test-filter test_ask_refuses_bad_images]
+  · 4. A new test sends a picture with an empty message and gets 202, and a text-only JSON ask still works.  [check test-filter test_ask_with_image_and_empty_message]
+  · 5. Code style (pint) passes.  [check lint]
+  · 6. Static analysis (phpstan) passes.  [check stan]
+  · 7. `factory ask` gains a repeatable image option (such as --image=path) that sends the file(s) as multipart, and the usage line mentions it.  [evidence packages/factory-cli/bin/factory]
+  · 8. The error messages for bad pictures are clear to someone using the CLI.  [review]
 
+Work item 240: docs/architecture still talks about setup.sh which doesnt exist anymore, clean that up
+Spec:      draft, waiting for approval
+Goal:      docs/architecture no longer describes setup.sh as if it exists. The Mac bootstrap section matches how setup works now (docs/setup.md and the justfile).
+In scope:  docs/architecture/README.md
+Out:       docs/setup.md (its note that setup.sh is gone is correct), runtimes/pi-durable/README.md, _notes/, code, config, dependencies, migrations
+Criteria:
+  · 1. The 'Mac bootstrap' section in docs/architecture/README.md is rewritten or removed, and it no longer presents setup.sh as a current script.  [evidence docs/architecture/README.md]
+  · 2. The replacement text points to docs/setup.md and the justfile (including `just doctor`) and does not invent steps that those do not contain.  [review]
+  · 3. No other content in docs/architecture/README.md is changed beyond the setup.sh references.  [review]
+  · 4. The full test suite still passes.  [check test]
+
+Work item 241: factory runs should show how long each run took
+Spec:      draft, waiting for approval
+Goal:      Each factory run shown in the factory's run list displays how long the run took, so people see the duration without working it out from the start and finish times.
+In scope:  app/Http/Controllers/Factories/FactoryController.php, resources/js/components/factory/FactoryFocus.vue, resources/js/types/factory.ts, tests/Feature/Factories/FactoryClientTest.php
+Out:       migrations, authentication and authorization, config, dependencies, how runs are executed or recorded (app/Jobs, app/Services/Recovery.php), per-step run time display, which already exists
+Criteria:
+  · 1. The full test suite passes.  [check test]
+  · 2. A test named for run duration loads a factory page with a finished run and gets its duration (finished_at minus started_at) in the run data.  [check test-filter RunDuration]
+  · 3. Code style passes.  [check lint]
+  · 4. Static analysis passes.  [check stan]
+  · 5. The run header in FactoryFocus.vue shows the run's duration, reusing the existing duration() formatter.  [evidence resources/js/components/factory/FactoryFocus.vue]
+  · 6. A run that has not finished or never started shows no duration (or a clear 'running' label) instead of a wrong or empty value.  [review]
+
+Work item 242: just doctor should warn me when horizon was started before my last code change
+Spec:      draft, waiting for approval
+Goal:      just doctor warns me when Horizon was started before my last code change, so I know its workers are running old code and need a restart. It is a warning, not a failure.
+In scope:  app/Services/Doctor.php, tests/Feature/Factories/DoctorTest.php, app/Console/Commands/FactoryDoctor.php (only if the warn status needs showing differently)
+Out:       migrations, authentication and authorization, config files and dependencies, the justfile recipes, how Horizon itself starts or restarts
+Criteria:
+  · 1. The full test suite passes.  [check test]
+  · 2. A new test has Horizon started before the last code change and gets status warn with a message telling the person to restart Horizon.  [check test-filter horizon_warns_when_started_before_last_code_change]
+  · 3. A new test has Horizon started after the last code change and gets status ok.  [check test-filter horizon_ok_when_started_after_last_code_change]
+  · 4. A new test with an unreadable Horizon start time or code change time does not crash the check.  [check test-filter horizon_stale_check_survives_unreadable_times]
+  · 5. Code style passes.  [check lint]
+  · 6. Static analysis passes.  [check stan]
+  · 7. The stale-Horizon check is in the Doctor horizon check and returns warn, not fail, so just doctor still exits 0 for it.  [evidence app/Services/Doctor.php]
+  · 8. The warning says how long ago Horizon started, that code changed after, and to restart with just dev or just horizon.  [review]
+
+Work item 243: link conversation messages to the runs they cause so I can see which message started a run
+Spec:      draft, waiting for approval
+Goal:      Each run records the conversation message that caused it, so a person can see which message started a run, and a message shows the runs it started.
+In scope:  a new migration adding a nullable room_message_id to factory_workflow_runs, app/Models/WorkflowRun.php, app/Models/RoomMessage.php, app/Actions/StartWorkItemRun.php, app/Operations/TeamRooms.php, app/Http/Controllers/Api/FactoryRunController.php, app/Http/Controllers/Factories/FactorySettingsController.php
+Out:       authentication and authorization, config and dependencies, existing migrations, how runs are executed (app/Jobs/ExecuteWorkflowRun.php), runs started with no message (from a work item page, cron or the API), which keep a null link
+Criteria:
+  · 1. The full test suite passes.  [check test]
+  · 2. A test starts a run from a conversation message and finds that message on the run, finds the run on the message, and shows a run started without a message has no link.  [check test-filter RunMessageLinkTest]
+  · 3. Code style passes.  [check lint]
+  · 4. Static analysis passes.  [check stan]
+  · 5. The run-starting code accepts the originating message and stores it on the run.  [evidence app/Actions/StartWorkItemRun.php, app/Models/WorkflowRun.php]
+  · 6. The runs list shows the starting message (its author and a short excerpt) next to each run, and shows nothing when there is none.  [review]
+```
+
+### Checked and not a problem
 
 - **C1, `Workspace::read` byte limit.** The only override is a constant divided by a file count
   ([ReadFile.php:84-88](../app/Tools/Platform/Workspace/ReadFile.php#L84-L88)), not user or agent controlled.
