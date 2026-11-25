@@ -65,6 +65,11 @@ const handles = computed(() => props.room.members.map((m) => m.handle));
 const outside = computed(() =>
     (props.team ?? []).filter((m) => !handles.value.includes(m.handle)),
 );
+const dismiss = (handle: string) =>
+    router.delete(`${props.base}/rooms/${props.room.ref}/members/${handle}`, {
+        preserveScroll: true,
+        onError: failed,
+    });
 const invite = (handle: string) =>
     router.post(
         `${props.base}/rooms/${props.room.ref}/members`,
@@ -115,7 +120,18 @@ watch(
                             : 'text-muted-foreground'
                     "
                     :title="m.handle"
-                    >{{ m.name }}</span
+                    >{{ m.name
+                    }}<button
+                        v-if="m.role !== 'lead'"
+                        type="button"
+                        class="ml-1 text-muted-foreground hover:text-destructive"
+                        :aria-label="`Remove ${m.name} from this conversation`"
+                        :title="`Remove ${m.name} from this conversation`"
+                        data-testid="room-dismiss"
+                        @click="dismiss(m.handle)"
+                    >
+                        ×
+                    </button></span
                 >
                 <button
                     v-for="m in outside"

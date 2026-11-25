@@ -15,12 +15,12 @@ use Illuminate\Validation\ValidationException;
 /** What a person does in the team's conversations: post, rename, close and archive, set their name and the team's conversation prompt. */
 class RoomController extends Controller
 {
-    /** Start a conversation with a first message, with the members named, or with the lead when none are. */
+    /** Start a conversation with the members picked, or with the lead when none are. A first message is optional. */
     public function store(Request $request, FactoryInstance $factory): RedirectResponse
     {
         Gate::authorize('view', $factory);
         $data = $request->validate([
-            'text' => ['required', 'string', 'max:8000'],
+            'text' => ['nullable', 'string', 'max:8000'],
             'title' => ['nullable', 'string', 'max:120'],
             'to' => ['nullable', 'array', 'max:12'],
             'to.*' => ['string', 'max:60'],
@@ -28,7 +28,7 @@ class RoomController extends Controller
         ]);
 
         try {
-            $room = TeamRooms::for($factory)->start(Actor::human($request->user()), array_values($data['to'] ?? []), $data['text'], $data['title'] ?? null);
+            $room = TeamRooms::for($factory)->start(Actor::human($request->user()), array_values($data['to'] ?? []), $data['text'] ?? null, $data['title'] ?? null);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['room' => $e->getMessage()]);
         }
@@ -62,6 +62,21 @@ class RoomController extends Controller
         try {
             $rooms = TeamRooms::for($factory);
             $rooms->invite(Actor::human($request->user()), $rooms->find($room), array_values($data['handles']));
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['room' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    /** Take a member out of a conversation. The lead always stays. */
+    public function dismiss(Request $request, FactoryInstance $factory, string $room, string $handle): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+
+        try {
+            $rooms = TeamRooms::for($factory);
+            $rooms->dismiss(Actor::human($request->user()), $rooms->find($room), $handle);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['room' => $e->getMessage()]);
         }

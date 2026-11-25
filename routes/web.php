@@ -40,6 +40,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('rooms', [RoomController::class, 'store'])->middleware('throttle:30,1')->name('factory.rooms.store');
         Route::post('rooms/{room}/messages', [RoomController::class, 'message'])->middleware('throttle:30,1')->name('factory.rooms.message');
         Route::post('rooms/{room}/members', [RoomController::class, 'invite'])->name('factory.rooms.invite');
+        Route::delete('rooms/{room}/members/{handle}', [RoomController::class, 'dismiss'])->name('factory.rooms.dismiss');
         Route::patch('rooms/{room}', [RoomController::class, 'update'])->name('factory.rooms.update');
         Route::patch('collaboration', [RoomController::class, 'collaboration'])->name('factory.collaboration');
         Route::patch('conversation-prompt', [RoomController::class, 'prompt'])->name('factory.conversation-prompt');

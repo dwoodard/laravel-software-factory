@@ -179,11 +179,19 @@ test('a person starts a conversation from the list: with the members they pick, 
         ->and(heard(placeIn($second, $docs)))->not->toBe([])
         ->and(placeIn($second, $api))->toBeNull();
 
-    // An unknown member, an empty message and a stranger to the project are refused.
+    // An unknown member and a stranger to the project are refused.
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => 'x', 'to' => ['nobody']])->assertSessionHasErrors('room');
-    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => ''])->assertSessionHasErrors('text');
     $this->actingAs(User::factory()->create())->post("/factories/{$factory->uuid}/rooms", ['text' => 'x'])->assertNotFound();
     expect($factory->rooms()->count())->toBe(2);
+
+    // Only people picked, no message: it opens empty and named after them. The first message names it and goes to them, not to the lead.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['to' => ['docs', 'api']])->assertRedirect("/factories/{$factory->uuid}?open=C-3");
+    $third = $factory->rooms()->where('number', 3)->firstOrFail();
+    expect($third->title)->toBe('Chat with Docs, API')->and($third->messages()->count())->toBe(0)->and($third->members()->count())->toBe(3);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-3/messages", ['text' => 'Where are we on the release?'])->assertRedirect();
+    expect($third->fresh()->title)->toBe('Where are we on the release?')
+        ->and($third->messages()->first()->recipients())->toBe(['docs', 'api'])
+        ->and(placeIn($third, $factory->lead()))->toBeNull();
 });
 
 test('more of the team is brought into a conversation after it started: by adding them, or by naming them in a message', function () {
@@ -214,6 +222,14 @@ test('more of the team is brought into a conversation after it started: by addin
         ->and($factory->rooms()->count())->toBe(2)
         ->and(heard(placeIn($second, $docs)))->not->toBe([])
         ->and(callTool('team_send', $docs, ['conversation' => 'C-2', 'to' => ['nobody-here'], 'text' => 'x'], placeIn($second, $docs), $owner))->toHaveKey('error');
+
+    // A member is taken out again and stops being in it. The lead always stays.
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}/rooms/C-1/members/docs")->assertRedirect();
+    expect($in())->toBe(['api', 'lead']);
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}/rooms/C-1/members/lead")->assertSessionHasErrors('room');
+    $this->actingAs($owner)->delete("/factories/{$factory->uuid}/rooms/C-1/members/docs")->assertSessionHasErrors('room');
+    expect($in())->toBe(['api', 'lead'])
+        ->and(fn () => TeamRooms::for($factory)->dismiss(Actor::agent($api), $room, 'api'))->toThrow(Exception::class, 'Only the lead or a person');
 
     // An unknown handle is refused, and a member cannot bring others in.
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/members", ['handles' => ['nobody']])->assertSessionHasErrors('room');

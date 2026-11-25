@@ -9,7 +9,7 @@ import {
 } from "@lucide/vue";
 import { Link, router } from "@inertiajs/vue3";
 import { useStorage } from "@vueuse/core";
-import { computed, nextTick, ref } from "vue";
+import { computed, ref } from "vue";
 import { toast } from "vue-sonner";
 import PageTree from "@/components/factory/PageTree.vue";
 import { Badge } from "@/components/ui/badge";
@@ -39,40 +39,41 @@ const props = defineProps<{
     canManage?: boolean;
 }>();
 
-// A new conversation, started from the list: a first message, and the members to ask. With nobody chosen it goes to the lead.
+// A new conversation, started from the list. Everyone on the team is in it unless unticked, so Start alone is enough.
+// The lead is in every conversation. A first message is optional: without one the conversation opens empty.
 const composing = ref(false);
 const draft = ref("");
 const draftTo = ref<string[]>([]);
 const sending = ref(false);
-const draftBox = ref<HTMLTextAreaElement | null>(null);
 const members = computed(() =>
     (props.team ?? []).filter((m) => m.role !== "lead"),
 );
-const compose = async () => {
+const lead = computed(() => (props.team ?? []).find((m) => m.role === "lead"));
+const everyone = computed(
+    () =>
+        members.value.length > 0 &&
+        members.value.every((m) => draftTo.value.includes(m.handle)),
+);
+const compose = () => {
     composing.value = !composing.value;
-    if (composing.value) {
-        await nextTick();
-        draftBox.value?.focus();
-    }
+    draft.value = "";
+    draftTo.value = members.value.map((m) => m.handle);
 };
-const toggleTo = (handle: string) =>
-    (draftTo.value = draftTo.value.includes(handle)
-        ? draftTo.value.filter((h) => h !== handle)
-        : [...draftTo.value, handle]);
+const toggleEveryone = () =>
+    (draftTo.value = everyone.value ? [] : members.value.map((m) => m.handle));
 const start = () => {
-    const text = draft.value.trim();
-    if (!text || sending.value) return;
+    if (sending.value) return;
     sending.value = true;
     router.post(
         `${props.base}/rooms`,
-        { text, to: draftTo.value, conversation: props.conversationId },
+        {
+            text: draft.value.trim() || null,
+            to: draftTo.value,
+            conversation: props.conversationId,
+        },
         {
             preserveScroll: true,
-            onSuccess: () => {
-                draft.value = "";
-                draftTo.value = [];
-                composing.value = false;
-            },
+            onSuccess: () => (composing.value = false),
             onError: (e) =>
                 toast.error(e.room ?? e.text ?? "Could not start it."),
             onFinish: () => (sending.value = false),
@@ -262,45 +263,74 @@ const href = (extra: Record<string, string | number | null>) => {
                 </header>
                 <form
                     v-if="composing"
-                    class="mx-3 mb-2 rounded-md border p-2"
+                    class="mx-3 mb-2 rounded-md border p-2 text-sm"
                     data-testid="room-composer"
                     @submit.prevent="start"
+                    @keydown.esc="composing = false"
                 >
-                    <textarea
-                        ref="draftBox"
-                        v-model="draft"
-                        rows="2"
-                        class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                        placeholder="What do you need? Enter sends."
-                        aria-label="First message of the new conversation"
-                        @keydown.enter.exact.prevent="start"
-                        @keydown.esc="composing = false"
-                    />
-                    <div
-                        class="mt-1 flex flex-wrap items-center gap-1 text-[11px]"
-                    >
-                        <span class="text-muted-foreground">{{
-                            draftTo.length ? "To" : "To the lead, or pick"
-                        }}</span>
-                        <button
+                    <fieldset>
+                        <legend
+                            class="flex w-full items-center justify-between text-xs font-medium"
+                        >
+                            Who is in it? Untick to leave out.
+                            <button
+                                v-if="members.length > 1"
+                                type="button"
+                                class="font-normal text-muted-foreground underline hover:text-foreground"
+                                @click="toggleEveryone"
+                            >
+                                {{ everyone ? "Nobody" : "Everyone" }}
+                            </button>
+                        </legend>
+                        <label
+                            v-if="lead"
+                            class="mt-1 flex items-center gap-2 text-muted-foreground"
+                            title="The lead is in every conversation"
+                        >
+                            <input type="checkbox" checked disabled />
+                            {{ lead.name }}
+                            <span class="text-[11px]">always in</span>
+                        </label>
+                        <label
                             v-for="m in members"
                             :key="m.handle"
-                            type="button"
-                            class="rounded border px-1 py-px"
-                            :class="
-                                draftTo.includes(m.handle)
-                                    ? 'border-primary/60 bg-muted text-foreground'
-                                    : 'text-muted-foreground hover:text-foreground'
-                            "
-                            :aria-pressed="draftTo.includes(m.handle)"
-                            @click="toggleTo(m.handle)"
+                            class="mt-1 flex cursor-pointer items-center gap-2"
                         >
+                            <input
+                                v-model="draftTo"
+                                type="checkbox"
+                                :value="m.handle"
+                                data-testid="room-pick"
+                            />
                             {{ m.name }}
+                            <span
+                                v-if="m.lane"
+                                class="min-w-0 truncate text-[11px] text-muted-foreground"
+                                >{{ m.lane }}</span
+                            >
+                        </label>
+                    </fieldset>
+                    <textarea
+                        v-model="draft"
+                        rows="2"
+                        class="mt-2 w-full resize-none rounded border bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted-foreground"
+                        placeholder="First message (optional). Enter starts."
+                        aria-label="First message of the new conversation, optional"
+                        @keydown.enter.exact.prevent="start"
+                    />
+                    <div class="mt-1 flex justify-end gap-1 text-xs">
+                        <button
+                            type="button"
+                            class="rounded px-2 py-0.5 text-muted-foreground hover:text-foreground"
+                            @click="composing = false"
+                        >
+                            Cancel
                         </button>
                         <button
                             type="submit"
-                            class="ml-auto rounded border px-2 py-px text-foreground hover:bg-muted disabled:opacity-50"
-                            :disabled="!draft.trim() || sending"
+                            class="rounded border px-2 py-0.5 text-foreground hover:bg-muted disabled:opacity-50"
+                            :disabled="sending"
+                            data-testid="room-start"
                         >
                             Start
                         </button>
