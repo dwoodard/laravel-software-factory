@@ -186,7 +186,7 @@ Drafted by the dev factory's lead (`claude-cli`/sonnet) from fuzzy requests, wit
 project's checks were set first (setup, test, test-filter, lint, stan), each verified to pass on the unchanged code in
 the factory's working copy. None needed rewriting by hand. Two (237, 242) first used a filter check naming an existing
 test file, which passes before any change; `spec.md` now says a filter names a test that does not exist yet, and both
-redrafts did. Approval by a person is still to do.
+redrafts did. All five were approved by Dustin on 2026-11-25, which passes the Phase 1 gate.
 
 ```text
 Work item 237: factory ask can't attach pictures, the API for it only takes text. let it take an image file
