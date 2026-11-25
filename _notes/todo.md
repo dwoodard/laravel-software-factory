@@ -33,6 +33,11 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 
 ## Next
 
+0. [ ] **Phase 1 gate (plan.md).** Built: spec fields and criteria, `{arg}` checks, spec operations, `draft_spec`,
+   `get_work_item`, `judge_criterion`, the spec prompt, the spec API, `factory spec` and `factory run --draft`, and the
+   spec panel in the work item pane (checked by tests only, not seen in a browser). Waiting on: the project's checks set
+   in Settings, Commands, then five drafted specs approved by a person, each with a check criterion.
+
 1. [ ] **Prove the loop.** Pick one recurring job for this repo and run it for two weeks (see findings.md). Count work items a person accepts, time saved and mistakes caught.
 2. [ ] **Browser pass.** Click through everything listed under "Not yet seen in a browser" below and fix what is wrong.
 3. [ ] **Context compaction.** Thresholds are stored and shown, nothing acts on them. Small local models need it.

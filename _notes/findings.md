@@ -89,6 +89,14 @@ Open question: which recurring job should it be pointed at first?
 - **L13, Redis returns numbers as strings.** A value written with `Cache::forever($key, 123)` reads back as `"123"`, so an
   `is_int` check never passed.
 
+- **L14, A claude-cli agent's own reads leave no record.** The Claude CLI reads with its built-in Read, Grep and Glob, which
+  never pass through `ToolExecutor`. Run 206 read two files and answered correctly with zero tool calls recorded. An
+  evidence criterion ("the run read this file") therefore only counts files a claude-cli agent changed, or read through
+  the factory's own `read_file`.
+- **L15, The lead cannot name checks it cannot see.** With `list_checks` opt-in, the lead's first `draft_spec` on work item
+  237 named a check `test` that does not exist; the refusal listed the real checks and it recovered. `get_work_item` now
+  lists the project's checks.
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).
@@ -166,7 +174,19 @@ were run. No work item was created: a draft exists and is waiting on a decision.
   `FactoryOperations::decideApproval`, so it is recorded and told to the agent.
 - **F5, known wart.** `ApprovalRequest` still serves both factory approvals and step-run approvals. Left as it is.
 
-### Checked and not a problem
+### Phase 0 gate run (2026-11-25)
+
+- Run 206, work item 234, on the dev factory's Reviewer (`claude-cli`/sonnet, read-only tools): asked who may decide an
+  approval. Completed in 7 seconds with a correct answer citing `ApprovalController.php:29` and
+  `FactoryOperations.php:99-110`. Started through the API, not the browser: the browser part of the gate is still open.
+
+### Phase 1 specs drafted (2026-11-25)
+
+1. Work item 237, "factory ask can't attach pictures...", drafted by the dev factory's lead with `factory run --draft`.
+   Goal and scope right, 3 evidence and 1 review criteria, no check criteria because the project has no checks set.
+   Not approved yet.
+
+
 
 - **C1, `Workspace::read` byte limit.** The only override is a constant divided by a file count
   ([ReadFile.php:84-88](../app/Tools/Platform/Workspace/ReadFile.php#L84-L88)), not user or agent controlled.
