@@ -146,7 +146,9 @@ final class WorkingCopy
 
         // Every variable the server has is taken away, then the few a command needs are given back.
         $env = array_fill_keys(array_keys(getenv()), false);
-        $env = ['PATH' => (string) getenv('PATH'), 'HOME' => $home, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1'] + $env;
+        // The PHP that runs the server comes first, so `php` in a check is that PHP even where `php` on the PATH is a shim
+        // that needs the server user's own home (Flock's does).
+        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1'] + $env;
 
         try {
             $result = Process::path($this->root)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);

@@ -130,6 +130,17 @@ test('a check with {arg} runs with one safe word, and refuses anything that coul
     expect(fn () => FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['twice' => 'echo {arg} {arg}']))->toThrow(OperationException::class, 'once at most');
 });
 
+test('a check runs with the PHP that runs the server first on its PATH, and none of the server\'s environment', function () {
+    [$owner, $factory] = checkFactory();
+    putenv('FACTORY_TEST_SECRET=hunter2');
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['which' => 'command -v php; echo "secret=$FACTORY_TEST_SECRET"']);
+
+    $ran = check($factory, 'run_check', ['name' => 'which']);
+    putenv('FACTORY_TEST_SECRET');
+
+    expect($ran['output'])->toStartWith(dirname(PHP_BINARY).'/')->toContain('secret=')->not->toContain('hunter2');
+});
+
 test('with no commands set an agent is told what to do, and an unknown name lists the real ones', function () {
     [$owner, $factory] = checkFactory();
 
