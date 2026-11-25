@@ -50,6 +50,13 @@ const starters = computed(() => {
         ];
     }
 
+    if (props.factory.template === 'dev-team') {
+        return [
+            'Read this project and propose the three most useful things to work on next',
+            'Ask the Developer to make one small improvement you suggest, then the Tester to run the tests and the Reviewer to review it',
+        ];
+    }
+
     return [
         'What can each member of the team do?',
         members.length > 1

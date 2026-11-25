@@ -5,10 +5,12 @@ namespace App\Operations;
 use App\Jobs\ReplyToConversation;
 use App\Jobs\RunSubagent;
 use App\Jobs\TellApprovalAsker;
+use App\Jobs\TellDecisionAsker;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\CronJob;
+use App\Models\Decision;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Preference;
@@ -22,6 +24,7 @@ use App\Services\Compaction;
 use App\Services\CronRunner;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
+use App\Support\FactoryTemplates;
 use App\Tools\ToolRegistry;
 use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Collection;
@@ -138,6 +141,116 @@ final class FactoryOperations
         }
 
         return true;
+    }
+
+    // --- decisions -----------------------------------------------------------------------------------------
+
+    /**
+     * An agent asks a person a question, with the choices it can see. It never waits: the answer comes back to the
+     * conversation that asked, as a message. An agent can only have so many questions waiting at once.
+     *
+     * @param  list<string>  $options
+     */
+    public function decisionAsk(Actor $actor, string $question, array $options = [], ?Conversation $conversation = null): Decision
+    {
+        $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent asks a person a question.');
+        $this->ownAgent($agent);
+
+        $question = trim($question);
+        if ($question === '') {
+            throw new OperationException('invalid', 'Say what you are asking.');
+        }
+
+        $max = max(1, (int) config('factory.decisions.max_pending_per_agent'));
+        if ($this->factory->decisions()->where('agent_id', $agent->id)->where('status', 'pending')->count() >= $max) {
+            throw new OperationException('denied', "You already have {$max} questions waiting for the person. Wait for their answers before you ask another.");
+        }
+
+        $options = array_values(array_unique(array_filter(array_map(fn (mixed $o): string => trim((string) $o), $options), fn (string $o): bool => $o !== '')));
+        $decision = $this->factory->decisions()->create([
+            'agent_id' => $agent->id, 'conversation_id' => $conversation?->id, 'question' => $question, 'options' => $options ?: null,
+        ]);
+        $this->record($actor, 'decision.asked', "{$agent->name} asks: ".Str::limit($question, 100), "decision:{$decision->id}");
+
+        return $decision;
+    }
+
+    /** A person answers a question, with one of its options or in their own words. A question is answered once. */
+    public function decisionAnswer(Actor $actor, Decision $decision, string $answer): void
+    {
+        $this->ownDecision($decision);
+        $user = $actor->user;
+        if (! $actor->isHuman() || ! $user) {
+            throw new OperationException('denied', 'Only a person answers a question.');
+        }
+
+        $answer = trim($answer);
+        if ($answer === '') {
+            throw new OperationException('invalid', 'Pick an option or write an answer.');
+        }
+        if (mb_strlen($answer) > 2000) {
+            throw new OperationException('invalid', 'An answer is at most 2000 characters.');
+        }
+
+        $this->settleDecision($actor, $decision, ['status' => 'answered', 'answer' => $answer, 'answered_by_user_id' => $user->id, 'answered_at' => now()], 'answered');
+    }
+
+    /** A person sets a question aside. The agent is told, and does not ask it again unless the person says so. */
+    public function decisionDismiss(Actor $actor, Decision $decision): void
+    {
+        $this->ownDecision($decision);
+        $user = $actor->user;
+        if (! $actor->isHuman() || ! $user) {
+            throw new OperationException('denied', 'Only a person dismisses a question.');
+        }
+
+        $this->settleDecision($actor, $decision, ['status' => 'dismissed', 'answered_by_user_id' => $user->id, 'answered_at' => now()], 'dismissed');
+    }
+
+    /** @param  array<string, mixed>  $values */
+    private function settleDecision(Actor $actor, Decision $decision, array $values, string $status): void
+    {
+        $claimed = Decision::query()->whereKey($decision->id)->where('status', 'pending')->update($values);
+        if ($claimed !== 1) {
+            throw new OperationException('invalid', 'This question was already answered or dismissed.');
+        }
+
+        $this->record($actor, "decision.{$status}", "Question {$decision->id} {$status}", "decision:{$decision->id}");
+        if (! $this->tellDecisionAsker($actor, $decision->refresh()) && $actor->user) {
+            TellDecisionAsker::dispatch($decision->id, $actor->user->id)->delay(15);
+        }
+    }
+
+    /**
+     * The conversation that asked is told the person's reply, in their name, and the agent carries on by itself. When that
+     * conversation is gone, nothing is sent. When it is still answering, nothing is sent yet and this returns false, so the
+     * caller can try again once the answer has ended.
+     */
+    public function tellDecisionAsker(Actor $actor, Decision $decision): bool
+    {
+        $conversation = $decision->conversation_id ? $this->factory->conversations()->whereKey($decision->conversation_id)->first() : null;
+        if (! $conversation || ! $actor->user || $decision->status === 'pending') {
+            return true;
+        }
+
+        $asked = Str::limit($decision->question, 160);
+        try {
+            $this->conversationSend($actor, $conversation, $decision->status === 'answered'
+                ? "[Automatic message: I answered your question {$decision->id} (\"{$asked}\"): {$decision->answer}. Carry on with that, then tell me what changed.]"
+                : "[Automatic message: I dismissed your question {$decision->id} (\"{$asked}\") for now. Do not ask it again unless I say so.]");
+        } catch (OperationException) {
+            // The agent is still answering, most often the very answer it asked in.
+            return false;
+        }
+
+        return true;
+    }
+
+    private function ownDecision(Decision $decision): void
+    {
+        if ($decision->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such question in this factory.');
+        }
     }
 
     // --- pages ---------------------------------------------------------------------------------------------
@@ -541,8 +654,44 @@ final class FactoryOperations
         });
         $this->record($actor, 'team.added', "Team member added: {$member->name} ({$member->handle})".($member->lane ? ', lane: '.Str::limit($member->lane, 80) : ''), "agent:{$member->id}");
         $this->leadStepsBack($actor);
+        $this->teamCatchUp();
 
         return $member;
+    }
+
+    /**
+     * Give a new factory the team of a template: the lead and each member run on the template's runtime and model, each member is added with its lane and prompt, and the coding tools the
+     * template names are switched on for it. A person chose the template, and that choice is the approval for those tools, so
+     * an agent cannot start a factory from one. Only a factory with no members yet can take a template.
+     *
+     * @return list<Agent>
+     */
+    public function templateApply(Actor $actor, string $key): array
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person starts a factory from a template.');
+        }
+        $template = FactoryTemplates::get($key) ?? throw new OperationException('invalid', 'Unknown template. Use one of: '.implode(', ', array_keys(FactoryTemplates::all())).'.');
+        if ($this->factory->agents()->where('role', Agent::MEMBER)->exists()) {
+            throw new OperationException('invalid', 'This factory already has a team.');
+        }
+
+        // The whole team runs on the template's runtime and model. A model name belongs to one runtime, so no provider is kept.
+        $runs = ['runtime' => $template['runtime'], 'provider' => null, 'model' => $template['model']];
+        $lead = $this->factory->lead();
+        $lead && $this->agentSettingsUpdate($actor, $lead, $runs);
+
+        $members = [];
+        foreach ($template['members'] as $spec) {
+            $member = $this->teamAdd($actor, array_intersect_key($spec, array_flip(['name', 'lane', 'instructions', 'preset'])));
+            $this->teamUpdate($actor, $member, $runs + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
+            $members[] = $member;
+        }
+
+        $this->factory->update(['settings' => (array) $this->factory->settings + ['template' => $key]]);
+        $this->record($actor, 'factory.template', "Started from the {$template['name']} template: ".implode(', ', array_map(fn (Agent $m): string => $m->name, $members)));
+
+        return $members;
     }
 
     /**
@@ -672,6 +821,43 @@ final class FactoryOperations
         $this->record($actor, 'team.status', "{$agent->handle} is {$state}".($text === '' ? '' : ": {$text}"), "agent:{$agent->id}");
 
         return $agent;
+    }
+
+    /**
+     * The lead stops what a member is answering now. The member's turn ends at its next step, like a person pressing Stop,
+     * and what it already saved is kept. Nothing happens when the member is not answering.
+     *
+     * @return array{member: string, stopped: int}
+     */
+    public function teamInterrupt(Actor $actor, Agent $member): array
+    {
+        $this->ownAgent($member);
+        if ($actor->isAgent() && ! $actor->agent?->isLead()) {
+            throw new OperationException('denied', 'Only the team lead can interrupt a member.');
+        }
+        if ($member->isLead()) {
+            throw new OperationException('invalid', 'The lead cannot be interrupted this way. A person stops the lead with Stop.');
+        }
+
+        $stopped = Conversation::query()->where('factory_id', $this->factory->id)->where('agent_id', $member->id)->where('turn_status', 'thinking')->update(['turn_status' => 'stopping']);
+        $stopped && $this->record($actor, 'team.interrupted', "{$member->handle} was interrupted", "agent:{$member->id}");
+
+        return ['member' => $member->handle, 'stopped' => $stopped];
+    }
+
+    /**
+     * The lead catches up on the team every so often by itself, so a person does not have to ask. It is a scheduled job like
+     * any other, which the person can see, slow down or switch off in Settings, Cron. It is made once, when the team gets
+     * its first member, and never again if the person deletes it.
+     */
+    public function teamCatchUp(): ?CronJob
+    {
+        $config = (array) config('factory.team.catch_up');
+        if (! ($config['enabled'] ?? false) || $this->factory->agents()->where('role', Agent::MEMBER)->count() !== 1 || $this->factory->cronJobs()->where('name', $config['name'])->exists()) {
+            return null;
+        }
+
+        return $this->cronCreate(Actor::system(), ['name' => $config['name'], 'schedule' => $config['schedule'], 'prompt' => $config['prompt'], 'enabled' => true]);
     }
 
     /**

@@ -15,9 +15,6 @@ use App\Operations\TeamRooms;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\Recovery;
 use App\Support\AgentPresets;
-use App\Tools\ToolContext;
-use App\Tools\ToolExecutor;
-use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -25,20 +22,6 @@ use Laravel\Ai\Models\ConversationMessage;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
-
-/** A factory whose owner is $user, with the lead a new factory gets. */
-function teamFactory(User $user): FactoryInstance
-{
-    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $user), 'project')->create();
-    $factory->createDefaultAgent()->update(['name' => 'Lead', 'provider' => 'ollama', 'model' => 'test']);
-
-    return $factory;
-}
-
-function callTool(string $tool, Agent $agent, array $input, ?Conversation $conversation = null, ?User $user = null): array
-{
-    return app(ToolExecutor::class)->execute(ToolRegistry::find($tool), new ToolContext($agent->factoryInstance, $agent, $conversation, $user), $input);
-}
 
 test('the first agent of a factory is its lead and later agents are numbered members', function () {
     $factory = teamFactory(User::factory()->create());

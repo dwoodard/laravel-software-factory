@@ -11,7 +11,9 @@ use App\Models\Page;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
+use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use App\Operations\TeamRooms;
 use App\Services\Activity;
 use App\Services\Compaction;
@@ -19,6 +21,7 @@ use App\Services\Cost;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
 use App\Support\Evidence;
+use App\Support\FactoryTemplates;
 use App\Support\MessagePresenter;
 use App\Support\SelectedAgent;
 use Cron\CronExpression;
@@ -30,6 +33,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Laravel\Ai\Models\ConversationMessage;
@@ -50,6 +54,8 @@ class FactoryController extends Controller
                 ])->values(),
             ])->values(),
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values(),
+            // Teams a factory can start from, besides a lead alone.
+            'templates' => collect(FactoryTemplates::all())->map(fn (array $t, string $key) => ['key' => $key, 'name' => $t['name'], 'description' => $t['description']])->values(),
         ]);
     }
 
@@ -61,8 +67,10 @@ class FactoryController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'mission' => ['nullable', 'string', 'max:2000'],
             'preset' => ['nullable', Rule::in(array_keys(AgentPresets::all()))],
+            'template' => ['nullable', Rule::in(array_keys(FactoryTemplates::all()))],
         ]);
         $preset = $data['preset'] ?? null;
+        $template = $data['template'] ?? null;
         $from = $preset ? AgentPresets::get($preset) : null;
 
         // Two factories in a project may share a name, so the slug gets a number when it is taken.
@@ -73,12 +81,19 @@ class FactoryController extends Controller
 
         $factory = $project->factories()->create([
             'name' => $data['name'], 'slug' => $slug,
-            'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? null),
+            'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? ($template ? FactoryTemplates::get($template)['mission'] : null)),
             'lifecycle' => $from['lifecycle'] ?? 'persistent',
             'settings' => $preset ? ['preset' => $preset] : null,
         ]);
         $factory->createDefaultAgent($preset);
         Activity::record($factory, 'factory.created', "Factory created: {$factory->name}", $request->user());
+        if ($template) {
+            try {
+                FactoryOperations::for($factory)->templateApply(Actor::human($request->user()), $template);
+            } catch (OperationException $e) {
+                throw ValidationException::withMessages(['template' => $e->getMessage()]);
+            }
+        }
 
         return redirect()->route('factory.show', $factory->uuid);
     }
@@ -97,6 +112,15 @@ class FactoryController extends Controller
     {
         return ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
             'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
+        ])->values()->all();
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public static function decisionsPayload(FactoryInstance $factory, bool $pendingOnly = false): array
+    {
+        return $factory->decisions()->when($pendingOnly, fn ($q) => $q->where('status', 'pending'))->with('agent:id,name,handle')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($d) => [
+            'id' => $d->id, 'status' => $d->status, 'question' => $d->question, 'options' => $d->options ?? [], 'answer' => $d->answer,
+            'asked_by' => $d->agent?->name, 'created_at' => $d->created_at?->toIso8601String(),
         ])->values()->all();
     }
 
@@ -149,7 +173,7 @@ class FactoryController extends Controller
         $item = $request->query('item') ? $items->firstWhere('id', (int) $request->query('item')) : null;
 
         return Inertia::render('factories/Show', [
-            'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name],
+            'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name, 'template' => data_get($factory->settings, 'template')],
             'agent' => $agent ? self::agentSummary($agent) : null,
             'team' => $team->map(fn (Agent $a) => [
                 'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane,
@@ -185,6 +209,9 @@ class FactoryController extends Controller
             'nextJob' => $next ? ['name' => $next['name'], 'at' => $next['next_run_at']] : null,
             'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by, 'evidence' => $page->evidence ? $page->evidence + ['summary' => Evidence::summary($page->evidence)] : null] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
+            // Questions agents are waiting on. The agent pane shows them where the person is looking.
+            'decisions' => self::decisionsPayload($factory, true),
+            'pendingDecisions' => $factory->decisions()->where('status', 'pending')->count(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme($agent),
             'active' => $all->contains(fn (Conversation $c) => in_array($c->turn_status, ['thinking', 'stopping'], true))

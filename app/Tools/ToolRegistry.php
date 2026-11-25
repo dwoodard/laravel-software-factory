@@ -26,6 +26,8 @@ use App\Tools\Platform\Settings\UpdateSettings;
 use App\Tools\Platform\Subagents\DelegateTask;
 use App\Tools\Platform\Subagents\GetSubagentRun;
 use App\Tools\Platform\Team\AddTeamMember;
+use App\Tools\Platform\Team\AskPerson;
+use App\Tools\Platform\Team\InterruptMember;
 use App\Tools\Platform\Team\ListTeam;
 use App\Tools\Platform\Team\RemoveTeamMember;
 use App\Tools\Platform\Team\TeamRead;
@@ -45,10 +47,10 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class];
 
     /** Tools for changing the team. A new factory gives them to its lead only, and the operations refuse a member that calls them. Every agent can message the team. */
-    public const TEAM = ['list_team', 'add_team_member', 'update_team_member', 'remove_team_member'];
+    public const TEAM = ['list_team', 'add_team_member', 'update_team_member', 'remove_team_member', 'interrupt_member'];
 
     /**
      * Tools that change code or run commands. No agent starts with them: a person switches each one on in Settings,

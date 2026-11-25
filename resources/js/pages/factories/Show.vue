@@ -25,6 +25,7 @@ import type {
     Conversation,
     ConversationSummary,
     CostToday,
+    DecisionView,
     FactorySummary,
     MemberPreset,
     PageNode,
@@ -59,6 +60,8 @@ const props = defineProps<{
     pages: PageNode[];
     page: PageView | null;
     pendingApprovals: number;
+    pendingDecisions: number;
+    decisions: DecisionView[];
     context: ContextInfo | null;
     theme: string;
     active: boolean;
@@ -89,8 +92,7 @@ const columns = computed(() => {
     if (!panels.value.focus) {
         if (panels.value.list && panels.value.agent)
             return `minmax(0,min(${split.value}px, calc(100% - ${SIZE_LIMITS.agent.min + 6}px))) 6px minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
-        if (panels.value.agent)
-            return `minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
+        if (panels.value.agent) return `minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
         return 'minmax(0,1fr)';
     }
 
@@ -119,6 +121,8 @@ const liveProps = () => [
     'pages',
     'page',
     'pendingApprovals',
+    'pendingDecisions',
+    'decisions',
     'context',
     'theme',
     'active',
@@ -146,20 +150,29 @@ useIntervalFn(
         refresh(),
     5000,
 );
-// When a new approval appears, say so and offer to go straight to it.
+// Approvals and questions both wait for a person, in the same place, so they are counted together.
+const waiting = computed(
+    () => props.pendingApprovals + props.pendingDecisions,
+);
+// Approvals are decided in Settings. A question is answered in the agent pane, so that is shown instead.
+const reviewWaiting = () =>
+    props.pendingApprovals
+        ? openSettings('approvals')
+        : (panels.value.agent = true);
+// When a new approval or question appears, say so and offer to go straight to it.
 watch(
-    () => props.pendingApprovals,
+    waiting,
     (now, before) => {
         if (now > before) {
             toast.warning(
                 now === 1
-                    ? 'An agent is waiting for your approval'
-                    : `${now} approvals are waiting for you`,
+                    ? 'An agent is waiting for you'
+                    : `${now} requests are waiting for you`,
                 {
                     duration: 20000,
                     action: {
                         label: 'Review',
-                        onClick: () => openSettings('approvals'),
+                        onClick: reviewWaiting,
                     },
                 },
             );
@@ -200,6 +213,8 @@ const palette = useCommandPalette();
 
 // The team switcher. Switching keeps the open page or work item and shows the other agent's conversations.
 const teamOpen = ref(false);
+// True while the backtick is held down after opening the switcher, so releasing it jumps to the highlighted agent.
+const teamHeld = ref(false);
 const switchAgent = (handle: string) =>
     router.get(base.value, {
         m: handle,
@@ -358,8 +373,10 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     )
         return;
 
-    if (e.key === '`' || e.key === '~') teamOpen.value = true;
-    else if (e.key === '[') panels.value.list = !panels.value.list;
+    if (e.key === '`' || e.key === '~') {
+        teamOpen.value = true;
+        teamHeld.value = !e.repeat;
+    } else if (e.key === '[') panels.value.list = !panels.value.list;
     else if (e.key === '\\') panels.value.focus = !panels.value.focus;
     else if (e.key === ']') panels.value.agent = !panels.value.agent;
     else if (e.key === "'")
@@ -396,6 +413,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <span class="flex min-w-0 items-center gap-3">
                 <TeamSwitcher
                     v-model:open="teamOpen"
+                    v-model:held="teamHeld"
                     :base="base"
                     :factory-name="factory.name"
                     :team="team"
@@ -457,14 +475,11 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     >{{ costLabel(cost.total, cost.unpriced_tokens) }}</span
                 >
                 <button
-                    v-if="pendingApprovals"
+                    v-if="waiting"
                     class="font-medium text-amber-600 underline"
-                    @click="openSettings('approvals')"
+                    @click="reviewWaiting"
                 >
-                    {{ pendingApprovals }} approval{{
-                        pendingApprovals > 1 ? 's' : ''
-                    }}
-                    waiting
+                    {{ waiting }} waiting for you
                 </button>
                 <button class="underline" @click="palette.show()">
                     Commands (⌘K)
@@ -548,6 +563,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :errors="errors"
                     :context="context"
                     :can-manage="can.manage"
+                    :decisions="decisions"
                 />
             </template>
         </div>

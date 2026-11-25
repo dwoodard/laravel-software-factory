@@ -170,6 +170,12 @@ final class FactoryInstance extends Model implements ProjectScoped
         return $this->hasMany(FactoryEvent::class, 'factory_id');
     }
 
+    /** @return HasMany<Decision, $this> */
+    public function decisions(): HasMany
+    {
+        return $this->hasMany(Decision::class, 'factory_id');
+    }
+
     /** @return HasMany<CronJob, $this> */
     public function cronJobs(): HasMany
     {

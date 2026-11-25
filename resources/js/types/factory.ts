@@ -5,6 +5,8 @@ export type FactorySummary = {
     lifecycle: string;
     status: string;
     project: string;
+    /** The template the factory started from, when it did. */
+    template?: string | null;
 };
 
 /** One agent on a factory's team, as the switcher shows it. */
@@ -295,6 +297,16 @@ export type ApprovalView = {
     summary: string | null;
     action: Record<string, unknown> | null;
     work_item: string | null;
+    created_at: string | null;
+};
+
+export type DecisionView = {
+    id: number;
+    status: string;
+    question: string;
+    options: string[];
+    answer: string | null;
+    asked_by: string | null;
     created_at: string | null;
 };
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ago } from '@/lib/time';
+import { useEventListener } from '@vueuse/core';
 import { router } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
@@ -17,6 +18,8 @@ import { plainTitle } from '@/lib/markdown';
 import type { MemberPreset, TeamMember } from '@/types/factory';
 
 const open = defineModel<boolean>('open', { required: true });
+// Set by the page when the switcher was opened by pressing the backtick. Cleared once the key is released.
+const held = defineModel<boolean>('held', { default: false });
 
 const props = defineProps<{
     base: string;
@@ -79,6 +82,14 @@ watch(open, (isOpen) => {
     void nextTick(() => cards.value[at.value]?.focus());
 });
 
+// Releasing the backtick that opened the switcher selects the highlighted agent, like an app switcher.
+useEventListener(window, 'keyup', (e: KeyboardEvent) => {
+    if (!held.value || e.code !== 'Backquote') return;
+    held.value = false;
+    if (open.value) pick(at.value);
+});
+watch(open, (isOpen) => !isOpen && (held.value = false));
+
 const move = (by: number) => {
     at.value = (at.value + by + props.team.length) % props.team.length;
     cards.value[at.value]?.focus();
@@ -106,8 +117,10 @@ function onKey(e: KeyboardEvent) {
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
     else if (e.key === 'Enter') pick(at.value);
     else if (/^[1-9]$/.test(e.key)) pick(Number(e.key) - 1);
-    else if (e.key === '`' || e.key === '~') open.value = false;
-    else return;
+    else if (e.key === '`' || e.key === '~') {
+        // Holding the key repeats it. Only a fresh press closes.
+        if (!e.repeat) open.value = false;
+    } else return;
 
     e.preventDefault();
 }
@@ -205,6 +218,11 @@ const add = () =>
                         open an agent</template
                     >
                     <kbd class="rounded border px-1 font-mono">Esc</kbd> close
+                    <span class="text-muted-foreground/80"
+                        >Hold
+                        <kbd class="rounded border px-1 font-mono">`</kbd>,
+                        move, release to switch</span
+                    >
                 </DialogDescription>
             </div>
 

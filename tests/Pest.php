@@ -1,7 +1,13 @@
 <?php
 
+use App\Models\Agent;
+use App\Models\Conversation;
+use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
+use App\Tools\ToolContext;
+use App\Tools\ToolExecutor;
+use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -15,6 +21,23 @@ function grant(Project $project, ?User $user = null, string $role = 'owner'): Pr
     $project->members()->syncWithoutDetaching([($user ?? auth()->user())->id => ['role' => $role]]);
 
     return $project;
+}
+
+// Helpers more than one test file uses live here: a helper defined in one test file is missing when a parallel run
+// puts another file that needs it in a different process.
+
+/** A factory whose owner is $user, with the lead a new factory gets. */
+function teamFactory(User $user): FactoryInstance
+{
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $user), 'project')->create();
+    $factory->createDefaultAgent()->update(['name' => 'Lead', 'provider' => 'ollama', 'model' => 'test']);
+
+    return $factory;
+}
+
+function callTool(string $tool, Agent $agent, array $input, ?Conversation $conversation = null, ?User $user = null): array
+{
+    return app(ToolExecutor::class)->execute(ToolRegistry::find($tool), new ToolContext($agent->factoryInstance, $agent, $conversation, $user), $input);
 }
 
 /** A throwaway git repository with ordinary files, secrets, a binary file and a symlink that points outside. */

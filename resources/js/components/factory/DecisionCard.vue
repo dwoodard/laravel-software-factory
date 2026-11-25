@@ -1,0 +1,93 @@
+<script setup lang="ts">
+import { router } from '@inertiajs/vue3';
+import { ref } from 'vue';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import type { DecisionView } from '@/types/factory';
+
+// A question an agent put to the person. One click on an option answers it, or the person writes their own answer.
+// The answer goes to the agent as a message, and the card stays as a record in Settings, Approvals.
+const props = defineProps<{
+    base: string;
+    decision: DecisionView;
+    canManage?: boolean;
+}>();
+const emit = defineEmits<{ changed: [] }>();
+
+const own = ref('');
+const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
+    router.post(`${props.base}/decisions/${props.decision.id}/${path}`, data, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            own.value = '';
+            emit('changed');
+        },
+    });
+</script>
+
+<template>
+    <section
+        class="rounded-md border border-amber-500/50 p-3 text-sm"
+        :class="{ 'opacity-70': decision.status !== 'pending' }"
+        :data-testid="`decision-${decision.id}`"
+    >
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-muted-foreground"
+                >Question from {{ decision.asked_by ?? 'an agent' }}</span
+            >
+            <Badge variant="secondary">{{ decision.status }}</Badge>
+        </div>
+        <p class="mt-1 font-medium">{{ decision.question }}</p>
+        <p
+            v-if="decision.status === 'answered'"
+            class="mt-1 text-xs text-muted-foreground"
+        >
+            Answered: {{ decision.answer }}
+        </p>
+        <template v-if="decision.status === 'pending'">
+            <div v-if="decision.options.length" class="mt-2 flex flex-wrap gap-2">
+                <Button
+                    v-for="o in decision.options"
+                    :key="o"
+                    size="sm"
+                    variant="outline"
+                    :disabled="!canManage"
+                    @click="send('answer', { answer: o })"
+                    >{{ o }}</Button
+                >
+            </div>
+            <form
+                class="mt-2 flex gap-2"
+                @submit.prevent="send('answer', { answer: own })"
+            >
+                <input
+                    v-model="own"
+                    type="text"
+                    maxlength="2000"
+                    :placeholder="
+                        decision.options.length
+                            ? 'Other: write your own answer'
+                            : 'Write your answer'
+                    "
+                    :aria-label="`Answer question ${decision.id}`"
+                    class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs"
+                />
+                <Button
+                    type="submit"
+                    size="sm"
+                    :disabled="!canManage || !own.trim()"
+                    >Send</Button
+                >
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    :disabled="!canManage"
+                    @click="send('dismiss')"
+                    >Dismiss</Button
+                >
+            </form>
+        </template>
+    </section>
+</template>

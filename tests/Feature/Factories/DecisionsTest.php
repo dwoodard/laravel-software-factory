@@ -1,0 +1,183 @@
+<?php
+
+use App\Jobs\ReplyToConversation;
+use App\Jobs\TellDecisionAsker;
+use App\Models\Conversation;
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
+use App\Tools\ToolContext;
+use App\Tools\ToolExecutor;
+use App\Tools\ToolRegistry;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+function decisionFactory(): array
+{
+    $owner = User::factory()->create(['name' => 'Ada']);
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $owner), 'project')->create();
+    $factory->createDefaultAgent()->update(['name' => 'Lead', 'provider' => 'ollama', 'model' => 'test']);
+
+    return [$owner, $factory];
+}
+
+function askPerson(FactoryInstance $factory, $agent, array $input, ?Conversation $conversation = null): array
+{
+    return app(ToolExecutor::class)->execute(ToolRegistry::find('ask_person'), new ToolContext($factory, $agent, $conversation), $input);
+}
+
+test('an agent asks a person a question, and it waits on the factory page', function () {
+    [$owner, $factory] = decisionFactory();
+
+    $asked = askPerson($factory, $factory->lead(), ['question' => 'Which database?', 'options' => ['Postgres', 'MySQL', 'Postgres', ' ']]);
+
+    expect($asked['status'])->toBe('pending');
+    $decision = $factory->decisions()->first();
+    expect($decision->options)->toBe(['Postgres', 'MySQL'])->and($decision->status)->toBe('pending')
+        ->and($factory->events()->where('kind', 'decision.asked')->count())->toBe(1);
+
+    // It reaches the page the person is looking at, so the agent pane can show it: they do not have to open Settings.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingDecisions', 1)
+        ->where('decisions.0.question', 'Which database?')->where('decisions.0.options', ['Postgres', 'MySQL'])->where('decisions.0.asked_by', 'Lead'));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")
+        ->assertJsonPath('decisions.0.question', 'Which database?')->assertJsonPath('decisions.0.asked_by', 'Lead');
+});
+
+test('an agent cannot have more questions waiting than the limit', function () {
+    [, $factory] = decisionFactory();
+    config(['factory.decisions.max_pending_per_agent' => 2]);
+
+    askPerson($factory, $factory->lead(), ['question' => 'One?']);
+    askPerson($factory, $factory->lead(), ['question' => 'Two?']);
+    $refused = askPerson($factory, $factory->lead(), ['question' => 'Three?']);
+
+    expect($refused['error'])->toContain('2 questions waiting')->and($factory->decisions()->count())->toBe(2);
+});
+
+test('a person answers with an option or their own words, once, and the asking conversation is told', function () {
+    Queue::fake([ReplyToConversation::class, TellDecisionAsker::class]);
+    [$owner, $factory] = decisionFactory();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    askPerson($factory, $factory->lead(), ['question' => 'Which database?', 'options' => ['Postgres', 'MySQL']], $conversation);
+    $decision = $factory->decisions()->first();
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/answer", ['answer' => 'Postgres'])->assertSessionHasNoErrors();
+
+    expect($decision->fresh()->status)->toBe('answered')->and($decision->fresh()->answer)->toBe('Postgres')->and($decision->fresh()->answered_by_user_id)->toBe($owner->id);
+    // Once answered it leaves the pane, and stays in Settings as a record.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingDecisions', 0)->where('decisions', []));
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('decisions.0.answer', 'Postgres');
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => $job->conversationId === $conversation->id
+        && str_contains($job->message, "question {$decision->id}") && str_contains($job->message, 'Which database?') && str_contains($job->message, 'Postgres'));
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/answer", ['answer' => 'MySQL'])->assertSessionHasErrors('decision');
+    expect($decision->fresh()->answer)->toBe('Postgres');
+});
+
+test('a person who is not on the project cannot answer, and an empty answer is refused', function () {
+    [$owner, $factory] = decisionFactory();
+    askPerson($factory, $factory->lead(), ['question' => 'Which database?']);
+    $decision = $factory->decisions()->first();
+
+    $this->actingAs(User::factory()->create())->post("/factories/{$factory->uuid}/decisions/{$decision->id}/answer", ['answer' => 'Postgres'])->assertNotFound();
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/answer", ['answer' => '   '])->assertSessionHasErrors('answer');
+    expect($decision->fresh()->status)->toBe('pending');
+});
+
+test('a dismissed question tells the agent not to ask it again, and an agent cannot answer for the person', function () {
+    Queue::fake([ReplyToConversation::class]);
+    [$owner, $factory] = decisionFactory();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    askPerson($factory, $factory->lead(), ['question' => 'Which database?'], $conversation);
+    $decision = $factory->decisions()->first();
+
+    expect(fn () => FactoryOperations::for($factory)->decisionAnswer(Actor::agent($factory->lead()), $decision, 'Postgres'))->toThrow(OperationException::class);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/dismiss")->assertSessionHasNoErrors();
+
+    expect($decision->fresh()->status)->toBe('dismissed');
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => str_contains($job->message, 'dismissed') && str_contains($job->message, 'Do not ask it again'));
+});
+
+test('an answer that arrives while the agent is still answering is delivered when that ends', function () {
+    Queue::fake([ReplyToConversation::class, TellDecisionAsker::class]);
+    [$owner, $factory] = decisionFactory();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    askPerson($factory, $factory->lead(), ['question' => 'Which database?'], $conversation);
+    $decision = $factory->decisions()->first();
+    $conversation->update(['turn_status' => 'thinking']);
+
+    FactoryOperations::for($factory)->decisionAnswer(Actor::human($owner), $decision, 'Postgres');
+
+    Queue::assertPushed(TellDecisionAsker::class, fn (TellDecisionAsker $job) => $job->decisionId === $decision->id);
+    Queue::assertNotPushed(ReplyToConversation::class);
+
+    $conversation->update(['turn_status' => 'idle']);
+    (new TellDecisionAsker($decision->id, $owner->id))->handle();
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => str_contains($job->message, 'Postgres'));
+});
+
+test('the lead interrupts a member that is answering, and nobody else can', function () {
+    [$owner, $factory] = decisionFactory();
+    $lead = $factory->lead();
+    $ops = FactoryOperations::for($factory);
+    $member = $ops->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    $busy = $factory->conversations()->create(['agent_id' => $member->id, 'started_by_user_id' => $owner->id, 'title' => 'Work', 'turn_status' => 'thinking']);
+
+    $run = fn ($agent, string $handle) => app(ToolExecutor::class)->execute(ToolRegistry::find('interrupt_member'), new ToolContext($factory, $agent), ['member' => $handle]);
+
+    $refused = $run($member, $member->handle);
+    expect($refused['error'])->toContain('not enabled')->and($busy->fresh()->turn_status)->toBe('thinking');
+
+    $done = $run($lead, $member->handle);
+    expect($done)->toBe(['member' => $member->handle, 'stopped' => 1])->and($busy->fresh()->turn_status)->toBe('stopping')
+        ->and($factory->events()->where('kind', 'team.interrupted')->count())->toBe(1);
+
+    expect($run($lead, $member->handle))->toBe(['member' => $member->handle, 'stopped' => 0]);
+    expect($run($lead, 'lead')['error'])->toContain('cannot be interrupted');
+});
+
+test('the tool that interrupts is the lead\'s alone: a member is never given it', function () {
+    [$owner, $factory] = decisionFactory();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+
+    expect($factory->lead()->tools()->where('name', 'interrupt_member')->wherePivot('enabled', true)->exists())->toBeTrue()
+        ->and($member->tools()->where('name', 'interrupt_member')->exists())->toBeFalse()
+        ->and($member->tools()->where('name', 'ask_person')->wherePivot('enabled', true)->exists())->toBeTrue();
+});
+
+test('the lead gets a catch-up job when its team gets its first member, once', function () {
+    [$owner, $factory] = decisionFactory();
+    $ops = FactoryOperations::for($factory);
+    expect($factory->cronJobs()->count())->toBe(0);
+
+    $ops->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+    $job = $factory->cronJobs()->first();
+    expect($factory->cronJobs()->count())->toBe(1)->and($job->name)->toBe('Team catch-up')->and($job->enabled)->toBeTrue()
+        ->and($job->schedule)->toBe('*/10 * * * *')->and($job->prompt)->toContain('team_read')->and($job->prompt)->toContain('ask_person');
+    // The status line counts down to it, so the person can see the team is looked after.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('nextJob.name', 'Team catch-up')->has('nextJob.at'));
+
+    // A second member does not add another, and a person who deleted the job is not given it back.
+    $ops->teamAdd(Actor::human($owner), ['name' => 'Tests', 'lane' => 'Writes the tests.']);
+    expect($factory->cronJobs()->count())->toBe(1);
+    $job->delete();
+    $ops->teamAdd(Actor::human($owner), ['name' => 'Ops', 'lane' => 'Runs things.']);
+    expect($factory->cronJobs()->count())->toBe(0);
+});
+
+test('the catch-up job can be switched off in the configuration', function () {
+    config(['factory.team.catch_up.enabled' => false]);
+    [$owner, $factory] = decisionFactory();
+
+    FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
+
+    expect($factory->cronJobs()->count())->toBe(0);
+});

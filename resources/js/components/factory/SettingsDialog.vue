@@ -5,6 +5,7 @@ import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
+import DecisionCard from '@/components/factory/DecisionCard.vue';
 import ContextMarkers from '@/components/factory/ContextMarkers.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
@@ -25,6 +26,7 @@ import { ago } from '@/lib/time';
 import type {
     ActivityView,
     ApprovalView,
+    DecisionView,
     CronView,
     JobView,
     PreferenceView,
@@ -63,6 +65,7 @@ const props = defineProps<{
     contextTokens?: number | null;
     theme: string;
     approvals?: ApprovalView[];
+    decisions?: DecisionView[];
     activity?: ActivityView[];
     usage?: Record<string, UsageRow[]>;
     traces?: TraceTurn[];
@@ -1992,12 +1995,24 @@ const err = (key: string) => props.errors[key];
 
                     <!-- Approvals -->
                     <div v-else-if="tab === 'approvals'" class="space-y-3">
+                        <DecisionCard
+                            v-for="d in decisions ?? []"
+                            :key="`decision-${d.id}`"
+                            :base="base ?? ''"
+                            :decision="d"
+                            :can-manage="canManage"
+                            @changed="emit('refresh')"
+                        />
                         <p
-                            v-if="!(approvals ?? []).length"
+                            v-if="
+                                !(approvals ?? []).length &&
+                                !(decisions ?? []).length
+                            "
                             class="text-muted-foreground"
                         >
-                            No approval requests. Requests appear when a
-                            workflow step needs a human decision.
+                            Nothing is waiting for you. Approvals appear when an
+                            agent needs a go-ahead, and questions when it needs
+                            your answer.
                         </p>
                         <article
                             v-for="a in approvals ?? []"

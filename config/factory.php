@@ -55,6 +55,19 @@ return [
         'max_messages_per_hour' => (int) env('FACTORY_TEAM_MAX_MESSAGES', 120),
         // Switched off for the lead when its team gets its first member, so the work goes to the members. A person can switch them back on in Settings, Tools.
         'lead_gives_up' => ['list_files', 'read_file', 'search_files', 'delegate_task', 'get_subagent_run'],
+        // A scheduled job the lead gets when its team gets its first member: it catches up on the team's conversations and
+        // acts only on what needs it. Each run is a turn of the lead's model, so a person can slow it down or switch it off
+        // in Settings, Cron, or here.
+        'catch_up' => [
+            'enabled' => (bool) env('FACTORY_TEAM_CATCH_UP', true),
+            'name' => 'Team catch-up',
+            'schedule' => env('FACTORY_TEAM_CATCH_UP_SCHEDULE', '*/10 * * * *'),
+            'prompt' => 'Catch up on the team. Call team_read to see the conversations you are in and what you have not read. Act only on what needs you: answer the person, unblock a member, or ask the person with ask_person when only they can decide. Do not start new work. When nothing needs you, answer "Nothing new." and end your turn.',
+        ],
+    ],
+    // How many questions one agent may have waiting for a person at once, so an agent that loops cannot flood the person.
+    'decisions' => [
+        'max_pending_per_agent' => (int) env('FACTORY_DECISIONS_MAX_PENDING', 5),
     ],
     // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
     'codex' => [
@@ -78,7 +91,7 @@ return [
         ['[', 'Show or hide the resources pane'],
         ['\\', 'Show or hide the focus pane'],
         [']', 'Show or hide the agent pane'],
-        ['`', 'Open the agent team: switch agents or add a member'],
+        ['`', 'Open the agent team: switch agents or add a member. Hold it, press the arrow keys, and release to jump to that agent'],
         ['1 to 9', 'Open the Nth page'],
         ["'", 'Close the open page or work item'],
         ['/', 'Go to the message box'],

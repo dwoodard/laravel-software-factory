@@ -223,6 +223,8 @@ final class MessagePresenter
             'team_read' => isset($r['conversations']) ? $plural($n('conversations'), 'conversation') : $s('conversation').', '.$plural($n('messages'), 'message'),
             'update_team_member' => 'changed '.$s('member').': '.(implode(', ', [...(array) ($r['updated'] ?? []), ...array_map(fn ($t) => '+'.$t, (array) ($r['tools_on'] ?? [])), ...array_map(fn ($t) => '-'.$t, (array) ($r['tools_off'] ?? []))]) ?: 'nothing'),
             'remove_team_member' => 'removed '.$s('removed'),
+            'interrupt_member' => $n('stopped') ? 'stopped '.$s('member') : $s('member').' was not answering',
+            'ask_person' => 'asked the person (question '.$s('decision_id').')',
             'set_theme' => $s('theme'),
             'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
             'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),

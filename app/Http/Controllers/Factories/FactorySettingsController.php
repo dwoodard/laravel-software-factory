@@ -102,6 +102,7 @@ class FactorySettingsController extends Controller
             'preferences' => FactoryOperations::for($factory)->preferences()->map(fn (Preference $p) => ['id' => $p->id, 'text' => $p->text, 'by' => $p->created_by])->values(),
             'jobs' => self::jobsPayload($factory),
             'approvals' => FactoryController::approvalsPayload($factory),
+            'decisions' => FactoryController::decisionsPayload($factory),
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),

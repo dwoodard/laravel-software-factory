@@ -88,6 +88,8 @@ test('an agent is told the workspace hotkeys with its settings, and every page c
 });
 
 test('a team card shows what the agent turns out: conversations for the lead, its own pages for a member', function () {
+    // The lead's catch-up job would be one more job here: it has its own test.
+    config(['factory.team.catch_up.enabled' => false]);
     [$owner, $factory] = workspaceFactory();
     $ops = FactoryOperations::for($factory);
     $member = $ops->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);

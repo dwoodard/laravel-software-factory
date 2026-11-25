@@ -13,6 +13,7 @@ import type {
     ApprovalView,
     ContextInfo,
     CronView,
+    DecisionView,
     JobView,
     PreferenceView,
     RoomSummary,
@@ -39,6 +40,7 @@ type Bundle = {
     };
     jobs: JobView[];
     approvals: ApprovalView[];
+    decisions: DecisionView[];
     activity: ActivityView[];
     usage: Record<string, UsageRow[]>;
     traces: TraceTurn[];
@@ -236,6 +238,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :conversation-id="openConversation"
         :context-tokens="contextTokens"
         :approvals="bundle?.approvals"
+        :decisions="bundle?.decisions"
         :activity="bundle?.activity"
         :usage="bundle?.usage"
         :traces="bundle?.traces"

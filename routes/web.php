@@ -3,6 +3,7 @@
 use App\Http\Controllers\Factories\ApprovalController;
 use App\Http\Controllers\Factories\ConversationController;
 use App\Http\Controllers\Factories\CronController;
+use App\Http\Controllers\Factories\DecisionController;
 use App\Http\Controllers\Factories\FactoryController;
 use App\Http\Controllers\Factories\FactorySettingsController;
 use App\Http\Controllers\Factories\ImageController;
@@ -50,6 +51,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('models', [FactorySettingsController::class, 'models'])->name('factory.models');
         Route::get('runtime-status', [FactorySettingsController::class, 'runtimeStatus'])->name('factory.runtime-status');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('factory.approvals.decide');
+        Route::post('decisions/{decision}/answer', [DecisionController::class, 'answer'])->whereNumber('decision')->name('factory.decisions.answer');
+        Route::post('decisions/{decision}/dismiss', [DecisionController::class, 'dismiss'])->whereNumber('decision')->name('factory.decisions.dismiss');
         Route::post('subagents/{subagent_run}/cancel', [SubagentController::class, 'cancel'])->name('factory.subagents.cancel');
         Route::post('cron', [CronController::class, 'store'])->name('factory.cron.store');
         Route::patch('cron/{cron_job}', [CronController::class, 'update'])->name('factory.cron.update');

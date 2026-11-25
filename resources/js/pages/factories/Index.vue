@@ -33,17 +33,21 @@ type ProjectGroup = {
     factories: FactoryCard[];
 };
 
+type TemplateOption = { key: string; name: string; description: string };
+
 defineProps<{
     projects: ProjectGroup[];
+    /** Teams a factory can start from, besides a lead alone. */
+    templates?: TemplateOption[];
 }>();
 
 // The project a new factory is being made in. null while the form is closed.
 const creatingIn = ref<ProjectGroup | null>(null);
-const form = ref({ name: '', mission: '' });
+const form = ref({ name: '', template: '' });
 const saving = ref(false);
 
 const startCreate = (project: ProjectGroup) => {
-    form.value = { name: '', mission: '' };
+    form.value = { name: '', template: '' };
     creatingIn.value = project;
 };
 
@@ -54,7 +58,7 @@ const create = () => {
         `/projects/${creatingIn.value.id}/factories`,
         {
             name: form.value.name,
-            mission: form.value.mission || null,
+            template: form.value.template || null,
         },
         {
             onError: (errors) =>
@@ -161,8 +165,8 @@ const remove = async (factory: FactoryCard) => {
                     <DialogTitle>New factory</DialogTitle>
                     <DialogDescription
                         >In {{ creatingIn?.name }}. It starts with a lead agent,
-                        and you can add members to its team once it is
-                        open.</DialogDescription
+                        or with a ready team. You can add members to its team
+                        once it is open.</DialogDescription
                     >
                 </DialogHeader>
                 <form class="space-y-3 text-sm" @submit.prevent="create">
@@ -177,16 +181,47 @@ const remove = async (factory: FactoryCard) => {
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
-                    <label class="block"
-                        >Mission (optional)
-                        <textarea
-                            v-model="form.mission"
-                            rows="3"
-                            maxlength="2000"
-                            placeholder="What this factory is for"
-                            class="mt-1 w-full rounded-md border bg-background px-2 py-1"
-                        />
-                    </label>
+                    <fieldset v-if="templates?.length" class="space-y-1">
+                        <legend>Start from</legend>
+                        <label
+                            class="flex cursor-pointer items-start gap-2 rounded-md border p-2"
+                            :class="{ 'border-primary': !form.template }"
+                        >
+                            <input
+                                v-model="form.template"
+                                type="radio"
+                                value=""
+                                class="mt-1"
+                            />
+                            <span
+                                ><span class="font-medium">Lead only</span>
+                                <span class="block text-xs text-muted-foreground"
+                                    >One lead agent. Add members as the work
+                                    needs them.</span
+                                ></span
+                            >
+                        </label>
+                        <label
+                            v-for="t in templates"
+                            :key="t.key"
+                            class="flex cursor-pointer items-start gap-2 rounded-md border p-2"
+                            :class="{ 'border-primary': form.template === t.key }"
+                            :data-testid="`template-${t.key}`"
+                        >
+                            <input
+                                v-model="form.template"
+                                type="radio"
+                                :value="t.key"
+                                class="mt-1"
+                            />
+                            <span
+                                ><span class="font-medium">{{ t.name }}</span>
+                                <span class="block text-xs text-muted-foreground">{{
+                                    t.description
+                                }}</span></span
+                            >
+                        </label>
+                    </fieldset>
                     <div class="flex gap-2">
                         <Button
                             type="submit"

@@ -6,6 +6,7 @@ import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
+import DecisionCard from '@/components/factory/DecisionCard.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import ClampedBlock from '@/components/factory/ClampedBlock.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
@@ -24,6 +25,7 @@ import type {
     ContextInfo,
     Conversation,
     ConversationSummary,
+    DecisionView,
 } from '@/types/factory';
 
 const props = defineProps<{
@@ -34,6 +36,8 @@ const props = defineProps<{
     errors: Record<string, string>;
     context: ContextInfo | null;
     canManage?: boolean;
+    /** Questions agents have put to the person and that wait for an answer. */
+    decisions?: DecisionView[];
 }>();
 
 // While the agent is working, show a local model's load if that is what it is waiting for.
@@ -64,6 +68,23 @@ const openRoom = (ref: string) =>
         { preserveScroll: true },
     );
 const start = () => router.post(`${props.base}/conversations`);
+// An agent with no conversation yet is opened one, so the person can type at once and does not have to press New. Starting
+// again while the last conversation is still empty gives that one back, so this never piles up empty conversations.
+const opening = ref(false);
+watch(
+    () => [props.agent?.handle, props.conversation?.id, props.conversations.length] as const,
+    ([handle, current, count]) => {
+        if (!handle || current || count || !props.canManage || opening.value)
+            return;
+        opening.value = true;
+        router.post(
+            `${props.base}/conversations`,
+            {},
+            { preserveScroll: true, onFinish: () => (opening.value = false) },
+        );
+    },
+    { immediate: true },
+);
 
 const removeConversation = async () => {
     const c = props.conversation;
@@ -650,6 +671,21 @@ watch(
             >
                 The agent could not answer: {{ conversation.turn_error }}
             </p>
+        </div>
+
+        <!-- Questions the agents are waiting on, where the person is looking: not in Settings. -->
+        <div
+            v-if="decisions?.length"
+            class="max-h-[45%] space-y-2 overflow-y-auto border-t p-3"
+            data-testid="waiting-questions"
+        >
+            <DecisionCard
+                v-for="d in decisions"
+                :key="d.id"
+                :base="base"
+                :decision="d"
+                :can-manage="canManage"
+            />
         </div>
 
         <form
