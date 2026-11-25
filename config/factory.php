@@ -93,8 +93,19 @@ return [
     ],
     // What hosted models cost, in dollars per million tokens as [input, output], keyed by "provider/model" or by model.
     // Local models (Ollama, LM Studio) always cost nothing. A hosted model with no price here is shown as tokens, not dollars.
-    // Example: 'anthropic/claude-sonnet-5-5' => [3.00, 15.00]. Take the numbers from your provider's price list.
-    'prices' => [],
+    // Anthropic API list prices as of 2026-11-03. The claude-cli keys are the CLI's aliases, priced as the model each resolves to.
+    // On a Claude subscription the CLI is not billed per token, so for it these are what the same work would cost on the API.
+    // Haiku 5.5 is this price for prompts up to 100K tokens.
+    'prices' => [
+        'anthropic/claude-fable-5-2' => [8.00, 40.00],
+        'anthropic/claude-opus-5-5' => [4.00, 20.00],
+        'anthropic/claude-sonnet-5-5' => [2.00, 10.00],
+        'anthropic/claude-haiku-5-5' => [0.10, 0.50],
+        'claude-cli/fable' => [8.00, 40.00],
+        'claude-cli/opus' => [4.00, 20.00],
+        'claude-cli/sonnet' => [2.00, 10.00],
+        'claude-cli/haiku' => [0.10, 0.50],
+    ],
     // The workspace's keyboard shortcuts. One list, shown in Settings and told to an agent that asks.
     'hotkeys' => [
         ['Cmd+K', 'Command palette: jump to any page, work item, conversation or setting (Ctrl+K off macOS)'],
