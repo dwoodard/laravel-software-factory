@@ -231,7 +231,7 @@ const form = ref({
     provider: '',
     model: '',
     reasoning: '',
-    window: 8192,
+    window: 32768,
     compact: 70,
     force: 90,
     bar: 'inline',

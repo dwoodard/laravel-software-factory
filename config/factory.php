@@ -26,7 +26,7 @@ return [
     // Longer than the run timeout. A run or turn older than this with no progress is treated as interrupted.
     'stale_after_seconds' => (int) env('FACTORY_STALE_AFTER', (int) env('FACTORY_RUN_TIMEOUT', 1800) + 300),
     'requeue_pending_after_seconds' => (int) env('FACTORY_REQUEUE_PENDING_AFTER', 300),
-    'default_context_window' => (int) env('FACTORY_CONTEXT_WINDOW', 8192),
+    'default_context_window' => (int) env('FACTORY_CONTEXT_WINDOW', 32768),
     // Tools a new factory's agent may use from the start. '*' means every tool the platform ships (for now). List names to limit it.
     'default_tools' => ['*'],
     // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
