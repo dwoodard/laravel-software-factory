@@ -359,6 +359,7 @@ test('deleting a factory with a team, nested pages, runs and conversations leave
     $ops->pageCreate(Actor::human($owner), ['title' => 'Inside', 'parent_id' => $folder->id]);
     $item = $ops->workItemCreate(Actor::human($owner), ['title' => 'Item', 'conversation_id' => $mine->id]);
     $item->runs()->create(['agent_id' => $member->id, 'status' => 'completed'])->steps()->create(['step_key' => 'ai', 'type' => 'ai']);
+    $item->criteria()->create(['position' => 1, 'text' => 'Tests pass', 'kind' => 'check', 'check_name' => 'test']);
     $job = $factory->cronJobs()->create(['name' => 'Nightly', 'schedule' => '0 2 * * *', 'prompt' => 'x']);
     DB::table('factory_cron_runs')->insert(['cron_job_id' => $job->id, 'slot' => 'a']);
     $factory->subagentRuns()->create(['parent_agent_id' => $member->id, 'prompt' => 'x', 'tools' => ['list_files'], 'max_tool_calls' => 1, 'timeout_seconds' => 5]);
@@ -373,6 +374,7 @@ test('deleting a factory with a team, nested pages, runs and conversations leave
     expect(DB::table('factory_workflow_runs')->count())->toBe(0)
         ->and(DB::table('factory_step_runs')->count())->toBe(0)
         ->and(DB::table('factory_cron_runs')->count())->toBe(0)
+        ->and(DB::table('factory_work_item_criteria')->count())->toBe(0)
         ->and(FactoryInstance::query()->whereKey($keep->id)->exists())->toBeTrue()
         ->and($keep->pages()->count())->toBe(1)->and($keep->agents()->count())->toBe(1);
 

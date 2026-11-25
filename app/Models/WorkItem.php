@@ -18,6 +18,15 @@ final class WorkItem extends Model implements ProjectScoped
 
     protected $guarded = ['id'];
 
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'scope' => 'array',
+            'outcome_at' => 'datetime',
+        ];
+    }
+
     /** @return BelongsTo<FactoryInstance, $this> */
     public function factoryInstance(): BelongsTo
     {
@@ -28,6 +37,18 @@ final class WorkItem extends Model implements ProjectScoped
     public function runs(): HasMany
     {
         return $this->hasMany(WorkflowRun::class, 'work_item_id');
+    }
+
+    /** @return HasMany<Criterion, $this> */
+    public function criteria(): HasMany
+    {
+        return $this->hasMany(Criterion::class, 'work_item_id')->orderBy('position');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function specApprovedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'spec_approved_by_user_id');
     }
 
     public function owningProject(): Project
