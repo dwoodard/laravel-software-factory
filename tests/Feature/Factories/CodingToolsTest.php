@@ -133,7 +133,7 @@ test('a command runs only after a person approves that exact command, without th
     expect(code($factory, 'bash', ['command' => 'echo other'])['approval_required'])->toBeTrue();
 
     $ran = code($factory, 'bash', ['command' => $command]);
-    expect($ran['exit_code'])->toBe(0)->and($ran['output'])->toContain('secret=[]')->toContain('# code')->toContain(WorkingCopy::for($factory)->root)
+    expect($ran['exit_code'])->toBe(0)->and($ran['output'])->toContain('secret=[]')->toContain('# code')->toContain((string) realpath(WorkingCopy::for($factory)->root))
         ->and($factory->events()->where('kind', 'code.ran')->count())->toBe(1);
 
     // The approval was for one run.

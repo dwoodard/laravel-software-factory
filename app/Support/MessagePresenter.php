@@ -223,6 +223,8 @@ final class MessagePresenter
             'team_read' => isset($r['conversations']) ? $plural($n('conversations'), 'conversation') : $s('conversation').', '.$plural($n('messages'), 'message'),
             'update_team_member' => 'changed '.$s('member').': '.(implode(', ', [...(array) ($r['updated'] ?? []), ...array_map(fn ($t) => '+'.$t, (array) ($r['tools_on'] ?? [])), ...array_map(fn ($t) => '-'.$t, (array) ($r['tools_off'] ?? []))]) ?: 'nothing'),
             'remove_team_member' => 'removed '.$s('removed'),
+            'list_checks' => $plural($n('checks'), 'check'),
+            'run_check' => $s('check').' exit '.($r['exit_code'] ?? 'none').(! empty($r['timed_out']) ? ' (timed out)' : ''),
             'interrupt_member' => $n('stopped') ? 'stopped '.$s('member') : $s('member').' was not answering',
             'ask_person' => 'asked the person (question '.$s('decision_id').')',
             'set_theme' => $s('theme'),

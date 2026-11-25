@@ -975,6 +975,85 @@ final class FactoryOperations
         return ['command' => $command] + $result;
     }
 
+    // --- checks --------------------------------------------------------------------------------------------
+
+    /**
+     * The named commands this project's owner has set, such as setup and test.
+     *
+     * @return array<string, string>
+     */
+    public function checks(): array
+    {
+        $checks = [];
+        foreach ((array) $this->factory->project->commands as $name => $command) {
+            $command = trim((string) $command);
+            $command !== '' && $checks[(string) $name] = $command;
+        }
+
+        return $checks;
+    }
+
+    /**
+     * Set or remove the project's named commands. A name with an empty command is removed, and a name that is not given is left
+     * as it is. Only a person changes them, and only an owner is let in by the caller: the owner writing a command is the approval
+     * for agents to run exactly that command, in a factory's working copy, without asking each time.
+     *
+     * @param  array<string, string|null>  $commands
+     * @return array<string, string>
+     */
+    public function checksUpdate(Actor $actor, array $commands): array
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a project owner sets the project\'s commands.');
+        }
+
+        $current = $this->checks();
+        foreach ($commands as $name => $command) {
+            if (! preg_match('/^[a-z][a-z0-9_-]{0,31}$/', (string) $name)) {
+                throw new OperationException('invalid', "\"{$name}\" is not a name for a check: use lowercase letters, numbers, - and _.");
+            }
+            $command = trim((string) $command);
+            if ($command === '') {
+                unset($current[$name]);
+
+                continue;
+            }
+            if (mb_strlen($command) > 500 || preg_match('/[\x00-\x1f]/', $command)) {
+                throw new OperationException('invalid', "The command for \"{$name}\" must be one line of at most 500 characters.");
+            }
+            $current[$name] = $command;
+        }
+        if (count($current) > 6) {
+            throw new OperationException('invalid', 'A project has at most 6 checks.');
+        }
+
+        $this->factory->project->update(['commands' => $current ?: null]);
+        $this->record($actor, 'checks.updated', 'Project commands set: '.($current === [] ? 'none' : implode(', ', array_map(fn (string $n, string $c): string => "{$n} = {$c}", array_keys($current), $current))));
+
+        return $current;
+    }
+
+    /**
+     * Run one of the project's named checks in this factory's working copy. It needs no approval each time, because the
+     * owner wrote the command. What it runs is the working copy, so the code an agent changed runs too: that is why an owner sets
+     * these only for a project they trust, and why they are never given to an agent that was not switched on for them.
+     *
+     * @return array<string, mixed>
+     */
+    public function checkRun(Actor $actor, string $name): array
+    {
+        $checks = $this->checks();
+        if ($checks === []) {
+            throw new OperationException('invalid', 'No checks are set for this project. A project owner sets them in Settings, Commands. Until then, bash runs a command with a person\'s approval.');
+        }
+        $command = $checks[$name] ?? throw new OperationException('not_found', "No check is called \"{$name}\". The checks are: ".implode(', ', array_keys($checks)).'.');
+
+        $result = WorkingCopy::for($this->factory)->run($command, (int) config('factory.checks.timeout_seconds'));
+        $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
+
+        return ['check' => $name, 'command' => $command] + $result;
+    }
+
     // --- preferences ---------------------------------------------------------------------------------------
 
     /** @return Collection<int, Preference> */

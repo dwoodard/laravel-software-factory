@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @property array<string, string>|null $commands The named commands an owner set for the project, such as setup and test.
+ */
 final class Project extends Model implements ProjectScoped
 {
     /** @use HasFactory<ProjectFactory> */
@@ -21,6 +24,12 @@ final class Project extends Model implements ProjectScoped
     protected $table = 'factory_projects';
 
     protected $guarded = ['id'];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['commands' => 'array'];
+    }
 
     protected static function booted(): void
     {

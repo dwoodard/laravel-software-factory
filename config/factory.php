@@ -31,6 +31,10 @@ return [
     // How old a project's read-only copy of the code may get before the next agent turn fetches the source again, in seconds.
     // A fetch that fails (offline, source gone) keeps the old copy and is not tried again for a minute. 0 switches it off.
     'workspace_refresh_seconds' => (int) env('FACTORY_WORKSPACE_REFRESH', 300),
+    // A project's named checks (setup, test) are commands its owner set. Each runs in a factory's working copy, with this many seconds at most.
+    'checks' => [
+        'timeout_seconds' => (int) env('FACTORY_CHECK_TIMEOUT', 600),
+    ],
     // Where each factory keeps its own writable copy of the code, for the coding tools. Never the live application checkout, and never the read-only workspaces.
     'working_copies_path' => env('FACTORY_WORKING_COPIES_PATH', storage_path('app/factory/working')),
     // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.
@@ -103,7 +107,7 @@ return [
         ['I V K', 'Settings, the team: collaboration, conversations, conversation prompt'],
         ['C M P T', 'Settings, the core four: context, model, prompt, tools'],
         ['R J G L', 'Settings: cron, jobs, subagents, preferences'],
-        ['A O E U N', 'Settings: approvals, activity, traces, usage, harness'],
+        ['A O E U N D', 'Settings: approvals, activity, traces, usage, harness, commands'],
         ['H', 'Settings: theme. Each agent has its own'],
         ['← →', 'In settings: the previous or next agent on the team'],
         ['?', 'Show this list'],

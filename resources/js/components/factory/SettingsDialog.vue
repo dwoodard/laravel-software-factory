@@ -66,6 +66,8 @@ const props = defineProps<{
     theme: string;
     approvals?: ApprovalView[];
     decisions?: DecisionView[];
+    /** The project's named commands, such as setup and test. */
+    commands?: Record<string, string>;
     activity?: ActivityView[];
     usage?: Record<string, UsageRow[]>;
     traces?: TraceTurn[];
@@ -178,6 +180,7 @@ const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
             ['traces', 'Traces', 'E'],
             ['usage', 'Usage', 'U'],
             ['harness', 'Harness', 'N'],
+            ['commands', 'Commands', 'D'],
             ['theme', 'Theme', 'H'],
             ['hotkeys', 'Hotkeys', '?'],
         ],
@@ -202,6 +205,7 @@ const FACTORY_TABS: SettingsTab[] = [
     'traces',
     'usage',
     'harness',
+    'commands',
 ];
 // Without a factory only the personal tabs make sense.
 const visibleSections = computed(() =>
@@ -585,6 +589,25 @@ const decide = (approval: ApprovalView, decision: 'approve' | 'deny') =>
         options,
     );
 
+// The project's named commands. A project owner writes them, and that is the approval for agents to run exactly these in
+// a factory's working copy without asking each time. Saving an empty box removes that command.
+const commandsForm = ref({ setup: '', test: '' });
+watch(
+    () => props.commands,
+    (c) =>
+        (commandsForm.value = {
+            setup: c?.setup ?? '',
+            test: c?.test ?? '',
+        }),
+    { immediate: true, deep: true },
+);
+const saveCommands = () =>
+    router.patch(
+        `${props.base}/commands`,
+        { commands: { ...commandsForm.value } },
+        saved('Commands saved.'),
+    );
+
 const at = (v: string | null) => (v ? new Date(v).toLocaleString() : 'never');
 // Schedules are in UTC, so a job's last run is shown in UTC too, with how long ago it was.
 const atUtc = (v: string | null) =>
@@ -814,6 +837,7 @@ const err = (key: string) => props.errors[key];
                                 'subagents',
                                 'preferences',
                                 'harness',
+                                'commands',
                             ].includes(tab)
                         "
                         class="mb-4 rounded-md border p-3 text-muted-foreground"
@@ -1014,6 +1038,62 @@ const err = (key: string) => props.errors[key];
                             />
                         </section>
                     </div>
+
+                    <!-- Commands -->
+                    <form
+                        v-else-if="tab === 'commands'"
+                        class="space-y-3"
+                        data-testid="commands-tab"
+                        @submit.prevent="saveCommands"
+                    >
+                        <p class="text-muted-foreground">
+                            Commands for this project that agents with the
+                            coding tools can run with
+                            <code>run_check</code>, without asking each time.
+                            They run in the factory's own working copy, never
+                            in your folder, with none of the server's
+                            environment.
+                        </p>
+                        <p
+                            class="rounded-md border border-amber-500/50 p-3 text-xs text-amber-700 dark:text-amber-400"
+                        >
+                            A command runs the code in the working copy,
+                            including what an agent wrote there. Set these only
+                            for a project you trust. Any other command still
+                            needs your approval each time.
+                        </p>
+                        <label class="block"
+                            >Setup (once per working copy, installs what the
+                            project needs)
+                            <input
+                                v-model="commandsForm.setup"
+                                type="text"
+                                maxlength="500"
+                                :disabled="!canManage"
+                                placeholder="composer install --no-interaction --prefer-dist --no-progress && cp .env.example .env && php artisan key:generate"
+                                class="mt-1 w-full rounded-md border bg-background px-2 py-1 font-mono text-xs"
+                                aria-label="Setup command"
+                            />
+                        </label>
+                        <label class="block"
+                            >Test (runs the project's tests)
+                            <input
+                                v-model="commandsForm.test"
+                                type="text"
+                                maxlength="500"
+                                :disabled="!canManage"
+                                placeholder="php -d memory_limit=-1 vendor/bin/pest --compact"
+                                class="mt-1 w-full rounded-md border bg-background px-2 py-1 font-mono text-xs"
+                                aria-label="Test command"
+                            />
+                        </label>
+                        <p v-if="err('commands')" class="text-destructive">
+                            {{ err('commands') }}
+                        </p>
+                        <Button type="submit" :disabled="!canManage"
+                            >Save</Button
+                        >
+                    </form>
 
                     <!-- Harness -->
                     <div

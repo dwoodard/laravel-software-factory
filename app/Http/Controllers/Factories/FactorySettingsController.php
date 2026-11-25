@@ -103,6 +103,8 @@ class FactorySettingsController extends Controller
             'jobs' => self::jobsPayload($factory),
             'approvals' => FactoryController::approvalsPayload($factory),
             'decisions' => FactoryController::decisionsPayload($factory),
+            // The project's named commands, which agents run with run_check. Only an owner can change them.
+            'commands' => (object) FactoryOperations::for($factory)->checks(),
             'activity' => FactoryController::activityPayload($factory),
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),

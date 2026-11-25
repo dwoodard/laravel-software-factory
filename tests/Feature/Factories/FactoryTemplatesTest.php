@@ -45,7 +45,7 @@ test('a factory started from the dev team has its team, coding tools and catch-u
         expect([$agent->runtime, $agent->model, $agent->provider])->toBe(['claude-cli', 'sonnet', null], $agent->name);
     }
 
-    $coding = ['write_file', 'edit_file', 'bash'];
+    $coding = ['write_file', 'edit_file', 'bash', 'list_checks', 'run_check'];
     expect(array_intersect($coding, toolsOn($team['Developer'])))->toEqualCanonicalizing($coding)
         ->and(array_intersect($coding, toolsOn($team['Tester'])))->toEqualCanonicalizing($coding)
         ->and(array_intersect($coding, toolsOn($team['Reviewer'])))->toBe([])

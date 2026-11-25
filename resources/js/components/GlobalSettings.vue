@@ -41,6 +41,7 @@ type Bundle = {
     jobs: JobView[];
     approvals: ApprovalView[];
     decisions: DecisionView[];
+    commands: Record<string, string>;
     activity: ActivityView[];
     usage: Record<string, UsageRow[]>;
     traces: TraceTurn[];
@@ -160,6 +161,7 @@ const COMMANDS: [SettingsTab, string, string][] = [
     ['jobs', 'Jobs', 'J'],
     ['preferences', 'Preferences', 'L'],
     ['harness', 'Harness', 'N'],
+    ['commands', 'Commands', 'D'],
     ['cron', 'Cron jobs', 'R'],
     ['subagents', 'Subagents', 'G'],
     ['approvals', 'Approvals', 'A'],
@@ -239,6 +241,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :context-tokens="contextTokens"
         :approvals="bundle?.approvals"
         :decisions="bundle?.decisions"
+        :commands="bundle?.commands"
         :activity="bundle?.activity"
         :usage="bundle?.usage"
         :traces="bundle?.traces"

@@ -10,6 +10,7 @@ use App\Http\Controllers\Factories\ImageController;
 use App\Http\Controllers\Factories\ModelLoadController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
+use App\Http\Controllers\Factories\ProjectCommandsController;
 use App\Http\Controllers\Factories\RoomController;
 use App\Http\Controllers\Factories\SubagentController;
 use App\Http\Controllers\Factories\TeamController;
@@ -51,6 +52,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('models', [FactorySettingsController::class, 'models'])->name('factory.models');
         Route::get('runtime-status', [FactorySettingsController::class, 'runtimeStatus'])->name('factory.runtime-status');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('factory.approvals.decide');
+        Route::patch('commands', [ProjectCommandsController::class, 'update'])->name('factory.commands');
         Route::post('decisions/{decision}/answer', [DecisionController::class, 'answer'])->whereNumber('decision')->name('factory.decisions.answer');
         Route::post('decisions/{decision}/dismiss', [DecisionController::class, 'dismiss'])->whereNumber('decision')->name('factory.decisions.dismiss');
         Route::post('subagents/{subagent_run}/cancel', [SubagentController::class, 'cancel'])->name('factory.subagents.cancel');

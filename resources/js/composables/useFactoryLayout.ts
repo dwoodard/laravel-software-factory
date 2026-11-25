@@ -25,6 +25,7 @@ export type SettingsTab =
     | 'traces'
     | 'usage'
     | 'harness'
+    | 'commands'
     | 'theme'
     | 'hotkeys';
 
@@ -80,6 +81,7 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     j: 'jobs',
     l: 'preferences',
     n: 'harness',
+    d: 'commands',
     r: 'cron',
     g: 'subagents',
     a: 'approvals',
