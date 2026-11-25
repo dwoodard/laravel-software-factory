@@ -71,6 +71,10 @@ status:
     done
     [ $found = 1 ] || echo "none"
 
+# Check that everything the factory needs is up: PHP, MySQL, Redis, Horizon, the scheduler, Reverb, runtimes, prices
+doctor:
+    {{php}} artisan factory:doctor
+
 # --- quality ---------------------------------------------------------------------------------------------------
 
 # Run the tests. Pass a filter or path: `just test --filter=Authorization`
