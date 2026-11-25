@@ -20,10 +20,14 @@ function retryFixture(): array
     $conversation = $factory->conversations()->create(['agent_id' => $agent->id, 'title' => 't']);
     $user = User::factory()->create();
 
-    $message = fn (string $content) => DB::table('agent_conversation_messages')->insert([
-        'id' => (string) Str::uuid(), 'conversation_id' => $conversation->id, 'participant_type' => User::class, 'participant_id' => $user->id, 'agent' => 'x',
-        'role' => 'user', 'content' => $content, 'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
-    ]);
+    // Each message is a second after the last, so ordering by time is not a tie on MySQL, whose timestamps have no fraction.
+    $sent = 0;
+    $message = function (string $content) use ($conversation, $user, &$sent) {
+        DB::table('agent_conversation_messages')->insert([
+            'id' => (string) Str::uuid(), 'conversation_id' => $conversation->id, 'participant_type' => User::class, 'participant_id' => $user->id, 'agent' => 'x',
+            'role' => 'user', 'content' => $content, 'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => now()->addSeconds($sent), 'updated_at' => now()->addSeconds($sent++),
+        ]);
+    };
     $toolCall = fn (string $tool) => ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $agent->id, 'conversation_id' => $conversation->id, 'tool' => $tool, 'status' => 'completed']);
 
     return [$agent, $conversation, $message, $toolCall];

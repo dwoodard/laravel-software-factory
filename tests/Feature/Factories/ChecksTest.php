@@ -58,7 +58,8 @@ test('an owner sets the project commands, and a member who is not an owner canno
     $member = grant($factory->project, User::factory()->create(), 'member');
 
     $this->actingAs($owner)->patch("/factories/{$factory->uuid}/commands", ['commands' => ['setup' => 'composer install', 'test' => 'php artisan test --compact']])->assertSessionHasNoErrors();
-    expect($factory->project->fresh()->commands)->toBe(['setup' => 'composer install', 'test' => 'php artisan test --compact'])
+    // MySQL stores JSON keys in its own order, so the commands are compared by name, not position.
+    expect($factory->project->fresh()->commands)->toEqual(['setup' => 'composer install', 'test' => 'php artisan test --compact'])
         ->and($factory->events()->where('kind', 'checks.updated')->count())->toBe(1);
 
     // A name that is not given stays, and an empty command removes that one.
