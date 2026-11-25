@@ -28,6 +28,9 @@ return [
     'default_tools' => ['*'],
     // Where the server keeps its read-only checkouts of registered projects. Never the live application checkout.
     'workspaces_path' => env('FACTORY_WORKSPACES_PATH', storage_path('app/factory/workspaces')),
+    // How old a project's read-only copy of the code may get before the next agent turn fetches the source again, in seconds.
+    // A fetch that fails (offline, source gone) keeps the old copy and is not tried again for a minute. 0 switches it off.
+    'workspace_refresh_seconds' => (int) env('FACTORY_WORKSPACE_REFRESH', 300),
     // Where each factory keeps its own writable copy of the code, for the coding tools. Never the live application checkout, and never the read-only workspaces.
     'working_copies_path' => env('FACTORY_WORKING_COPIES_PATH', storage_path('app/factory/working')),
     // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.

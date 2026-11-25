@@ -9,6 +9,7 @@ use App\Operations\TeamRooms;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\Compaction;
+use App\Workspaces\Workspace;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -51,6 +52,8 @@ class ReplyToConversation implements ShouldQueue
         $conversation = Conversation::query()->with('agent')->findOrFail($this->conversationId);
         try {
             $agent = $conversation->agent ?? throw new \RuntimeException('The conversation has no agent.');
+            // The agent reads a copy of the project's code, so a turn starts by making sure that copy is not days behind.
+            Workspace::refresh($conversation->factoryInstance->project);
             // Past the second threshold the answer waits for the summary, so the request still fits the window.
             if (Compaction::due($conversation, $agent) === 'force') {
                 try {

@@ -6,6 +6,7 @@ use App\Models\StepRun;
 use App\Models\WorkflowRun;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Workspaces\Workspace;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
@@ -36,6 +37,8 @@ class ExecuteWorkflowRun implements ShouldQueue
 
         $run = WorkflowRun::query()->with(['agent', 'workItem', 'steps'])->findOrFail($this->workflowRunId);
         $run->workItem->update(['status' => 'running']);
+        // The agent reads a copy of the project's code, so a run starts by making sure that copy is not days behind.
+        Workspace::refresh($run->workItem->factoryInstance->project);
 
         try {
             foreach ($run->steps->where('status', 'pending') as $step) {

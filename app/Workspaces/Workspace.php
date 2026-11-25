@@ -4,9 +4,12 @@ namespace App\Workspaces;
 
 use App\Models\Project;
 use App\Operations\OperationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use SplFileObject;
+use Throwable;
 
 /**
  * A server-owned, read-only checkout of one project's source. It is a clone kept under storage, never the live
@@ -30,6 +33,9 @@ final class Workspace
 
     /** Files that usually hold secrets. They are never listed, read or searched, even when tracked. */
     private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
+
+    /** The file inside .git whose modified time says when the copy was last made current. */
+    private const SYNCED = 'factory-synced-at';
 
     private const ALLOWED_NAMES = ['.env.example', '.env.sample', '.env.dist'];
 
@@ -76,7 +82,7 @@ final class Workspace
      *
      * @return string the short commit now checked out
      */
-    public function sync(?string $source = null): string
+    public function sync(?string $source = null, int $timeout = 300): string
     {
         if (! $this->exists()) {
             if (! $source || str_starts_with($source, '-')) {
@@ -84,13 +90,74 @@ final class Workspace
             }
 
             @mkdir(dirname($this->root), 0775, true);
-            $this->run(['git', 'clone', '--no-hardlinks', '--', $source, $this->root], cwd: dirname($this->root));
+            $this->run(['git', 'clone', '--no-hardlinks', '--', $source, $this->root], cwd: dirname($this->root), timeout: $timeout);
         } else {
-            $this->git(['fetch', '--prune', 'origin', 'HEAD']);
+            $this->git(['fetch', '--prune', 'origin', 'HEAD'], $timeout);
             $this->git(['reset', '--hard', 'FETCH_HEAD']);
         }
 
+        // When this copy was last made current, for refreshIfStale. A clone writes no FETCH_HEAD, so the copy keeps its own marker.
+        is_dir($this->root.'/.git') && touch($this->root.'/.git/'.self::SYNCED);
+
         return trim($this->git(['rev-parse', '--short', 'HEAD']));
+    }
+
+    /**
+     * Make an existing copy fetch from this source from now on, such as the folder an administrator registered for a project
+     * after the copy was cloned from its URL. The source is chosen by an operator, never by a model.
+     */
+    public function follow(string $source): void
+    {
+        if ($this->exists() && ! str_starts_with($source, '-') && trim($this->git(['remote', 'get-url', 'origin'])) !== $source) {
+            $this->git(['remote', 'set-url', 'origin', $source]);
+        }
+    }
+
+    /**
+     * Fetch the source again when this copy is older than the limit, so an agent does not read code that is days behind.
+     * Returns whether it fetched. One fetch runs at a time per project, and a copy another turn is already refreshing is left to it.
+     * A failed fetch keeps the old copy, and is not tried again for a minute so a slow or missing source cannot hold up every turn.
+     */
+    public function refreshIfStale(?string $source, int $maxAgeSeconds): bool
+    {
+        if ($maxAgeSeconds <= 0 || ! $source || ! $this->exists()) {
+            return false;
+        }
+
+        $synced = $this->root.'/.git/'.self::SYNCED;
+        if (is_file($synced) && time() - (int) filemtime($synced) < $maxAgeSeconds) {
+            return false;
+        }
+
+        $key = 'workspace-refresh:'.basename($this->root);
+        if (! Cache::add("{$key}:retry", true, 60)) {
+            return false;
+        }
+        $lock = Cache::lock($key, 120);
+        if (! $lock->get()) {
+            return false;
+        }
+
+        try {
+            $this->sync($source, timeout: 60);
+            Cache::forget("{$key}:retry");
+
+            return true;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** Refresh a project's copy before an agent reads it. It never throws: an agent turn must not fail because a source is unreachable. */
+    public static function refresh(Project $project): void
+    {
+        try {
+            $workspace = self::for($project);
+            $project->followsFolder() && $workspace->follow((string) $project->local_path);
+            $workspace->refreshIfStale($project->workspaceSource(), (int) config('factory.workspace_refresh_seconds'));
+        } catch (Throwable $e) {
+            Log::warning("The copy of {$project->name}'s code could not be refreshed: ".$e->getMessage(), ['project' => $project->id]);
+        }
     }
 
     /** Which commit this copy is: what the agent is reading is that commit, not the live project. */
@@ -315,15 +382,15 @@ final class Workspace
     }
 
     /** @param list<string> $args */
-    private function git(array $args): string
+    private function git(array $args, int $timeout = 300): string
     {
-        return $this->run(['git', ...$args], cwd: $this->root);
+        return $this->run(['git', ...$args], cwd: $this->root, timeout: $timeout);
     }
 
     /** @param list<string> $command */
-    private function run(array $command, string $cwd): string
+    private function run(array $command, string $cwd, int $timeout = 300): string
     {
-        $result = Process::path($cwd)->env($this->env())->timeout(300)->run($command);
+        $result = Process::path($cwd)->env($this->env())->timeout($timeout)->run($command);
 
         if (! $result->successful()) {
             throw new OperationException('invalid', 'git failed: '.trim($result->errorOutput() ?: $result->output()));

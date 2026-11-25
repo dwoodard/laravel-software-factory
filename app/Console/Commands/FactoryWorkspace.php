@@ -25,7 +25,9 @@ class FactoryWorkspace extends Command
         }
 
         try {
-            $commit = Workspace::for($project)->sync($this->option('source') ?: $project->repository_url);
+            $workspace = Workspace::for($project);
+            ! $this->option('source') && $project->followsFolder() && $workspace->follow((string) $project->local_path);
+            $commit = $workspace->sync($this->option('source') ?: $project->workspaceSource());
         } catch (OperationException $e) {
             $this->error($e->getMessage());
 

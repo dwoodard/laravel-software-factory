@@ -24,7 +24,7 @@ class ProjectWorkspaceController extends Controller
     {
         Gate::authorize('update', $project);
         $data = $request->validate(['source' => ['sometimes', 'nullable', 'string', 'max:500']]);
-        $source = $data['source'] ?? $project->repository_url;
+        $source = $data['source'] ?? $project->workspaceSource();
 
         if (! $source) {
             return response()->json(['message' => 'This project has no repository URL. Register one, or an administrator can pass --source or --here.'], 422);
@@ -35,7 +35,9 @@ class ProjectWorkspaceController extends Controller
         }
 
         try {
-            $commit = Workspace::for($project)->sync($source);
+            $workspace = Workspace::for($project);
+            ! isset($data['source']) && $project->followsFolder() && $workspace->follow($source);
+            $commit = $workspace->sync($source);
         } catch (OperationException $e) {
             return response()->json(['message' => Str::limit($e->getMessage(), 300)], 422);
         }

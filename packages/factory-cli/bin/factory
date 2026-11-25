@@ -278,6 +278,8 @@ function registerProject(): array
         'name' => basename($root),
         'uuid' => $existing,
         'repository_url' => $remote ?: null,
+        // A server on this machine reads the folder itself, so it always has the latest commits. Only an administrator's path is used.
+        'local_path' => serverIsLocal() ? $root : null,
     ]));
     $project = $json['data'];
 

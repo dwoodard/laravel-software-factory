@@ -30,6 +30,23 @@ final class Project extends Model implements ProjectScoped
         self::deleted(fn (self $project) => Workspace::for($project)->destroy());
     }
 
+    /**
+     * Where the server gets this project's code from: the folder on this machine when an administrator registered one and it is
+     * still a git checkout, otherwise the repository URL. Either is just a git source, so the clone and the fetches work the same.
+     */
+    public function workspaceSource(): ?string
+    {
+        return $this->followsFolder() ? (string) $this->local_path : ($this->repository_url ?: null);
+    }
+
+    /** True when an administrator registered a folder for this project and it is still a git checkout on this machine. */
+    public function followsFolder(): bool
+    {
+        $path = (string) $this->local_path;
+
+        return $path !== '' && is_dir($path.'/.git');
+    }
+
     /** @return HasMany<FactoryInstance, $this> */
     public function factories(): HasMany
     {
