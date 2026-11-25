@@ -76,7 +76,10 @@ final class ToolRegistry
         return self::all()[$name] ?? null;
     }
 
-    /** Make the database match the code. Built-in tools are approved because they ship with the platform. */
+    /**
+     * Make the database match the code. A built-in tool is approved when it is first registered, because it ships with the
+     * platform. After that its approval is an administrator's call: a sync never approves a tool that was revoked.
+     */
     public static function sync(): void
     {
         foreach (self::all() as $name => $tool) {
@@ -88,7 +91,9 @@ final class ToolRegistry
                 'schema' => self::describe($tool),
                 'params' => self::params($tool),
             ]);
-            $definition->approved = true;
+            if (! $definition->exists) {
+                $definition->approved = true;
+            }
             $definition->save();
         }
     }
