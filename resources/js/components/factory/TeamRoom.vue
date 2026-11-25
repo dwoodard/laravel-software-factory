@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { router } from "@inertiajs/vue3";
-import { computed, nextTick, ref, watch } from "vue";
-import { toast } from "vue-sonner";
-import ClampedBlock from "@/components/factory/ClampedBlock.vue";
-import MarkdownContent from "@/components/factory/MarkdownContent.vue";
-import { Button } from "@/components/ui/button";
-import { ago } from "@/lib/time";
-import type { RoomView, TeamMember } from "@/types/factory";
+import { router } from '@inertiajs/vue3';
+import { computed, nextTick, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
+import ClampedBlock from '@/components/factory/ClampedBlock.vue';
+import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import { Button } from '@/components/ui/button';
+import { ago } from '@/lib/time';
+import type { RoomView, TeamMember } from '@/types/factory';
 
 // A team conversation: one thread every member in it reads. The person posts as themselves and names who must answer.
 const props = defineProps<{
@@ -20,13 +20,13 @@ const props = defineProps<{
     team?: TeamMember[];
 }>();
 
-const text = ref("");
+const text = ref('');
 const box = ref<HTMLTextAreaElement>();
 const end = ref<HTMLElement>();
 const sending = ref(false);
 
 const failed = (e: Record<string, string>) =>
-    toast.error(String(Object.values(e)[0] ?? "Could not do that."));
+    toast.error(String(Object.values(e)[0] ?? 'Could not do that.'));
 
 const send = () => {
     if (!text.value.trim() || sending.value) return;
@@ -36,7 +36,7 @@ const send = () => {
         { text: text.value },
         {
             preserveScroll: true,
-            onSuccess: () => (text.value = ""),
+            onSuccess: () => (text.value = ''),
             onError: failed,
             onFinish: () => (sending.value = false),
         },
@@ -45,7 +45,7 @@ const send = () => {
 
 // Mention puts the next member's handle at the end of the message, so a click or two names who must answer.
 const mention = (handle: string) => {
-    text.value = `${text.value}${text.value && !text.value.endsWith(" ") ? " " : ""}@${handle} `;
+    text.value = `${text.value}${text.value && !text.value.endsWith(' ') ? ' ' : ''}@${handle} `;
     box.value?.focus();
 };
 
@@ -55,7 +55,7 @@ const change = (data: { title?: string; status?: string }) =>
         onError: failed,
     });
 const rename = () => {
-    const title = window.prompt("Rename this conversation", props.room.title);
+    const title = window.prompt('Rename this conversation', props.room.title);
     if (title && title.trim() && title !== props.room.title)
         change({ title: title.trim() });
 };
@@ -81,14 +81,14 @@ const parts = (body: string) =>
     body.split(/(@[a-z0-9][a-z0-9-]*)/gi).map((piece) => ({
         piece,
         mention:
-            piece.startsWith("@") &&
-            (piece.toLowerCase() === "@all" ||
+            piece.startsWith('@') &&
+            (piece.toLowerCase() === '@all' ||
                 handles.value.includes(piece.slice(1).toLowerCase())),
     }));
 
 watch(
     () => props.room.messages.length,
-    () => nextTick(() => end.value?.scrollIntoView({ block: "end" })),
+    () => nextTick(() => end.value?.scrollIntoView({ block: 'end' })),
     { immediate: true },
 );
 </script>
@@ -108,7 +108,7 @@ watch(
                     room.status
                 }}</span>
                 <span class="text-xs text-muted-foreground"
-                    >{{ room.ref }}, {{ room.group ? "group" : "direct" }}</span
+                    >{{ room.ref }}, {{ room.group ? 'group' : 'direct' }}</span
                 >
                 <span
                     v-for="m in room.members"
@@ -165,7 +165,7 @@ watch(
                                 room.status === 'closed' ? 'open' : 'closed',
                         })
                     "
-                    >{{ room.status === "closed" ? "Reopen" : "Close" }}</Button
+                    >{{ room.status === 'closed' ? 'Reopen' : 'Close' }}</Button
                 >
                 <Button
                     size="sm"
@@ -198,7 +198,7 @@ watch(
                     >
                     <span class="text-muted-foreground"
                         >to
-                        {{ m.to.length ? m.to.join(", ") : "everyone in it" }}
+                        {{ m.to.length ? m.to.join(', ') : 'everyone in it' }}
                         · {{ ago(m.at) }}</span
                     >
                 </p>
@@ -218,8 +218,8 @@ watch(
                     data-testid="room-work"
                 >
                     {{
-                        m.work.startsWith("No tool calls")
-                            ? "No tools used, so unchecked"
+                        m.work.startsWith('No tool calls')
+                            ? 'No tools used, so unchecked'
                             : m.work
                     }}
                 </p>

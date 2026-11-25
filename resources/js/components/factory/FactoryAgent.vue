@@ -72,7 +72,12 @@ const start = () => router.post(`${props.base}/conversations`);
 // again while the last conversation is still empty gives that one back, so this never piles up empty conversations.
 const opening = ref(false);
 watch(
-    () => [props.agent?.handle, props.conversation?.id, props.conversations.length] as const,
+    () =>
+        [
+            props.agent?.handle,
+            props.conversation?.id,
+            props.conversations.length,
+        ] as const,
     ([handle, current, count]) => {
         if (!handle || current || count || !props.canManage || opening.value)
             return;

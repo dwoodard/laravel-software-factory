@@ -521,11 +521,14 @@ const HARNESS_ABOUT: Record<string, string> = {
     Pages: 'The agent keeps the list on the left current: it reads, writes, moves and deletes pages.',
     'Work items': 'The agent lists and creates work items, and clears them.',
     'Scheduled jobs': 'The agent lists, creates and deletes its own cron jobs.',
-    Settings: 'The agent reads and changes its own settings, lists models and sets the theme.',
-    Workspace: "The agent lists, reads and searches the project's files. It cannot change them.",
+    Settings:
+        'The agent reads and changes its own settings, lists models and sets the theme.',
+    Workspace:
+        "The agent lists, reads and searches the project's files. It cannot change them.",
     'Coding tools':
         "The agent writes and edits files and runs commands in the factory's own working copy. Off for every agent until a person switches it on.",
-    Subagents: 'The agent hands a task to a one-off subagent and reads its result.',
+    Subagents:
+        'The agent hands a task to a one-off subagent and reads its result.',
     Team: 'The agent lists the team, adds, changes and removes members, and messages and reads team conversations.',
     'User preferences': "The agent keeps and reads the factory's preferences.",
 };
@@ -1050,9 +1053,8 @@ const err = (key: string) => props.errors[key];
                             Commands for this project that agents with the
                             coding tools can run with
                             <code>run_check</code>, without asking each time.
-                            They run in the factory's own working copy, never
-                            in your folder, with none of the server's
-                            environment.
+                            They run in the factory's own working copy, never in
+                            your folder, with none of the server's environment.
                         </p>
                         <p
                             class="rounded-md border border-amber-500/50 p-3 text-xs text-amber-700 dark:text-amber-400"
@@ -1120,12 +1122,17 @@ const err = (key: string) => props.errors[key];
                             :class="{ 'opacity-60': !h.on }"
                             :data-testid="`harness-${h.group}`"
                         >
-                            <div class="flex items-center justify-between gap-2">
+                            <div
+                                class="flex items-center justify-between gap-2"
+                            >
                                 <h3 class="font-medium">
                                     {{ h.group }}
                                     <span
                                         class="ml-1 text-xs font-normal text-muted-foreground"
-                                        >{{ h.on }}/{{ h.tools.length }} on</span
+                                        >{{ h.on }}/{{
+                                            h.tools.length
+                                        }}
+                                        on</span
                                     >
                                 </h3>
                                 <button

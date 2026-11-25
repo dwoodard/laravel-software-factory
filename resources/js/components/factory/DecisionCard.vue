@@ -46,7 +46,10 @@ const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
             Answered: {{ decision.answer }}
         </p>
         <template v-if="decision.status === 'pending'">
-            <div v-if="decision.options.length" class="mt-2 flex flex-wrap gap-2">
+            <div
+                v-if="decision.options.length"
+                class="mt-2 flex flex-wrap gap-2"
+            >
                 <Button
                     v-for="o in decision.options"
                     :key="o"

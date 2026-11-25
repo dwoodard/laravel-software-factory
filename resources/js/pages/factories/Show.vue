@@ -1,24 +1,24 @@
 <script setup lang="ts">
-import { Head, router, usePage } from "@inertiajs/vue3";
-import { useConnectionStatus, useEcho } from "@laravel/echo-vue";
-import { useEventListener, useIntervalFn } from "@vueuse/core";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { toast } from "vue-sonner";
-import ContextBar from "@/components/factory/ContextBar.vue";
-import FactoryAgent from "@/components/factory/FactoryAgent.vue";
-import FactoryFocus from "@/components/factory/FactoryFocus.vue";
-import FactoryResources from "@/components/factory/FactoryResources.vue";
-import PaneResizer from "@/components/factory/PaneResizer.vue";
-import TeamRoom from "@/components/factory/TeamRoom.vue";
-import TeamSwitcher from "@/components/factory/TeamSwitcher.vue";
+import { Head, router, usePage } from '@inertiajs/vue3';
+import { useConnectionStatus, useEcho } from '@laravel/echo-vue';
+import { useEventListener, useIntervalFn } from '@vueuse/core';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
+import ContextBar from '@/components/factory/ContextBar.vue';
+import FactoryAgent from '@/components/factory/FactoryAgent.vue';
+import FactoryFocus from '@/components/factory/FactoryFocus.vue';
+import FactoryResources from '@/components/factory/FactoryResources.vue';
+import PaneResizer from '@/components/factory/PaneResizer.vue';
+import TeamRoom from '@/components/factory/TeamRoom.vue';
+import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
 import {
     registerCommands,
     useCommandPalette,
-} from "@/composables/useCommandPalette";
-import { SIZE_LIMITS, useFactoryLayout } from "@/composables/useFactoryLayout";
-import { useSettingsDialog } from "@/composables/useSettingsDialog";
-import { costLabel, costTitle } from "@/lib/cost";
-import type { Command } from "@/lib/palette";
+} from '@/composables/useCommandPalette';
+import { SIZE_LIMITS, useFactoryLayout } from '@/composables/useFactoryLayout';
+import { useSettingsDialog } from '@/composables/useSettingsDialog';
+import { costLabel, costTitle } from '@/lib/cost';
+import type { Command } from '@/lib/palette';
 import type {
     AgentSummary,
     ContextInfo,
@@ -35,11 +35,11 @@ import type {
     SelectedItem,
     TeamMember,
     WorkItemSummary,
-} from "@/types/factory";
+} from '@/types/factory';
 
 defineOptions({
     layout: {
-        breadcrumbs: [{ title: "Factories", href: "/factories" }],
+        breadcrumbs: [{ title: 'Factories', href: '/factories' }],
     },
 });
 
@@ -93,46 +93,46 @@ const columns = computed(() => {
         if (panels.value.list && panels.value.agent)
             return `minmax(0,min(${split.value}px, calc(100% - ${SIZE_LIMITS.agent.min + 6}px))) 6px minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
         if (panels.value.agent) return `minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
-        return "minmax(0,1fr)";
+        return 'minmax(0,1fr)';
     }
 
     const parts: string[] = [];
-    if (panels.value.list) parts.push(`${sizes.value.list}px`, "6px");
-    parts.push("minmax(0,1fr)");
+    if (panels.value.list) parts.push(`${sizes.value.list}px`, '6px');
+    parts.push('minmax(0,1fr)');
     if (panels.value.agent)
         parts.push(
-            "6px",
+            '6px',
             `minmax(${SIZE_LIMITS.agent.min}px,${sizes.value.agent}px)`,
         );
-    return parts.join(" ");
+    return parts.join(' ');
 });
 
 // What the page needs again after something changed.
 const liveProps = () => [
-    "agent",
-    "team",
-    "rooms",
-    "room",
-    "me",
-    "conversations",
-    "conversation",
-    "workItems",
-    "selectedItem",
-    "pages",
-    "page",
-    "pendingApprovals",
-    "pendingDecisions",
-    "decisions",
-    "context",
-    "theme",
-    "active",
-    "nextJob",
-    "cost",
+    'agent',
+    'team',
+    'rooms',
+    'room',
+    'me',
+    'conversations',
+    'conversation',
+    'workItems',
+    'selectedItem',
+    'pages',
+    'page',
+    'pendingApprovals',
+    'pendingDecisions',
+    'decisions',
+    'context',
+    'theme',
+    'active',
+    'nextJob',
+    'cost',
 ];
 const refresh = () => router.reload({ only: liveProps() });
 
 // Live updates arrive over Reverb and only trigger a refetch. Polling runs while work is active as a fallback.
-useEcho(`factory.${props.factory.uuid}`, ".factory.updated", refresh);
+useEcho(`factory.${props.factory.uuid}`, '.factory.updated', refresh);
 const { pause, resume } = useIntervalFn(refresh, 3000, { immediate: false });
 watch(
     () => props.active,
@@ -144,9 +144,9 @@ watch(
 const socket = useConnectionStatus();
 useIntervalFn(
     () =>
-        socket.value !== "connected" &&
+        socket.value !== 'connected' &&
         !props.active &&
-        document.visibilityState === "visible" &&
+        document.visibilityState === 'visible' &&
         refresh(),
     5000,
 );
@@ -155,19 +155,19 @@ const waiting = computed(() => props.pendingApprovals + props.pendingDecisions);
 // Approvals are decided in Settings. A question is answered in the agent pane, so that is shown instead.
 const reviewWaiting = () =>
     props.pendingApprovals
-        ? openSettings("approvals")
+        ? openSettings('approvals')
         : (panels.value.agent = true);
 // When a new approval or question appears, say so and offer to go straight to it.
 watch(waiting, (now, before) => {
     if (now > before) {
         toast.warning(
             now === 1
-                ? "An agent is waiting for you"
+                ? 'An agent is waiting for you'
                 : `${now} requests are waiting for you`,
             {
                 duration: 20000,
                 action: {
-                    label: "Review",
+                    label: 'Review',
                     onClick: reviewWaiting,
                 },
             },
@@ -185,7 +185,7 @@ onBeforeUnmount(() => delete document.documentElement.dataset.theme);
 const working = computed(() => props.team.filter((m) => m.working));
 // An agent that says only the person can unblock it is shown first, whoever is open.
 const needsYou = computed(() =>
-    props.team.find((m) => m.status?.state === "needs-person"),
+    props.team.find((m) => m.status?.state === 'needs-person'),
 );
 // Otherwise the line carries what the open agent last said about where it stands.
 const said = computed(() => props.team.find((m) => m.current)?.status ?? null);
@@ -202,7 +202,7 @@ const untilNextJob = computed(() => {
     return `${Math.round(seconds / 3600)}h`;
 });
 // A job that has just come due fires on the server's next minute, so the page asks again to pick up its run.
-watch(untilNextJob, (left) => left === "0s" && refresh());
+watch(untilNextJob, (left) => left === '0s' && refresh());
 
 const palette = useCommandPalette();
 
@@ -224,31 +224,31 @@ const commands = computed<Command[]>(() => {
     const list: Command[] = [];
 
     list.push({
-        id: "team:open",
-        group: "Team",
-        label: "Switch agent",
-        hint: "`",
+        id: 'team:open',
+        group: 'Team',
+        label: 'Switch agent',
+        hint: '`',
         run: () => (teamOpen.value = true),
     });
     for (const m of props.team.filter((t) => !t.current)) {
         list.push({
             id: `team:${m.handle}`,
-            group: "Team",
+            group: 'Team',
             label: `Open ${m.name}`,
-            hint: m.role === "lead" ? "lead" : m.handle,
+            hint: m.role === 'lead' ? 'lead' : m.handle,
             run: () => switchAgent(m.handle),
         });
     }
     list.push({
-        id: "conv:new",
-        group: "Conversation",
-        label: "New conversation",
+        id: 'conv:new',
+        group: 'Conversation',
+        label: 'New conversation',
         run: () => router.post(`${base.value}/conversations`),
     });
     for (const r of props.rooms) {
         list.push({
             id: `room:${r.ref}`,
-            group: "Team conversation",
+            group: 'Team conversation',
             label: `${r.ref} ${r.title}`,
             hint: r.status,
             run: () => router.get(base.value, { open: r.ref, ...cid() }),
@@ -257,36 +257,36 @@ const commands = computed<Command[]>(() => {
     for (const c of props.conversations) {
         list.push({
             id: `conv:${c.id}`,
-            group: "Conversation",
+            group: 'Conversation',
             label: c.title,
             run: () => router.get(base.value, { conversation: c.id }),
         });
     }
     props.pages
-        .filter((p) => p.kind === "page")
+        .filter((p) => p.kind === 'page')
         .forEach((p, i) => {
             list.push({
                 id: `page:${p.id}`,
-                group: "Page",
+                group: 'Page',
                 label: p.title,
                 hint: i < 9 ? String(i + 1) : undefined,
                 run: () => router.get(base.value, { page: p.id, ...cid() }),
             });
         });
     list.push({
-        id: "page:new",
-        group: "Page",
-        label: "New page",
+        id: 'page:new',
+        group: 'Page',
+        label: 'New page',
         run: () =>
             router.post(`${base.value}/pages`, {
-                title: "Untitled page",
-                kind: "page",
+                title: 'Untitled page',
+                kind: 'page',
             }),
     });
     for (const w of props.workItems) {
         list.push({
             id: `item:${w.id}`,
-            group: "Work item",
+            group: 'Work item',
             label: w.title,
             hint: w.status,
             run: () => router.get(base.value, { item: w.id, ...cid() }),
@@ -295,8 +295,8 @@ const commands = computed<Command[]>(() => {
     if (props.selectedItem) {
         const id = props.selectedItem.id;
         list.push({
-            id: "item:run",
-            group: "Work item",
+            id: 'item:run',
+            group: 'Work item',
             label: `Run "${props.selectedItem.title}"`,
             run: () =>
                 router.post(
@@ -308,32 +308,32 @@ const commands = computed<Command[]>(() => {
     }
     if (props.page || props.selectedItem || props.room) {
         list.push({
-            id: "close",
-            group: "View",
-            label: "Close the open page, work item or team conversation",
+            id: 'close',
+            group: 'View',
+            label: 'Close the open page, work item or team conversation',
             hint: "'",
             run: () => router.get(base.value, cid()),
         });
     }
     list.push({
-        id: "pane:list",
-        group: "View",
-        label: "Toggle the resources pane",
-        hint: "[",
+        id: 'pane:list',
+        group: 'View',
+        label: 'Toggle the resources pane',
+        hint: '[',
         run: () => (panels.value.list = !panels.value.list),
     });
     list.push({
-        id: "pane:focus",
-        group: "View",
-        label: "Toggle the focus pane",
-        hint: "\\",
+        id: 'pane:focus',
+        group: 'View',
+        label: 'Toggle the focus pane',
+        hint: '\\',
         run: () => (panels.value.focus = !panels.value.focus),
     });
     list.push({
-        id: "pane:agent",
-        group: "View",
-        label: "Toggle the agent pane",
-        hint: "]",
+        id: 'pane:agent',
+        group: 'View',
+        label: 'Toggle the agent pane',
+        hint: ']',
         run: () => (panels.value.agent = !panels.value.agent),
     });
 
@@ -352,12 +352,12 @@ function pageSend(message: string, pageId: number) {
     );
 }
 
-useEventListener(window, "keydown", (e: KeyboardEvent) => {
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     const el = e.target as HTMLElement;
-    const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 
     // Esc drops focus from anything (field, button, link) so the hotkeys work again.
-    if (e.key === "Escape") return el !== document.body && el.blur();
+    if (e.key === 'Escape') return el !== document.body && el.blur();
     if (
         typing ||
         teamOpen.value ||
@@ -368,20 +368,20 @@ useEventListener(window, "keydown", (e: KeyboardEvent) => {
     )
         return;
 
-    if (e.key === "`" || e.key === "~") {
+    if (e.key === '`' || e.key === '~') {
         teamOpen.value = true;
         teamHeld.value = !e.repeat;
-    } else if (e.key === "[") panels.value.list = !panels.value.list;
-    else if (e.key === "\\") panels.value.focus = !panels.value.focus;
-    else if (e.key === "]") panels.value.agent = !panels.value.agent;
+    } else if (e.key === '[') panels.value.list = !panels.value.list;
+    else if (e.key === '\\') panels.value.focus = !panels.value.focus;
+    else if (e.key === ']') panels.value.agent = !panels.value.agent;
     else if (e.key === "'")
         router.get(
             base.value,
             props.conversation ? { conversation: props.conversation.id } : {},
         );
-    else if (e.key === "/") document.getElementById("message-box")?.focus();
+    else if (e.key === '/') document.getElementById('message-box')?.focus();
     else if (/^[1-9]$/.test(e.key)) {
-        const target = props.pages.filter((p) => p.kind === "page")[
+        const target = props.pages.filter((p) => p.kind === 'page')[
             Number(e.key) - 1
         ];
         if (target)
@@ -434,8 +434,8 @@ useEventListener(window, "keydown", (e: KeyboardEvent) => {
                     />
                     <span class="text-foreground">{{
                         working.length
-                            ? `Working: ${working.map((m) => m.name).join(", ")}`
-                            : "Idle"
+                            ? `Working: ${working.map((m) => m.name).join(', ')}`
+                            : 'Idle'
                     }}</span>
                     <span
                         v-if="needsYou"
@@ -444,7 +444,7 @@ useEventListener(window, "keydown", (e: KeyboardEvent) => {
                         >· {{ needsYou.name }} needs you{{
                             needsYou.status?.text
                                 ? `: ${needsYou.status.text}`
-                                : ""
+                                : ''
                         }}</span
                     >
                     <span
@@ -453,7 +453,7 @@ useEventListener(window, "keydown", (e: KeyboardEvent) => {
                         :title="said.text ?? undefined"
                         data-testid="agent-status"
                         >· {{ said.state
-                        }}{{ said.text ? `: ${said.text}` : "" }}</span
+                        }}{{ said.text ? `: ${said.text}` : '' }}</span
                     >
                     <span
                         v-if="nextJob && untilNextJob"

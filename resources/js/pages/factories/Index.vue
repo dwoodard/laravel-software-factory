@@ -195,7 +195,8 @@ const remove = async (factory: FactoryCard) => {
                             />
                             <span
                                 ><span class="font-medium">Lead only</span>
-                                <span class="block text-xs text-muted-foreground"
+                                <span
+                                    class="block text-xs text-muted-foreground"
                                     >One lead agent. Add members as the work
                                     needs them.</span
                                 ></span
@@ -205,7 +206,9 @@ const remove = async (factory: FactoryCard) => {
                             v-for="t in templates"
                             :key="t.key"
                             class="flex cursor-pointer items-start gap-2 rounded-md border p-2"
-                            :class="{ 'border-primary': form.template === t.key }"
+                            :class="{
+                                'border-primary': form.template === t.key,
+                            }"
                             :data-testid="`template-${t.key}`"
                         >
                             <input
@@ -216,9 +219,10 @@ const remove = async (factory: FactoryCard) => {
                             />
                             <span
                                 ><span class="font-medium">{{ t.name }}</span>
-                                <span class="block text-xs text-muted-foreground">{{
-                                    t.description
-                                }}</span></span
+                                <span
+                                    class="block text-xs text-muted-foreground"
+                                    >{{ t.description }}</span
+                                ></span
                             >
                         </label>
                     </fieldset>
