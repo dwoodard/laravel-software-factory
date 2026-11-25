@@ -208,7 +208,8 @@ return [
             'maxJobs' => 0,
             'memory' => 128,
             'tries' => 1,
-            'timeout' => 930,
+            // Above the longest job on this queue: a work-item run (factory.run_timeout_seconds) and a conversation turn (900).
+            'timeout' => max((int) env('FACTORY_RUN_TIMEOUT', 1800), 900) + 30,
             'nice' => 0,
         ],
         // Subagents run here, so one never waits behind a parent turn and a parent turn never holds its worker.

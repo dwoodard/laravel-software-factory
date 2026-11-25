@@ -68,7 +68,8 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 960),
+            // Above Horizon's timeout, so a job still running is never handed to a second worker.
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', max((int) env('FACTORY_RUN_TIMEOUT', 1800), 900) + 60),
             'block_for' => null,
             'after_commit' => false,
         ],

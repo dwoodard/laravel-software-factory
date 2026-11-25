@@ -21,9 +21,12 @@ class ExecuteWorkflowRun implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 300;
+    public int $timeout;
 
-    public function __construct(public int $workflowRunId) {}
+    public function __construct(public int $workflowRunId)
+    {
+        $this->timeout = (int) config('factory.run_timeout_seconds');
+    }
 
     public function handle(AgentRuntimeRegistry $runtimes): void
     {
