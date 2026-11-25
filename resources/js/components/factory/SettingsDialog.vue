@@ -508,6 +508,43 @@ const toggleTool = (id: number, enabled: boolean) =>
         })),
     );
 
+// A harness is a bundle of tools the agent gets together. Each tool group is one harness, and its switch turns every tool in
+// the group on or off through the same endpoint as the Tools tab, so the server's rules (such as approval) still apply.
+const HARNESS_ABOUT: Record<string, string> = {
+    Pages: 'The agent keeps the list on the left current: it reads, writes, moves and deletes pages.',
+    'Work items': 'The agent lists and creates work items, and clears them.',
+    'Scheduled jobs': 'The agent lists, creates and deletes its own cron jobs.',
+    Settings: 'The agent reads and changes its own settings, lists models and sets the theme.',
+    Workspace: "The agent lists, reads and searches the project's files. It cannot change them.",
+    'Coding tools':
+        "The agent writes and edits files and runs commands in the factory's own working copy. Off for every agent until a person switches it on.",
+    Subagents: 'The agent hands a task to a one-off subagent and reads its result.',
+    Team: 'The agent lists the team, adds, changes and removes members, and messages and reads team conversations.',
+    'User preferences': "The agent keeps and reads the factory's preferences.",
+};
+const harnesses = computed(() => {
+    const groups = new Map<
+        string,
+        NonNullable<typeof props.settings>['tools']
+    >();
+    for (const t of props.settings?.tools ?? [])
+        groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
+
+    return [...groups].map(([group, tools]) => ({
+        group,
+        tools,
+        on: tools.filter((t) => t.enabled).length,
+        about: HARNESS_ABOUT[group] ?? '',
+    }));
+});
+const toggleHarness = (group: string, enabled: boolean) =>
+    saveTools(
+        (props.settings?.tools ?? []).map((t) => ({
+            id: t.id,
+            enabled: t.group === group ? enabled : t.enabled,
+        })),
+    );
+
 const addCron = () =>
     router.post(`${props.base}/cron`, cronForm.value, {
         ...options,
@@ -975,16 +1012,75 @@ const err = (key: string) => props.errors[key];
                         </section>
                     </div>
 
-                    <!-- Harness: reserved for capability bundles (tools, settings and UI added to an agent). Not built. -->
+                    <!-- Harness -->
                     <div
                         v-else-if="tab === 'harness'"
-                        class="space-y-3 text-muted-foreground"
+                        class="space-y-3"
+                        data-testid="harness-tab"
                     >
-                        <p>
-                            Harnesses are not built yet. A harness will bundle
-                            a capability for the agent, such as tools, a
-                            settings entry and the page for it.
+                        <p class="text-muted-foreground">
+                            The bundles of tools this agent has. A harness
+                            switches all of its tools on or off together. Pick
+                            single tools in Tools. It applies from the agent's
+                            next request.
                         </p>
+                        <p
+                            v-if="!harnesses.length"
+                            class="text-muted-foreground"
+                        >
+                            No tools are registered.
+                        </p>
+                        <section
+                            v-for="h in harnesses"
+                            :key="h.group"
+                            class="rounded-md border p-3"
+                            :class="{ 'opacity-60': !h.on }"
+                            :data-testid="`harness-${h.group}`"
+                        >
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="font-medium">
+                                    {{ h.group }}
+                                    <span
+                                        class="ml-1 text-xs font-normal text-muted-foreground"
+                                        >{{ h.on }}/{{ h.tools.length }} on</span
+                                    >
+                                </h3>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    :aria-checked="h.on === h.tools.length"
+                                    :aria-label="`${h.group} harness enabled`"
+                                    :disabled="!canManage"
+                                    class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed"
+                                    :class="h.on ? 'bg-primary' : 'bg-muted'"
+                                    @click="toggleHarness(h.group, !h.on)"
+                                >
+                                    <span
+                                        class="absolute top-0.5 left-0.5 size-4 rounded-full bg-background transition-transform"
+                                        :class="h.on ? 'translate-x-3.5' : ''"
+                                    />
+                                </button>
+                            </div>
+                            <p
+                                v-if="h.about"
+                                class="mt-1 text-xs text-muted-foreground"
+                            >
+                                {{ h.about }}
+                            </p>
+                            <div class="mt-2 flex flex-wrap gap-1">
+                                <span
+                                    v-for="t in h.tools"
+                                    :key="t.id"
+                                    class="rounded border px-1.5 py-0.5 font-mono text-[11px]"
+                                    :class="
+                                        t.enabled
+                                            ? 'text-primary'
+                                            : 'text-muted-foreground'
+                                    "
+                                    >{{ t.name }}</span
+                                >
+                            </div>
+                        </section>
                     </div>
 
                     <!-- Model -->

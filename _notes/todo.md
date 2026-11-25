@@ -173,7 +173,7 @@ Settings and controls (one popup, from any page, grouped Essentials, Core, Advan
 - [x] Model tab: provider and model from live catalogs (marks vision, no tools, loaded), Load now with progress
 - [x] Save shows a toast (or the reason it was refused)
 - [x] Context bar showing estimated window fill, with compaction markers
-- [ ] Harness / extensions settings (not built)
+- [x] Harness tab: each tool group as a bundle with one switch, over the Tools endpoint (prompt section per harness, and a locked always-on Factory harness, are not built)
 - [ ] Per-task model stack and one-off override (for example: use a vision model only for a picture)
 
 Conversation and pages
