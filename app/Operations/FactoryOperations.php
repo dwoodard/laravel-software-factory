@@ -9,6 +9,7 @@ use App\Jobs\TellDecisionAsker;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
+use App\Models\Criterion;
 use App\Models\CronJob;
 use App\Models\Decision;
 use App\Models\FactoryInstance;
@@ -16,8 +17,10 @@ use App\Models\Page;
 use App\Models\Preference;
 use App\Models\StepRun;
 use App\Models\SubagentRun;
+use App\Models\ToolCall;
 use App\Models\ToolDefinition;
 use App\Models\User;
+use App\Models\WorkflowRun;
 use App\Models\WorkItem;
 use App\Services\Activity;
 use App\Services\Compaction;
@@ -1078,6 +1081,251 @@ final class FactoryOperations
         }
 
         return str_replace('{arg}', escapeshellarg($arg), $command);
+    }
+
+    // --- specs ----------------------------------------------------------------------------------------------
+
+    public const MAX_CRITERIA = 10;
+
+    /**
+     * Write a work item's spec: its goal, what it may and may not touch, and the criteria that say when it is done. The
+     * criteria are replaced as a whole. A person or an agent may draft; the spec is then a draft until a person approves it.
+     *
+     * @param  array{goal?: string|null, scope?: array{in?: list<string>, out?: list<string>}|null, criteria?: list<array<string, mixed>>}  $spec
+     */
+    public function specDraft(Actor $actor, WorkItem $item, array $spec): WorkItem
+    {
+        $this->ownItem($item);
+        if ($item->runs()->whereIn('status', ['pending', 'running'])->exists()) {
+            throw new OperationException('invalid', 'This work item is running. Change its spec after the run finishes.');
+        }
+
+        $goal = trim((string) ($spec['goal'] ?? ''));
+        if ($goal === '' || mb_strlen($goal) > 1000) {
+            throw new OperationException('invalid', 'Give the goal in one or two sentences, at most 1000 characters.');
+        }
+        $scope = $this->specScope($spec['scope'] ?? null);
+        $criteria = $this->specCriteria($spec['criteria'] ?? []);
+
+        DB::transaction(function () use ($item, $goal, $scope, $criteria) {
+            $item->update(['goal' => $goal, 'scope' => $scope, 'spec_status' => 'draft', 'spec_approved_by_user_id' => null]);
+            $item->criteria()->delete();
+            foreach ($criteria as $i => $criterion) {
+                $item->criteria()->create(['position' => $i + 1] + $criterion);
+            }
+        });
+        $this->record($actor, 'spec.drafted', "Spec drafted for \"{$item->title}\" with ".count($criteria).' criteria', "work-item:{$item->id}");
+
+        return $item->refresh();
+    }
+
+    /** A person approves a drafted spec, which lets the work item run against it. */
+    public function specApprove(Actor $actor, WorkItem $item): WorkItem
+    {
+        $this->ownItem($item);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can approve a spec.');
+        }
+        if ($item->spec_status !== 'draft') {
+            throw new OperationException('invalid', $item->spec_status === 'ready' ? 'This spec is already approved.' : 'This work item has no spec to approve yet.');
+        }
+
+        $item->update(['spec_status' => 'ready', 'spec_approved_by_user_id' => $actor->user?->id]);
+        $this->record($actor, 'spec.approved', "Spec approved for \"{$item->title}\"", "work-item:{$item->id}");
+
+        return $item;
+    }
+
+    /** A person sends an approved spec back to draft. The criteria lose any result they had. */
+    public function specReopen(Actor $actor, WorkItem $item): WorkItem
+    {
+        $this->ownItem($item);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can reopen a spec.');
+        }
+        if ($item->spec_status === 'none') {
+            throw new OperationException('invalid', 'This work item has no spec.');
+        }
+
+        DB::transaction(function () use ($item) {
+            $item->update(['spec_status' => 'draft', 'spec_approved_by_user_id' => null]);
+            $item->criteria()->update(['status' => 'unknown', 'detail' => null, 'evaluated_at' => null]);
+        });
+        $this->record($actor, 'spec.reopened', "Spec reopened for \"{$item->title}\"", "work-item:{$item->id}");
+
+        return $item;
+    }
+
+    /**
+     * Grade a run against its work item's criteria. Check criteria run their check; evidence criteria pass when every named
+     * file was read or changed by the run's tool calls or is changed in the working copy. Review criteria are left to a
+     * person or the reviewer. Only the system calls this.
+     *
+     * @return array{passed: int, failed: int, unknown: int}
+     */
+    public function criteriaEvaluate(WorkItem $item, WorkflowRun $run): array
+    {
+        $this->ownItem($item);
+        $touched = null;
+
+        foreach ($item->criteria()->get() as $criterion) {
+            if ($criterion->kind === 'check') {
+                try {
+                    $result = $this->checkRun(Actor::system(), (string) $criterion->check_name, $criterion->check_arg);
+                    $pass = $result['exit_code'] === 0;
+                    $tail = implode("\n", array_slice(explode("\n", (string) $result['output']), -60));
+                    $detail = 'exit '.($result['exit_code'] ?? 'none').($result['timed_out'] ? ' (timed out)' : '')."\n".$tail;
+                } catch (OperationException $e) {
+                    [$pass, $detail] = [false, $e->getMessage()];
+                }
+                $criterion->update(['status' => $pass ? 'pass' : 'fail', 'detail' => $detail, 'evaluated_at' => now()]);
+            } elseif ($criterion->kind === 'evidence') {
+                $touched ??= $this->runTouchedFiles($run);
+                $missing = array_values(array_diff((array) $criterion->files, $touched));
+                $criterion->update(['status' => $missing === [] ? 'pass' : 'fail', 'detail' => $missing === [] ? 'Every file was read or changed.' : 'Not read or changed: '.implode(', ', $missing), 'evaluated_at' => now()]);
+            }
+        }
+
+        $statuses = $item->criteria()->pluck('status');
+        $summary = ['passed' => $statuses->filter(fn ($s) => $s === 'pass')->count(), 'failed' => $statuses->filter(fn ($s) => $s === 'fail')->count(), 'unknown' => $statuses->filter(fn ($s) => $s === 'unknown')->count()];
+        $this->record(Actor::system(), 'criteria.evaluated', "Run {$run->id} graded: {$summary['passed']} passed, {$summary['failed']} failed, {$summary['unknown']} to judge", "work-item:{$item->id}");
+
+        return $summary;
+    }
+
+    /** A person, or the reviewer through its tool, judges one review criterion. Check and evidence criteria are graded by running them. */
+    public function criterionJudge(Actor $actor, Criterion $criterion, bool $pass, string $reason): Criterion
+    {
+        $item = $criterion->workItem;
+        $this->ownItem($item);
+        if ($actor->kind === 'system') {
+            throw new OperationException('denied', 'A review criterion is judged by a person or the reviewer.');
+        }
+        if ($criterion->kind !== 'review') {
+            throw new OperationException('invalid', 'Only a review criterion is judged. A check or evidence criterion is graded by running it.');
+        }
+        $reason = trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 2000) {
+            throw new OperationException('invalid', 'Give the reason for the judgment, at most 2000 characters.');
+        }
+
+        $criterion->update(['status' => $pass ? 'pass' : 'fail', 'detail' => $reason, 'evaluated_at' => now()]);
+        $this->record($actor, 'criterion.judged', "Criterion {$criterion->position} of \"{$item->title}\" judged ".($pass ? 'pass' : 'fail'), "work-item:{$item->id}");
+
+        return $criterion;
+    }
+
+    private function ownItem(WorkItem $item): void
+    {
+        if ($item->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such work item in this factory.');
+        }
+    }
+
+    /**
+     * @param  mixed  $scope
+     * @return array{in: list<string>, out: list<string>}|null
+     */
+    private function specScope($scope): ?array
+    {
+        if ($scope === null || $scope === []) {
+            return null;
+        }
+        if (! is_array($scope)) {
+            throw new OperationException('invalid', 'Scope is {"in": [...], "out": [...]}.');
+        }
+        $clean = fn (mixed $list): array => array_values(array_filter(array_map(fn (mixed $v): string => Str::limit(trim((string) $v), 300, ''), (array) $list), fn (string $v) => $v !== ''));
+        $in = $clean($scope['in'] ?? []);
+        $out = $clean($scope['out'] ?? []);
+        if (count($in) > 30 || count($out) > 30) {
+            throw new OperationException('invalid', 'Scope lists at most 30 entries each.');
+        }
+
+        return $in === [] && $out === [] ? null : ['in' => $in, 'out' => $out];
+    }
+
+    /**
+     * @param  mixed  $criteria
+     * @return list<array<string, mixed>>
+     */
+    private function specCriteria($criteria): array
+    {
+        if (! is_array($criteria) || count($criteria) < 1 || count($criteria) > self::MAX_CRITERIA) {
+            throw new OperationException('invalid', 'A spec has 1 to '.self::MAX_CRITERIA.' criteria.');
+        }
+
+        $checks = $this->checks();
+        $out = [];
+        foreach (array_values($criteria) as $i => $c) {
+            $n = $i + 1;
+            $text = trim((string) ($c['text'] ?? ''));
+            $kind = (string) ($c['kind'] ?? '');
+            if ($text === '' || mb_strlen($text) > 500) {
+                throw new OperationException('invalid', "Criterion {$n} needs its text, at most 500 characters.");
+            }
+            if (! in_array($kind, Criterion::KINDS, true)) {
+                throw new OperationException('invalid', "Criterion {$n} has kind check, review or evidence.");
+            }
+            $row = ['text' => $text, 'kind' => $kind, 'check_name' => null, 'check_arg' => null, 'files' => null];
+
+            if ($kind === 'check') {
+                $name = (string) ($c['check_name'] ?? '');
+                if (! isset($checks[$name])) {
+                    throw new OperationException('invalid', "Criterion {$n} names check \"{$name}\", which this project does not have. The checks are: ".($checks === [] ? 'none' : implode(', ', array_keys($checks))).'.');
+                }
+                $arg = isset($c['check_arg']) && $c['check_arg'] !== '' ? (string) $c['check_arg'] : null;
+                $this->checkCommand($name, $arg);
+                $row = ['check_name' => $name, 'check_arg' => $arg] + $row;
+            }
+            if ($kind === 'evidence') {
+                $files = array_values(array_unique(array_map(fn (mixed $f): string => self::relativePath((string) $f, $n), (array) ($c['files'] ?? []))));
+                if ($files === [] || count($files) > 20) {
+                    throw new OperationException('invalid', "Criterion {$n} lists 1 to 20 files.");
+                }
+                $row['files'] = $files;
+            }
+            $out[] = $row;
+        }
+
+        if ($checks !== [] && ! in_array('check', array_column($out, 'kind'), true)) {
+            throw new OperationException('invalid', 'This project has checks, so at least one criterion must be a check: '.implode(', ', array_keys($checks)).'.');
+        }
+
+        return $out;
+    }
+
+    private static function relativePath(string $path, int $n): string
+    {
+        $path = trim(str_replace('\\', '/', $path));
+        $path = (string) preg_replace('#^(\./)+#', '', $path);
+        if ($path === '' || str_starts_with($path, '/') || preg_match('#(^|/)\.\.(/|$)#', $path) || preg_match('#(^|/)\.git(/|$)#', $path) || mb_strlen($path) > 300) {
+            throw new OperationException('invalid', "Criterion {$n} names \"{$path}\": give a path inside the project, such as app/Models/Order.php.");
+        }
+
+        return $path;
+    }
+
+    /**
+     * Files a run read or changed: the paths in its file tool calls, and what is changed in the working copy.
+     *
+     * @return list<string>
+     */
+    private function runTouchedFiles(WorkflowRun $run): array
+    {
+        $paths = [];
+        $calls = ToolCall::query()->whereIn('step_run_id', $run->steps()->pluck('id'))->whereIn('tool', ['read_file', 'write_file', 'edit_file'])->where('status', 'completed')->get(['input']);
+        foreach ($calls as $call) {
+            $input = (array) $call->input;
+            $paths[] = $input['path'] ?? null;
+            foreach ((array) ($input['files'] ?? []) as $file) {
+                $paths[] = is_array($file) ? ($file['path'] ?? null) : null;
+            }
+        }
+        foreach (explode("\n", WorkingCopy::for($this->factory)->status()) as $line) {
+            $paths[] = trim((string) preg_replace('/^.. /', '', $line));
+        }
+
+        return array_values(array_unique(array_filter(array_map(fn (mixed $p): string => (string) preg_replace('#^(\./)+#', '', trim((string) $p)), $paths))));
     }
 
     // --- preferences ---------------------------------------------------------------------------------------

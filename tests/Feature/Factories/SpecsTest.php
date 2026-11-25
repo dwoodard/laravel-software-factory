@@ -1,0 +1,156 @@
+<?php
+
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\ToolCall;
+use App\Models\User;
+use App\Models\WorkItem;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
+use App\Workspaces\WorkingCopy;
+use App\Workspaces\Workspace;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function () {
+    config(['factory.workspaces_path' => sys_get_temp_dir().'/factory-ws-'.uniqid(), 'factory.working_copies_path' => sys_get_temp_dir().'/factory-wc-'.uniqid()]);
+});
+
+afterEach(function () {
+    File::deleteDirectory((string) config('factory.workspaces_path'));
+    File::deleteDirectory((string) config('factory.working_copies_path'));
+});
+
+/** @return array{0: User, 1: FactoryInstance, 2: WorkItem} an owner, their factory with checks and a workspace, and a work item */
+function specFactory(array $checks = ['test' => 'test -f app/Greeter.php', 'test-filter' => 'grep -rq {arg} app']): array
+{
+    $owner = User::factory()->create();
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $owner), 'project')->create();
+    $factory->createDefaultAgent();
+    Workspace::for($factory->project)->sync(sourceRepo('specs'));
+    $checks && FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), $checks);
+
+    return [$owner, $factory, FactoryOperations::for($factory)->workItemCreate(Actor::human($owner), ['title' => 'Greet politely'])];
+}
+
+function goodSpec(array $criteria = []): array
+{
+    return ['goal' => 'The greeter says hello politely.', 'scope' => ['in' => ['app/Greeter.php'], 'out' => ['migrations']], 'criteria' => $criteria ?: [
+        ['text' => 'The test suite passes', 'kind' => 'check', 'check_name' => 'test'],
+        ['text' => 'A test names the greeting', 'kind' => 'check', 'check_name' => 'test-filter', 'check_arg' => 'hello'],
+        ['text' => 'The greeter was read', 'kind' => 'evidence', 'files' => ['./app/Greeter.php']],
+        ['text' => 'The wording is polite', 'kind' => 'review'],
+    ]];
+}
+
+test('an agent drafts a spec, which stays a draft until a person approves it', function () {
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+    expect($item->refresh())->spec_status->toBe('draft')->goal->toBe('The greeter says hello politely.')
+        ->and($item->scope)->toBe(['in' => ['app/Greeter.php'], 'out' => ['migrations']])
+        ->and($item->criteria()->pluck('kind')->all())->toBe(['check', 'check', 'evidence', 'review'])
+        ->and($item->criteria()->where('kind', 'evidence')->first()->files)->toBe(['app/Greeter.php']);
+
+    expect(fn () => $ops->specApprove(Actor::agent($factory->lead()), $item))->toThrow(OperationException::class, 'Only a person');
+    expect($item->refresh()->spec_status)->toBe('draft');
+
+    $ops->specApprove(Actor::human($owner), $item);
+    expect($item->refresh())->spec_status->toBe('ready')->spec_approved_by_user_id->toBe($owner->id)
+        ->and($factory->events()->whereIn('kind', ['spec.drafted', 'spec.approved'])->count())->toBe(2);
+
+    // Redrafting an approved spec takes the approval away.
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+    expect($item->refresh())->spec_status->toBe('draft')->spec_approved_by_user_id->toBeNull();
+});
+
+test('a spec is refused when its criteria could not be graded', function (array $criteria, string $message) {
+    [, $factory, $item] = specFactory();
+
+    expect(fn () => FactoryOperations::for($factory)->specDraft(Actor::human(User::factory()->create()), $item, goodSpec($criteria)))->toThrow(OperationException::class, $message);
+    expect($item->refresh()->spec_status)->toBe('none');
+})->with([
+    'unknown check' => [[['text' => 'Deploys', 'kind' => 'check', 'check_name' => 'deploy']], 'does not have'],
+    'no check when the project has some' => [[['text' => 'Looks good', 'kind' => 'review']], 'at least one criterion must be a check'],
+    'unsafe check argument' => [[['text' => 'x', 'kind' => 'check', 'check_name' => 'test-filter', 'check_arg' => '$(id)']], 'one word'],
+    'missing check argument' => [[['text' => 'x', 'kind' => 'check', 'check_name' => 'test-filter']], 'needs an argument'],
+    'evidence outside the project' => [[['text' => 'x', 'kind' => 'check', 'check_name' => 'test'], ['text' => 'y', 'kind' => 'evidence', 'files' => ['../etc/passwd']]], 'inside the project'],
+    'unknown kind' => [[['text' => 'x', 'kind' => 'vibes']], 'check, review or evidence'],
+    'too many' => [array_fill(0, 11, ['text' => 'x', 'kind' => 'check', 'check_name' => 'test']), '1 to 10'],
+]);
+
+test('without project checks a spec needs no check criterion', function () {
+    [, $factory, $item] = specFactory([]);
+
+    FactoryOperations::for($factory)->specDraft(Actor::agent($factory->lead()), $item, goodSpec([['text' => 'Reads well', 'kind' => 'review']]));
+
+    expect($item->refresh()->spec_status)->toBe('draft');
+});
+
+test('reopening sends an approved spec back to draft and clears its results, and only a person may', function () {
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    $ops->specDraft(Actor::human($owner), $item, goodSpec());
+    $ops->specApprove(Actor::human($owner), $item);
+    $item->criteria()->update(['status' => 'pass', 'detail' => 'ok', 'evaluated_at' => now()]);
+
+    expect(fn () => $ops->specReopen(Actor::agent($factory->lead()), $item))->toThrow(OperationException::class, 'Only a person');
+
+    $ops->specReopen(Actor::human($owner), $item);
+    expect($item->refresh()->spec_status)->toBe('draft')
+        ->and($item->criteria()->pluck('status')->unique()->all())->toBe(['unknown'])
+        ->and($item->criteria()->whereNotNull('evaluated_at')->count())->toBe(0);
+});
+
+test('a run is graded by running its checks and reading its tool calls, and review criteria are left to judge', function () {
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    $ops->specDraft(Actor::human($owner), $item, goodSpec([
+        ['text' => 'The greeter exists', 'kind' => 'check', 'check_name' => 'test'],
+        ['text' => 'Nothing says goodbye', 'kind' => 'check', 'check_name' => 'test-filter', 'check_arg' => 'goodbye'],
+        ['text' => 'The greeter was read', 'kind' => 'evidence', 'files' => ['app/Greeter.php']],
+        ['text' => 'The guide was read', 'kind' => 'evidence', 'files' => ['docs/guide/intro.md']],
+        ['text' => 'Polite', 'kind' => 'review'],
+    ]));
+    $run = $item->runs()->create(['agent_id' => $factory->lead()->id, 'status' => 'running']);
+    $step = $run->steps()->create(['step_key' => 'ai', 'type' => 'ai']);
+    ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $factory->lead()->id, 'step_run_id' => $step->id, 'tool' => 'read_file', 'status' => 'completed', 'input' => ['files' => [['path' => 'app/Greeter.php']]]]);
+    WorkingCopy::for($factory)->exists() || WorkingCopy::for($factory)->run('true');
+
+    expect($ops->criteriaEvaluate($item, $run))->toBe(['passed' => 2, 'failed' => 2, 'unknown' => 1]);
+
+    $byText = $item->criteria()->get()->keyBy('text');
+    expect($byText['The greeter exists']->status)->toBe('pass')->and($byText['The greeter exists']->detail)->toStartWith('exit 0')
+        ->and($byText['Nothing says goodbye']->status)->toBe('fail')->and($byText['Nothing says goodbye']->detail)->toStartWith('exit 1')
+        ->and($byText['The greeter was read']->status)->toBe('pass')
+        ->and($byText['The guide was read']->detail)->toContain('docs/guide/intro.md')
+        ->and($byText['Polite']->status)->toBe('unknown');
+});
+
+test('a review criterion is judged by a person or an agent with a reason, and nothing else is', function () {
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    $ops->specDraft(Actor::human($owner), $item, goodSpec());
+    $review = $item->criteria()->where('kind', 'review')->first();
+    $check = $item->criteria()->where('kind', 'check')->first();
+
+    $ops->criterionJudge(Actor::agent($factory->lead()), $review, false, 'It says "yo".');
+    expect($review->refresh())->status->toBe('fail')->detail->toBe('It says "yo".');
+
+    expect(fn () => $ops->criterionJudge(Actor::human($owner), $check, true, 'Trust me'))->toThrow(OperationException::class, 'Only a review criterion')
+        ->and(fn () => $ops->criterionJudge(Actor::human($owner), $review, true, ' '))->toThrow(OperationException::class, 'reason')
+        ->and(fn () => $ops->criterionJudge(Actor::system(), $review, true, 'x'))->toThrow(OperationException::class, 'person or the reviewer');
+    expect($check->refresh()->status)->toBe('unknown');
+});
+
+test('a work item of another factory is refused', function () {
+    [$owner, $factory] = specFactory();
+    [, , $other] = specFactory();
+
+    expect(fn () => FactoryOperations::for($factory)->specDraft(Actor::human($owner), $other, goodSpec()))->toThrow(OperationException::class, 'No such work item');
+});
