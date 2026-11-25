@@ -156,6 +156,70 @@ test('a person posts in a conversation: a mention asks that member, and no menti
         ->where('room.messages.1.author', 'Dan')->where('room.messages.1.role', 'person')->where('room.messages.1.to', ['docs']));
 });
 
+test('a person starts a conversation from the list: with the members they pick, or with the lead when they pick nobody', function () {
+    $owner = User::factory()->create();
+    [$factory, $docs, $api, $mine] = roomTeam($owner);
+    FactoryAgent::fake(fn () => 'ok');
+
+    // Nobody picked: it is a conversation with the lead, and the page opens on it with the person's chat still beside it.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => 'What should we do first?', 'conversation' => $mine->id])
+        ->assertRedirect("/factories/{$factory->uuid}?open=C-1&conversation={$mine->id}");
+    $first = $factory->rooms()->where('number', 1)->firstOrFail();
+    expect($first->title)->toBe('What should we do first?')
+        ->and($first->members()->pluck('agent_id')->all())->toBe([$factory->lead()->id])
+        ->and($first->messages()->first()->recipients())->toBe(['lead'])
+        ->and(heard(placeIn($first, $factory->lead())))->not->toBe([]);
+
+    // A member picked: that member is asked, and the lead is in the conversation without being given a turn for it.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => 'Document the API.', 'to' => ['docs'], 'title' => 'Docs pass'])->assertRedirect();
+    $second = $factory->rooms()->where('number', 2)->firstOrFail();
+    expect($second->title)->toBe('Docs pass')
+        ->and($second->members()->pluck('agent_id')->sort()->values()->all())->toBe(collect([$factory->lead()->id, $docs->id])->sort()->values()->all())
+        ->and($second->messages()->first()->recipients())->toBe(['docs'])
+        ->and(heard(placeIn($second, $docs)))->not->toBe([])
+        ->and(placeIn($second, $api))->toBeNull();
+
+    // An unknown member, an empty message and a stranger to the project are refused.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => 'x', 'to' => ['nobody']])->assertSessionHasErrors('room');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => ''])->assertSessionHasErrors('text');
+    $this->actingAs(User::factory()->create())->post("/factories/{$factory->uuid}/rooms", ['text' => 'x'])->assertNotFound();
+    expect($factory->rooms()->count())->toBe(2);
+});
+
+test('more of the team is brought into a conversation after it started: by adding them, or by naming them in a message', function () {
+    $owner = User::factory()->create();
+    [$factory, $docs, $api] = roomTeam($owner);
+    FactoryAgent::fake(fn () => 'ok');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => 'Plan the release.'])->assertRedirect();
+    $room = $factory->rooms()->firstOrFail();
+    $in = fn () => Agent::query()->whereIn('id', $room->members()->pluck('agent_id'))->pluck('handle')->sort()->values()->all();
+    expect($in())->toBe(['lead']);
+
+    // Added by hand: in the conversation, with no turn until a message names them. Adding twice changes nothing.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/members", ['handles' => ['docs']])->assertRedirect();
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/members", ['handles' => ['docs']])->assertRedirect();
+    expect($in())->toBe(['docs', 'lead'])->and($room->members()->count())->toBe(2)->and(placeIn($room, $docs))->toBeNull();
+
+    // Named in a message: brought in and asked in one go.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/messages", ['text' => '@api which endpoints change?'])->assertRedirect();
+    expect($in())->toBe(['api', 'docs', 'lead'])
+        ->and($room->messages()->latest('id')->first()->recipients())->toBe(['api'])
+        ->and(heard(placeIn($room, $api)))->not->toBe([]);
+
+    // The lead adds members the same way, in the conversation that is going. No new conversation is started for it.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms", ['text' => 'Checkin'])->assertRedirect();
+    $second = $factory->rooms()->where('number', 2)->firstOrFail();
+    callTool('team_send', $factory->lead(), ['conversation' => 'C-2', 'to' => ['docs', 'api'], 'text' => 'Joining you both in. Where are you?'], placeIn($second, $factory->lead()), $owner);
+    expect(Agent::query()->whereIn('id', $second->members()->pluck('agent_id'))->pluck('handle')->sort()->values()->all())->toBe(['api', 'docs', 'lead'])
+        ->and($factory->rooms()->count())->toBe(2)
+        ->and(heard(placeIn($second, $docs)))->not->toBe([])
+        ->and(callTool('team_send', $docs, ['conversation' => 'C-2', 'to' => ['nobody-here'], 'text' => 'x'], placeIn($second, $docs), $owner))->toHaveKey('error');
+
+    // An unknown handle is refused, and a member cannot bring others in.
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/C-1/members", ['handles' => ['nobody']])->assertSessionHasErrors('room');
+    expect(fn () => TeamRooms::for($factory)->invite(Actor::agent($docs), $room, ['api']))->toThrow(Exception::class, 'Only the lead or a person');
+});
+
 test('a conversation is renamed, closed and archived by an owner, and a new message brings it back', function () {
     $owner = User::factory()->create();
     [$factory, $docs, , $mine] = roomTeam($owner);

@@ -37,7 +37,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations/{conversation}/stop', [ConversationController::class, 'stop'])->name('factory.conversations.stop');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');
         Route::post('team', [TeamController::class, 'store'])->name('factory.team.store');
+        Route::post('rooms', [RoomController::class, 'store'])->middleware('throttle:30,1')->name('factory.rooms.store');
         Route::post('rooms/{room}/messages', [RoomController::class, 'message'])->middleware('throttle:30,1')->name('factory.rooms.message');
+        Route::post('rooms/{room}/members', [RoomController::class, 'invite'])->name('factory.rooms.invite');
         Route::patch('rooms/{room}', [RoomController::class, 'update'])->name('factory.rooms.update');
         Route::patch('collaboration', [RoomController::class, 'collaboration'])->name('factory.collaboration');
         Route::patch('conversation-prompt', [RoomController::class, 'prompt'])->name('factory.conversation-prompt');

@@ -160,7 +160,11 @@ final class TeamRooms
 
         $recipients = ($everyone ? $team->values() : $handles->map(fn (string $h) => $team[$h]))->reject(fn (Agent $a) => $a->id === $author->id)->values();
         if ($outside = $recipients->reject(fn (Agent $a) => $members->has($a->id))->map(fn (Agent $a) => $a->handle)->all()) {
-            if (! $everyone) {
+            // The lead brings members into a conversation that is going by naming them. Nobody has to start a new one for that.
+            if ($author->isLead() && ! $everyone) {
+                $this->invite($actor, $room, array_values($outside));
+                $members = $room->members()->get()->keyBy('agent_id');
+            } elseif (! $everyone) {
                 throw new OperationException('invalid', implode(', ', $outside).' '.(count($outside) === 1 ? 'is' : 'are')." not in {$room->ref()}. Name members that are in it, or start a new conversation that includes them.");
             }
             $recipients = $recipients->filter(fn (Agent $a) => $members->has($a->id))->values();
@@ -209,6 +213,68 @@ final class TeamRooms
     }
 
     /**
+     * A person starts a team conversation with its first message. The members they name are in it and are asked to
+     * respond. With nobody named it is a conversation with the lead, who brings in whoever the work needs.
+     *
+     * @param  list<string>  $to  handles of the members to ask
+     */
+    public function start(Actor $actor, array $to, string $text, ?string $title = null): Room
+    {
+        $user = $actor->user ?? throw new OperationException('denied', 'Only a person starts a conversation here.');
+        $team = $this->factory->agents()->get()->keyBy('handle');
+        $handles = collect($to)->map(fn (string $h): string => strtolower(ltrim(trim($h), '@')))->filter()->unique()->values();
+        if ($unknown = $handles->reject(fn (string $h) => $team->has($h))->all()) {
+            throw new OperationException('invalid', 'No team member is called '.implode(', ', $unknown).'. The handles are: '.$team->keys()->implode(', ').'.');
+        }
+
+        $named = $team->toBase()->only($handles->all())->values();
+        $lead = $this->factory->lead();
+        if ($named->isEmpty() && ! $lead) {
+            throw new OperationException('invalid', 'This factory has no agent to talk to yet.');
+        }
+
+        $room = $this->open(collect($named->all()), filled($title) ? (string) $title : $text, $user);
+        $this->store($actor, $room, null, $user, $this->personName($user), $named->isEmpty() ? collect(array_filter([$lead])) : $named, $text);
+
+        return $room;
+    }
+
+    /**
+     * Bring more team members into a conversation that is already going. They can read all of it, and are given a turn
+     * only when a later message names them. A person or the lead does this, never another member.
+     *
+     * @param  list<string>  $handles
+     * @return list<string> the handles that were added
+     */
+    public function invite(Actor $actor, Room $room, array $handles): array
+    {
+        if ($room->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such team conversation in this factory.');
+        }
+        if ($actor->isAgent() && ! $actor->agent?->isLead()) {
+            throw new OperationException('denied', 'Only the lead or a person brings members into a team conversation.');
+        }
+
+        $team = $this->factory->agents()->get()->keyBy('handle')->toBase();
+        $wanted = collect($handles)->map(fn (string $h): string => strtolower(ltrim(trim($h), '@')))->filter()->unique()->values();
+        if ($unknown = $wanted->reject(fn (string $h) => $team->has($h))->all()) {
+            throw new OperationException('invalid', 'No team member is called '.implode(', ', $unknown).'. The handles are: '.$team->keys()->implode(', ').'.');
+        }
+
+        $inside = $room->members()->pluck('agent_id')->all();
+        $added = [];
+        foreach ($team->only($wanted->all()) as $handle => $agent) {
+            if (! in_array($agent->id, $inside, true)) {
+                $room->members()->create(['agent_id' => $agent->id]);
+                $added[] = (string) $handle;
+            }
+        }
+        $added && FactoryOperations::for($this->factory)->record($actor, 'team.conversation', "{$room->ref()} joined by ".implode(', ', $added), "room:{$room->id}");
+
+        return $added;
+    }
+
+    /**
      * A person posts into a team conversation. The members it names with @handle or @all are asked to respond. With no
      * name in it, it goes to the members this person named in the last quarter of an hour. Failing that, every member
      * reads it now and judges by the team's rules whether it is theirs to answer.
@@ -220,9 +286,12 @@ final class TeamRooms
             throw new OperationException('not_found', 'No such team conversation in this factory.');
         }
 
-        $agents = Agent::query()->whereIn('id', $room->members()->pluck('agent_id'))->get();
         preg_match_all('/(?<![\w@])@([a-z0-9][a-z0-9\-]*)/i', $text, $m);
         $named = collect($m[1])->map(fn (string $h): string => strtolower($h))->unique();
+        // A person who names a team member that is not in the conversation yet means to bring them in.
+        $outside = $this->factory->agents()->whereIn('handle', $named->all())->whereNotIn('id', $room->members()->pluck('agent_id'))->pluck('handle')->all();
+        $outside && $this->invite($actor, $room, array_values($outside));
+        $agents = Agent::query()->whereIn('id', $room->members()->pluck('agent_id'))->get();
         $recipients = $named->contains('all') ? $agents : $agents->filter(fn (Agent $a) => $named->contains($a->handle))->values();
 
         // A post that names nobody, soon after one of this person's that did, goes on to the same members: "ok, do that" is for whoever was just asked.

@@ -1,15 +1,27 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp } from '@lucide/vue';
-import { Link, router } from '@inertiajs/vue3';
-import { useStorage } from '@vueuse/core';
-import { computed } from 'vue';
-import { toast } from 'vue-sonner';
-import PageTree from '@/components/factory/PageTree.vue';
-import { Badge } from '@/components/ui/badge';
-import { confirmAction } from '@/composables/useConfirm';
-import { ago } from '@/lib/time';
-import { plainTitle } from '@/lib/markdown';
-import type { PageNode, RoomSummary, WorkItemSummary } from '@/types/factory';
+import {
+    Archive,
+    ArrowDown,
+    ArrowUp,
+    Check,
+    Plus,
+    RotateCcw,
+} from "@lucide/vue";
+import { Link, router } from "@inertiajs/vue3";
+import { useStorage } from "@vueuse/core";
+import { computed, nextTick, ref } from "vue";
+import { toast } from "vue-sonner";
+import PageTree from "@/components/factory/PageTree.vue";
+import { Badge } from "@/components/ui/badge";
+import { confirmAction } from "@/composables/useConfirm";
+import { ago } from "@/lib/time";
+import { plainTitle } from "@/lib/markdown";
+import type {
+    PageNode,
+    RoomSummary,
+    TeamMember,
+    WorkItemSummary,
+} from "@/types/factory";
 
 const props = defineProps<{
     base: string;
@@ -21,54 +33,121 @@ const props = defineProps<{
     rooms?: RoomSummary[];
     openRoom?: string | null;
     isLead?: boolean;
+    /** The team, so a new conversation can be started with chosen members. */
+    team?: TeamMember[];
+    /** Owners close, reopen and archive conversations. */
+    canManage?: boolean;
 }>();
 
+// A new conversation, started from the list: a first message, and the members to ask. With nobody chosen it goes to the lead.
+const composing = ref(false);
+const draft = ref("");
+const draftTo = ref<string[]>([]);
+const sending = ref(false);
+const draftBox = ref<HTMLTextAreaElement | null>(null);
+const members = computed(() =>
+    (props.team ?? []).filter((m) => m.role !== "lead"),
+);
+const compose = async () => {
+    composing.value = !composing.value;
+    if (composing.value) {
+        await nextTick();
+        draftBox.value?.focus();
+    }
+};
+const toggleTo = (handle: string) =>
+    (draftTo.value = draftTo.value.includes(handle)
+        ? draftTo.value.filter((h) => h !== handle)
+        : [...draftTo.value, handle]);
+const start = () => {
+    const text = draft.value.trim();
+    if (!text || sending.value) return;
+    sending.value = true;
+    router.post(
+        `${props.base}/rooms`,
+        { text, to: draftTo.value, conversation: props.conversationId },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                draft.value = "";
+                draftTo.value = [];
+                composing.value = false;
+            },
+            onError: (e) =>
+                toast.error(e.room ?? e.text ?? "Could not start it."),
+            onFinish: () => (sending.value = false),
+        },
+    );
+};
+
+// Close (the work is done), reopen, or archive (out of this list, kept in Settings) straight from the card.
+const setStatus = (r: RoomSummary, status: RoomSummary["status"]) =>
+    router.patch(
+        `${props.base}/rooms/${r.ref}`,
+        { status },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                if (status === "archived") {
+                    toast.success(`${r.ref} archived. It is kept in Settings.`);
+                    // The archived conversation leaves the list, so it stops being the open one too.
+                    if (r.ref === props.openRoom)
+                        router.visit(
+                            `${props.base}${props.conversationId ? `?conversation=${props.conversationId}` : ""}`,
+                            { preserveScroll: true },
+                        );
+                }
+            },
+            onError: (e) => toast.error(e.room ?? "Could not change it."),
+        },
+    );
+
 // The team's conversations are the chats of this list. Open is still going, Done was closed. Archived ones are in Settings.
-type Bucket = 'all' | 'open' | 'done';
-const bucket = useStorage<Bucket>('factory.teamBucket', 'all');
+type Bucket = "all" | "open" | "done";
+const bucket = useStorage<Bucket>("factory.teamBucket", "all");
 const BUCKETS: [Bucket, string][] = [
-    ['all', 'All'],
-    ['open', 'Open'],
-    ['done', 'Done'],
+    ["all", "All"],
+    ["open", "Open"],
+    ["done", "Done"],
 ];
-const roomBucket = (r: RoomSummary): Exclude<Bucket, 'all'> =>
-    r.status === 'closed' ? 'done' : 'open';
+const roomBucket = (r: RoomSummary): Exclude<Bucket, "all"> =>
+    r.status === "closed" ? "done" : "open";
 const roomsIn = (b: Bucket) =>
-    (props.rooms ?? []).filter((r) => b === 'all' || roomBucket(r) === b);
+    (props.rooms ?? []).filter((r) => b === "all" || roomBucket(r) === b);
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
-const filter = useStorage('factory.workFilter', 'active');
-const STATUSES = ['pending', 'running', 'completed', 'failed', 'dismissed'];
+const filter = useStorage("factory.workFilter", "active");
+const STATUSES = ["pending", "running", "completed", "failed", "dismissed"];
 const count = (status: string) =>
     props.workItems.filter((w) => w.status === status).length;
 // Newest first, with a heading where the time range changes: Today, Yesterday, This week, Older.
 const rangeOf = (iso: string | null) => {
-    if (!iso) return 'Older';
+    if (!iso) return "Older";
     const days = Math.floor(
         (new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) /
             86_400_000,
     );
 
     return days <= 0
-        ? 'Today'
+        ? "Today"
         : days === 1
-          ? 'Yesterday'
+          ? "Yesterday"
           : days < 7
-            ? 'This week'
-            : 'Older';
+            ? "This week"
+            : "Older";
 };
-const sort = useStorage<'newest' | 'oldest'>('factory.workSort', 'newest');
+const sort = useStorage<"newest" | "oldest">("factory.workSort", "newest");
 const toggleSort = () =>
-    (sort.value = sort.value === 'newest' ? 'oldest' : 'newest');
+    (sort.value = sort.value === "newest" ? "oldest" : "newest");
 const shown = computed(() =>
     [...props.workItems]
-        .sort((a, b) => (sort.value === 'newest' ? b.id - a.id : a.id - b.id))
+        .sort((a, b) => (sort.value === "newest" ? b.id - a.id : a.id - b.id))
         .filter(
             (w) =>
                 w.id === props.selectedId ||
-                (filter.value === 'active'
-                    ? w.status !== 'dismissed'
-                    : filter.value === 'all' || w.status === filter.value),
+                (filter.value === "active"
+                    ? w.status !== "dismissed"
+                    : filter.value === "all" || w.status === filter.value),
         )
         .map((item, index, all) => ({
             item,
@@ -84,18 +163,18 @@ const shown = computed(() =>
 const clearable = computed(() =>
     props.workItems.filter(
         (w) =>
-            (filter.value === 'active'
-                ? w.status !== 'dismissed'
-                : filter.value === 'all' || w.status === filter.value) &&
-            !['running', 'dismissed'].includes(w.status),
+            (filter.value === "active"
+                ? w.status !== "dismissed"
+                : filter.value === "all" || w.status === filter.value) &&
+            !["running", "dismissed"].includes(w.status),
     ),
 );
 const clear = async () => {
     const ok = await confirmAction({
-        title: `Clear ${clearable.value.length} work item${clearable.value.length === 1 ? '' : 's'}?`,
+        title: `Clear ${clearable.value.length} work item${clearable.value.length === 1 ? "" : "s"}?`,
         description:
-            'They leave the list without being run. The record keeps them as dismissed.',
-        confirmLabel: 'Clear',
+            "They leave the list without being run. The record keeps them as dismissed.",
+        confirmLabel: "Clear",
     });
     if (ok)
         router.post(
@@ -104,14 +183,14 @@ const clear = async () => {
             {
                 preserveScroll: true,
                 onError: (e) =>
-                    toast.error(e.clear ?? 'Could not clear these work items.'),
+                    toast.error(e.clear ?? "Could not clear these work items."),
             },
         );
 };
 
 const href = (extra: Record<string, string | number | null>) => {
     const query = new URLSearchParams();
-    if (props.conversationId) query.set('conversation', props.conversationId);
+    if (props.conversationId) query.set("conversation", props.conversationId);
     for (const [key, value] of Object.entries(extra))
         if (value) query.set(key, String(value));
     const q = query.toString();
@@ -133,9 +212,22 @@ const href = (extra: Record<string, string | number | null>) => {
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm"
                 >
-                    <span class="font-semibold whitespace-nowrap"
-                        >Conversations</span
-                    >
+                    <span class="flex items-center gap-1.5">
+                        <span class="font-semibold whitespace-nowrap"
+                            >Conversations</span
+                        >
+                        <button
+                            type="button"
+                            class="rounded-md border p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            :aria-expanded="composing"
+                            aria-label="New conversation"
+                            title="New conversation"
+                            data-testid="room-new"
+                            @click="compose"
+                        >
+                            <Plus class="size-3.5" />
+                        </button>
+                    </span>
                     <Link
                         v-if="openRoom"
                         :href="`${base}${conversationId ? `?conversation=${conversationId}` : ''}`"
@@ -168,71 +260,161 @@ const href = (extra: Record<string, string | number | null>) => {
                         </button>
                     </span>
                 </header>
-                <Link
+                <form
+                    v-if="composing"
+                    class="mx-3 mb-2 rounded-md border p-2"
+                    data-testid="room-composer"
+                    @submit.prevent="start"
+                >
+                    <textarea
+                        ref="draftBox"
+                        v-model="draft"
+                        rows="2"
+                        class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                        placeholder="What do you need? Enter sends."
+                        aria-label="First message of the new conversation"
+                        @keydown.enter.exact.prevent="start"
+                        @keydown.esc="composing = false"
+                    />
+                    <div
+                        class="mt-1 flex flex-wrap items-center gap-1 text-[11px]"
+                    >
+                        <span class="text-muted-foreground">{{
+                            draftTo.length ? "To" : "To the lead, or pick"
+                        }}</span>
+                        <button
+                            v-for="m in members"
+                            :key="m.handle"
+                            type="button"
+                            class="rounded border px-1 py-px"
+                            :class="
+                                draftTo.includes(m.handle)
+                                    ? 'border-primary/60 bg-muted text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            "
+                            :aria-pressed="draftTo.includes(m.handle)"
+                            @click="toggleTo(m.handle)"
+                        >
+                            {{ m.name }}
+                        </button>
+                        <button
+                            type="submit"
+                            class="ml-auto rounded border px-2 py-px text-foreground hover:bg-muted disabled:opacity-50"
+                            :disabled="!draft.trim() || sending"
+                        >
+                            Start
+                        </button>
+                    </div>
+                </form>
+                <div
                     v-for="r in roomsIn(bucket)"
                     :key="r.ref"
-                    :href="`${base}?open=${r.ref}${conversationId ? `&conversation=${conversationId}` : ''}`"
-                    class="mx-3 mb-2 block rounded-md border px-3 py-2 text-sm hover:bg-muted"
-                    :class="{
-                        'border-primary/60 bg-muted': r.ref === openRoom,
-                    }"
-                    data-testid="team-room-link"
+                    class="group/room relative mx-3 mb-2"
                 >
-                    <span class="flex items-baseline justify-between gap-2">
-                        <span class="min-w-0 truncate"
-                            ><span class="text-xs text-muted-foreground">{{
-                                r.ref
-                            }}</span>
-                            <span class="ml-1 font-semibold">{{
-                                plainTitle(r.title)
-                            }}</span></span
-                        >
-                        <span class="shrink-0 text-xs text-muted-foreground">{{
-                            ago(r.at)
-                        }}</span>
-                    </span>
-                    <span
-                        v-if="r.last"
-                        class="mt-1 line-clamp-2 text-xs text-muted-foreground"
-                        ><span class="font-medium text-foreground">{{
-                            r.last.author
-                        }}</span>
-                        {{ r.last.text }}</span
+                    <Link
+                        :href="`${base}?open=${r.ref}${conversationId ? `&conversation=${conversationId}` : ''}`"
+                        class="block rounded-md border px-3 py-2 text-sm hover:bg-muted"
+                        :class="{
+                            'border-primary/60 bg-muted': r.ref === openRoom,
+                        }"
+                        data-testid="team-room-link"
                     >
-                    <span
-                        class="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"
-                    >
-                        <span
-                            v-for="m in r.members"
-                            :key="m.handle"
-                            class="rounded border px-1 py-px"
-                            :class="{
-                                'border-primary/60 text-foreground':
-                                    m.role === 'lead',
-                            }"
-                            >{{ m.name }}</span
-                        >
-                        <span class="ml-auto flex items-center gap-2">
-                            <span class="flex items-center gap-1"
-                                ><span
-                                    class="size-1.5 rounded-full"
-                                    :class="
-                                        r.working
-                                            ? 'animate-pulse bg-emerald-500'
-                                            : r.status === 'open'
-                                              ? 'bg-primary'
-                                              : 'bg-muted-foreground/50'
-                                    "
-                                />{{ r.working ? 'answering' : r.status }}</span
+                        <span class="flex items-baseline justify-between gap-2">
+                            <span class="min-w-0 truncate"
+                                ><span class="text-xs text-muted-foreground">{{
+                                    r.ref
+                                }}</span>
+                                <span class="ml-1 font-semibold">{{
+                                    plainTitle(r.title)
+                                }}</span></span
                             >
-                            <span>{{ r.group ? 'group' : 'direct' }}</span>
                             <span
-                                :title="`${r.count} message${r.count === 1 ? '' : 's'}`"
-                                >{{ r.count }} msg</span
+                                class="shrink-0 text-xs text-muted-foreground"
+                                >{{ ago(r.at) }}</span
                             >
                         </span>
+                        <span
+                            v-if="r.last"
+                            class="mt-1 line-clamp-2 text-xs text-muted-foreground"
+                            ><span class="font-medium text-foreground">{{
+                                r.last.author
+                            }}</span>
+                            {{ r.last.text }}</span
+                        >
+                        <span
+                            class="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"
+                        >
+                            <span
+                                v-for="m in r.members"
+                                :key="m.handle"
+                                class="rounded border px-1 py-px"
+                                :class="{
+                                    'border-primary/60 text-foreground':
+                                        m.role === 'lead',
+                                }"
+                                >{{ m.name }}</span
+                            >
+                            <span class="ml-auto flex items-center gap-2">
+                                <span class="flex items-center gap-1"
+                                    ><span
+                                        class="size-1.5 rounded-full"
+                                        :class="
+                                            r.working
+                                                ? 'animate-pulse bg-emerald-500'
+                                                : r.status === 'open'
+                                                  ? 'bg-primary'
+                                                  : 'bg-muted-foreground/50'
+                                        "
+                                    />{{
+                                        r.working ? "answering" : r.status
+                                    }}</span
+                                >
+                                <span>{{ r.group ? "group" : "direct" }}</span>
+                                <span
+                                    :title="`${r.count} message${r.count === 1 ? '' : 's'}`"
+                                    >{{ r.count }} msg</span
+                                >
+                            </span>
+                        </span>
+                    </Link>
+                    <span
+                        v-if="canManage"
+                        class="absolute top-1 right-1 flex gap-0.5 rounded-md border bg-background p-0.5 opacity-0 transition group-hover/room:opacity-100 focus-within:opacity-100"
+                    >
+                        <button
+                            v-if="r.status === 'open'"
+                            type="button"
+                            class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            :aria-label="`Close ${r.ref}: the work in it is done`"
+                            title="Close: the work is done"
+                            data-testid="room-close"
+                            @click="setStatus(r, 'closed')"
+                        >
+                            <Check class="size-3.5" />
+                        </button>
+                        <button
+                            v-else
+                            type="button"
+                            class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            :aria-label="`Reopen ${r.ref}`"
+                            title="Reopen"
+                            data-testid="room-reopen"
+                            @click="setStatus(r, 'open')"
+                        >
+                            <RotateCcw class="size-3.5" />
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            :aria-label="`Archive ${r.ref}`"
+                            title="Archive: out of this list, kept in Settings"
+                            data-testid="room-archive"
+                            @click="setStatus(r, 'archived')"
+                        >
+                            <Archive class="size-3.5" />
+                        </button>
                     </span>
-                </Link>
+                </div>
                 <p
                     v-if="!(rooms ?? []).length"
                     class="px-4 pb-3 text-sm text-muted-foreground"
@@ -266,7 +448,7 @@ const href = (extra: Record<string, string | number | null>) => {
                     class="max-w-full min-w-0 rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground"
                 >
                     <option value="active">
-                        Active ({{ workItems.length - count('dismissed') }})
+                        Active ({{ workItems.length - count("dismissed") }})
                     </option>
                     <option
                         v-for="status in STATUSES"
@@ -311,7 +493,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         :aria-label="`Sort: ${sort} first`"
                         @click="toggleSort"
                     >
-                        {{ sort === 'newest' ? 'Newest' : 'Oldest' }}
+                        {{ sort === "newest" ? "Newest" : "Oldest" }}
                         <ArrowDown v-if="sort === 'newest'" class="size-3" />
                         <ArrowUp v-else class="size-3" />
                     </button>

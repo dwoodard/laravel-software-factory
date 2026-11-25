@@ -15,6 +15,28 @@ use Illuminate\Validation\ValidationException;
 /** What a person does in the team's conversations: post, rename, close and archive, set their name and the team's conversation prompt. */
 class RoomController extends Controller
 {
+    /** Start a conversation with a first message, with the members named, or with the lead when none are. */
+    public function store(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+        $data = $request->validate([
+            'text' => ['required', 'string', 'max:8000'],
+            'title' => ['nullable', 'string', 'max:120'],
+            'to' => ['nullable', 'array', 'max:12'],
+            'to.*' => ['string', 'max:60'],
+            'conversation' => ['nullable', 'uuid'],
+        ]);
+
+        try {
+            $room = TeamRooms::for($factory)->start(Actor::human($request->user()), array_values($data['to'] ?? []), $data['text'], $data['title'] ?? null);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['room' => $e->getMessage()]);
+        }
+
+        // Open on the new conversation, with the chat the person had open still beside it.
+        return redirect()->route('factory.show', array_filter(['factory' => $factory->uuid, 'open' => $room->ref(), 'conversation' => $data['conversation'] ?? null]));
+    }
+
     /** Post into a conversation as yourself. @handle or @all in the text names who must answer. */
     public function message(Request $request, FactoryInstance $factory, string $room): RedirectResponse
     {
@@ -24,6 +46,22 @@ class RoomController extends Controller
         try {
             $rooms = TeamRooms::for($factory);
             $rooms->post(Actor::human($request->user()), $rooms->find($room), $data['text']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['room' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    /** Bring more of the team into a conversation that is already going. */
+    public function invite(Request $request, FactoryInstance $factory, string $room): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+        $data = $request->validate(['handles' => ['required', 'array', 'min:1', 'max:12'], 'handles.*' => ['string', 'max:60']]);
+
+        try {
+            $rooms = TeamRooms::for($factory);
+            $rooms->invite(Actor::human($request->user()), $rooms->find($room), array_values($data['handles']));
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['room' => $e->getMessage()]);
         }
