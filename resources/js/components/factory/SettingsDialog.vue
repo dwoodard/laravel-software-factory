@@ -2112,7 +2112,7 @@ const err = (key: string) => props.errors[key];
                                 class="mt-2 text-xs whitespace-pre-wrap"
                                 >{{ JSON.stringify(a.action, null, 2) }}</pre>
                             <div
-                                v-if="a.status === 'pending'"
+                                v-if="a.status === 'pending' && canManage"
                                 class="mt-2 flex gap-2"
                             >
                                 <Button size="sm" @click="decide(a, 'approve')"

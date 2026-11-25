@@ -25,7 +25,8 @@ class ApprovalController extends Controller
 
     public function decide(Request $request, FactoryInstance $factory, int $approval): RedirectResponse
     {
-        Gate::authorize('view', $factory);
+        // Deciding an approval lets an agent's consequential action go ahead, so only the project's owner may (decision D1).
+        Gate::authorize('update', $factory);
         $data = $request->validate(['decision' => ['required', 'in:approve,deny']]);
 
         $found = self::query($factory)->whereKey($approval)->firstOrFail();

@@ -122,6 +122,26 @@ test('approvals are listed for the factory and each can be decided once', functi
     expect($approval->refresh()->status)->toBe('approved');
 });
 
+test('only the owner may decide an approval: a member is refused and a non-member sees nothing', function () {
+    [$owner, $factory] = ownedFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $stranger = User::factory()->create();
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create();
+    $step = StepRun::factory()->for(WorkflowRun::factory()->for($item, 'workItem')->create(), 'workflowRun')->create();
+    $approval = ApprovalRequest::factory()->for($step, 'stepRun')->create();
+    $url = "/factories/{$factory->uuid}/approvals/{$approval->id}/decide";
+
+    $this->actingAs($member)->post($url, ['decision' => 'approve'])->assertForbidden();
+    expect($approval->refresh()->status)->toBe('pending');
+
+    $this->actingAs($stranger)->post($url, ['decision' => 'approve'])->assertNotFound();
+    expect($approval->refresh()->status)->toBe('pending');
+
+    $this->actingAs($owner)->post($url, ['decision' => 'approve'])->assertRedirect();
+    expect($approval->refresh()->status)->toBe('approved');
+});
+
 test('scheduled jobs validate the cron expression and fire once per minute slot', function () {
     Queue::fake();
     [$owner, $factory] = ownedFactory();
