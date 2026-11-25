@@ -14,6 +14,7 @@ use App\Http\Controllers\Factories\ProjectCommandsController;
 use App\Http\Controllers\Factories\RoomController;
 use App\Http\Controllers\Factories\SubagentController;
 use App\Http\Controllers\Factories\TeamController;
+use App\Http\Controllers\Factories\WorkItemSpecController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'Welcome')->name('home');
@@ -72,6 +73,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('work-items/clear', [ConversationController::class, 'clear'])->name('factory.work-items.clear');
         Route::post('work-items/{work_item}/run', [ConversationController::class, 'run'])->name('factory.work-items.run');
         Route::post('work-items/{work_item}/dismiss', [ConversationController::class, 'dismiss'])->name('factory.work-items.dismiss');
+        Route::put('work-items/{work_item}/spec', [WorkItemSpecController::class, 'update'])->name('factory.work-items.spec');
+        Route::post('work-items/{work_item}/spec/approve', [WorkItemSpecController::class, 'approve'])->name('factory.work-items.spec.approve');
+        Route::post('work-items/{work_item}/spec/reopen', [WorkItemSpecController::class, 'reopen'])->name('factory.work-items.spec.reopen');
     });
 });
 

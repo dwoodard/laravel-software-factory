@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import { Badge } from '@/components/ui/badge';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import WorkItemSpec from '@/components/factory/WorkItemSpec.vue';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
@@ -316,6 +317,13 @@ const time = (value: string | null) =>
                 v-if="item.description"
                 :source="item.description"
                 class="mt-4 text-sm"
+            />
+            <WorkItemSpec
+                :key="item.id"
+                :base="base"
+                :item-id="item.id"
+                :spec="item.spec"
+                :can-manage="canManage"
             />
 
             <h3 class="mt-8 mb-2 text-sm font-semibold">Runs</h3>

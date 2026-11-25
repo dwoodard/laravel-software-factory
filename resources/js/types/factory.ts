@@ -164,6 +164,28 @@ export type RunView = {
     steps: StepView[];
 };
 
+export type CriterionView = {
+    id?: number;
+    position?: number;
+    text: string;
+    kind: 'check' | 'review' | 'evidence';
+    check_name: string | null;
+    check_arg: string | null;
+    files: string[] | null;
+    status?: 'unknown' | 'pass' | 'fail';
+    detail?: string | null;
+};
+
+export type SpecView = {
+    status: 'none' | 'draft' | 'ready';
+    goal: string | null;
+    scope: { in: string[]; out: string[] } | null;
+    approved_by: string | null;
+    source: string;
+    criteria: CriterionView[];
+    checks: string[];
+};
+
 export type SelectedItem = {
     id: number;
     title: string;
@@ -171,6 +193,7 @@ export type SelectedItem = {
     status: string;
     conversation_id: string | null;
     created_at: string | null;
+    spec: SpecView;
     runs: RunView[];
 };
 

@@ -14,6 +14,7 @@ use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -256,4 +257,23 @@ test('the API reads a spec for members and lets only the owner write, approve an
     Sanctum::actingAs(User::factory()->create());
     $this->getJson($url)->assertNotFound();
     $this->getJson("/api/v1/work-items/{$item->id}abc/spec")->assertNotFound();
+});
+
+test('the work item pane shows the spec, and only the owner edits, approves and reopens it there', function () {
+    [$owner, $factory, $item] = specFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $base = "/factories/{$factory->uuid}/work-items/{$item->id}/spec";
+
+    $this->actingAs($owner)->put($base, goodSpec())->assertSessionHasNoErrors();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$item->id}")->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('selectedItem.spec.status', 'draft')->where('selectedItem.spec.checks', ['test', 'test-filter'])
+        ->has('selectedItem.spec.criteria', 4)->where('selectedItem.spec.criteria.1.check_arg', 'hello'));
+
+    $this->actingAs($member)->post("{$base}/approve")->assertForbidden();
+    $this->actingAs($owner)->put($base, goodSpec([['text' => 'x', 'kind' => 'review']]))->assertSessionHasErrors('spec');
+    $this->actingAs($owner)->post("{$base}/approve")->assertSessionHasNoErrors();
+    expect($item->refresh()->spec_status)->toBe('ready');
+    $this->actingAs($owner)->post("{$base}/reopen")->assertSessionHasNoErrors();
+    expect($item->refresh()->spec_status)->toBe('draft');
 });

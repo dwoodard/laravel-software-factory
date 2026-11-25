@@ -312,6 +312,11 @@ class FactoryController extends Controller
             'status' => $item->status,
             'conversation_id' => $item->conversation_id,
             'created_at' => $item->created_at?->toIso8601String(),
+            'spec' => [
+                'status' => $item->spec_status, 'goal' => $item->goal, 'scope' => $item->scope, 'approved_by' => $item->specApprovedBy?->name, 'source' => $item->source,
+                'criteria' => $item->criteria()->get(['id', 'position', 'text', 'kind', 'check_name', 'check_arg', 'files', 'status', 'detail'])->toArray(),
+                'checks' => array_keys(FactoryOperations::for($item->factoryInstance)->checks()),
+            ],
             'runs' => $item->runs->map(fn ($r) => [
                 'id' => $r->id, 'status' => $r->status, 'agent' => $r->agent?->name, 'started_at' => $r->getAttribute('started_at')?->toIso8601String(), 'finished_at' => $r->getAttribute('finished_at')?->toIso8601String(),
                 'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'seconds' => ($began = data_get($s->input, 'started_at') ? Carbon::parse(data_get($s->input, 'started_at')) : $r->getAttribute('started_at')) && $s->status !== 'running' && $s->status !== 'pending' ? max(0, (int) abs($s->updated_at->diffInSeconds($began))) : null, 'runtime' => data_get($s->input, 'runtime'), 'model' => data_get($s->input, 'model'), 'output' => ($text = MessagePresenter::stripLeak((string) data_get($s->output, 'text'))) !== '' ? $text : null, 'error' => $s->error])->values(),
