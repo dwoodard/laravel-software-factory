@@ -113,7 +113,4 @@ return [
         ['?', 'Show this list'],
         ['Esc', 'Leave the message box or close settings'],
     ],
-    'allow_generated_tools' => false,
-    'require_approval_for' => ['merge', 'deploy', 'migration', 'publish_tool'],
-    'workflow_engine_enabled' => false,
 ];

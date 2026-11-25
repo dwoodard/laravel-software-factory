@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
@@ -31,6 +32,25 @@ test('full chain can be created, read, updated and deleted through the api', fun
 
     $this->deleteJson("/api/v1/projects/{$project['id']}")->assertNoContent();
     $this->getJson("/api/v1/factories/{$factory['id']}")->assertNotFound();
+});
+
+test('an approval request is created pending and decided only as approved or denied, once', function () {
+    $project = $this->postJson('/api/v1/projects', ['name' => 'Gate', 'slug' => 'gate'])->assertCreated()->json('data');
+    $factory = $this->postJson("/api/v1/projects/{$project['id']}/factories", ['name' => 'Ops', 'slug' => 'ops'])->assertCreated()->json('data');
+    $item = $this->postJson("/api/v1/factories/{$factory['id']}/work-items", ['title' => 'Ship'])->assertCreated()->json('data');
+    $run = $this->postJson("/api/v1/work-items/{$item['id']}/workflow-runs", ['definition' => ['steps' => []]])->assertCreated()->json('data');
+    $step = $this->postJson("/api/v1/workflow-runs/{$run['id']}/step-runs", ['step_key' => 'one', 'type' => 'code'])->assertCreated()->json('data');
+    $url = "/api/v1/step-runs/{$step['id']}/approval-requests";
+
+    $this->postJson($url, ['requested_action' => ['action' => 'merge'], 'status' => 'approved'])->assertUnprocessable()->assertJsonValidationErrors('status');
+    $approval = $this->postJson($url, ['requested_action' => ['action' => 'merge']])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data');
+
+    $this->patchJson("/api/v1/approval-requests/{$approval['id']}", ['status' => 'rejected'])->assertUnprocessable();
+    $this->patchJson("/api/v1/approval-requests/{$approval['id']}", ['status' => 'pending'])->assertUnprocessable();
+    $this->patchJson("/api/v1/approval-requests/{$approval['id']}", ['status' => 'denied'])->assertOk()->assertJsonPath('data.status', 'denied');
+    $this->patchJson("/api/v1/approval-requests/{$approval['id']}", ['status' => 'approved'])->assertUnprocessable();
+
+    expect(ApprovalRequest::find($approval['id']))->status->toBe('denied')->decided_by_user_id->toBe(auth()->id());
 });
 
 test('tools can be registered and validation errors are returned', function () {

@@ -6,10 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ApprovalRequestResource;
 use App\Models\ApprovalRequest;
 use App\Models\StepRun;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class ApprovalRequestController extends Controller
 {
@@ -23,7 +27,8 @@ class ApprovalRequestController extends Controller
     public function store(Request $request, StepRun $step_run): JsonResponse
     {
         Gate::authorize('view', $step_run);
-        $data = $request->validate($this->rules());
+        // A request is always created pending. Only a decision (update) may approve or deny it.
+        $data = $request->validate(['requested_action' => 'required|array', 'status' => 'prohibited']);
 
         return (new ApprovalRequestResource($step_run->approvalRequests()->create($data)->refresh()))->response()->setStatusCode(201);
     }
@@ -38,10 +43,25 @@ class ApprovalRequestController extends Controller
     public function update(Request $request, ApprovalRequest $approvalRequest): JsonResource
     {
         Gate::authorize('update', $approvalRequest);
-        $data = $request->validate($this->rules($approvalRequest));
-        $approvalRequest->update($data);
+        $data = $request->validate(['requested_action' => 'sometimes|array', 'status' => 'sometimes|in:approved,denied']);
 
-        return new ApprovalRequestResource($approvalRequest);
+        if (isset($data['requested_action'])) {
+            $approvalRequest->update(['requested_action' => $data['requested_action']]);
+        }
+
+        // A decision goes through the operations layer, so it is checked, recorded and told to the agent that asked.
+        if (isset($data['status'])) {
+            $factory = $approvalRequest->factoryInstance ?? $approvalRequest->stepRun?->workflowRun?->workItem?->factoryInstance;
+            abort_if($factory === null, 422, 'This request belongs to no factory.');
+
+            try {
+                FactoryOperations::for($factory)->decideApproval(Actor::human($request->user()), $approvalRequest, $data['status'] === 'approved');
+            } catch (OperationException $e) {
+                throw ValidationException::withMessages(['status' => $e->getMessage()]);
+            }
+        }
+
+        return new ApprovalRequestResource($approvalRequest->refresh());
     }
 
     public function destroy(ApprovalRequest $approvalRequest): JsonResponse
@@ -50,16 +70,5 @@ class ApprovalRequestController extends Controller
         $approvalRequest->delete();
 
         return response()->json(null, 204);
-    }
-
-    /** @return array<string, string|list<mixed>> */
-    private function rules(?ApprovalRequest $current = null): array
-    {
-        $rules = [
-            'requested_action' => 'required|array',
-            'status' => 'sometimes|in:pending,approved,rejected',
-        ];
-
-        return $current ? $this->forUpdate($rules) : $rules;
     }
 }
