@@ -118,6 +118,8 @@ test('the claude CLI is started with the tool server for an agent that has tools
 
     // The built-in tools stay the three that read.
     expect($seen['command'][array_search('--tools', $seen['command'], true) + 1])->toBe('Read,Grep,Glob');
+    // A lead that can draft specs is told how, in the prompt the CLI starts with.
+    expect($seen['command'][array_search('--append-system-prompt', $seen['command'], true) + 1])->toContain('## Writing a spec')->and($seen['offered'])->toContain('draft_spec');
 
     $lead->update(['runtime' => 'codex-cli', 'model' => null]);
     Process::fake(['*' => Process::result('{"type":"thread.started","thread_id":"t-1"}'."\n".'{"type":"item.completed","item":{"type":"agent_message","text":"Done."}}')]);

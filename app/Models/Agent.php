@@ -138,6 +138,16 @@ final class Agent extends Model implements ProjectScoped
         return TeamRooms::for($this->factoryInstance)->promptFor($this);
     }
 
+    /** How to write a spec, for an agent that can draft one. Empty for any other agent. */
+    public function specRules(): string
+    {
+        if (! $this->exists || ! $this->tools()->wherePivot('enabled', true)->where('name', 'draft_spec')->exists()) {
+            return '';
+        }
+
+        return trim((string) file_get_contents(resource_path('prompts/spec.md')));
+    }
+
     /** @return BelongsTo<FactoryInstance, $this> */
     public function factoryInstance(): BelongsTo
     {

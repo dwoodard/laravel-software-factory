@@ -47,6 +47,8 @@ abstract class CliRuntime implements AgentRuntime
 
         // The rules for the team's shared conversations, for an agent that can post in them.
         $agent->exists && isset($tools['team_send']) && ($rules = $agent->conversationRules()) !== '' && $team .= "\n\n".$rules;
+        // How to write a spec, for an agent that can draft one.
+        $agent->exists && isset($tools['draft_spec']) && ($rules = $agent->specRules()) !== '' && $team .= "\n\n".$rules;
 
         return trim(trim((string) $agent->instructions).$team."\n\n".($tools === [] ? self::NOTE : self::NOTE_WITH_TOOLS));
     }

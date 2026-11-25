@@ -1,5 +1,6 @@
 <?php
 
+use App\Agents\FactoryAgent;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolCall;
@@ -217,4 +218,13 @@ test('a work item records where it came from', function () {
     expect($ops->workItemCreate(Actor::human($owner), ['title' => 'a'])->source)->toBe('person')
         ->and($ops->workItemCreate(Actor::human($owner), ['title' => 'b', 'source' => 'cli'])->source)->toBe('cli')
         ->and($ops->workItemCreate(Actor::agent($factory->lead()), ['title' => 'c', 'source' => 'person'])->source)->toBe('agent');
+});
+
+test('an agent that can draft specs is told how, and one that cannot is not', function () {
+    [$owner, $factory] = specFactory();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Ada']);
+    $keys = fn ($agent) => array_column(FactoryAgent::sections($agent), 'key');
+
+    expect($keys($factory->lead()))->toContain('spec')->and($keys($member))->not->toContain('spec')
+        ->and((new FactoryAgent($factory->lead()))->instructions())->toContain('## Writing a spec')->toContain('Never invent a requirement');
 });
