@@ -113,6 +113,23 @@ test('an agent runs the project\'s check in its working copy, with no approval, 
     expect(check($factory, 'run_check', ['name' => 'rm -rf /'])['error'])->toContain('No check is called')->and(ApprovalRequest::query()->count())->toBe(0);
 });
 
+test('a check with {arg} runs with one safe word, and refuses anything that could add a command', function () {
+    [$owner, $factory] = checkFactory();
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['test-filter' => 'echo filter={arg}', 'test' => 'echo all']);
+
+    $ran = check($factory, 'run_check', ['name' => 'test-filter', 'arg' => 'Tests\\Feature\\ChecksTest::it_works']);
+    expect($ran['exit_code'])->toBe(0)->and($ran['output'])->toBe('filter=Tests\\Feature\\ChecksTest::it_works');
+
+    foreach (['; rm -rf /', '`id`', '$(id)', 'two words', "a\nb", '--bootstrap=x', "it's", str_repeat('a', 121)] as $bad) {
+        expect(check($factory, 'run_check', ['name' => 'test-filter', 'arg' => $bad]))->toHaveKey('error');
+    }
+    expect(check($factory, 'run_check', ['name' => 'test-filter'])['error'])->toContain('needs an argument')
+        ->and(check($factory, 'run_check', ['name' => 'test', 'arg' => 'Foo'])['error'])->toContain('takes no argument')
+        ->and($factory->events()->where('kind', 'check.ran')->count())->toBe(1);
+
+    expect(fn () => FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['twice' => 'echo {arg} {arg}']))->toThrow(OperationException::class, 'once at most');
+});
+
 test('with no commands set an agent is told what to do, and an unknown name lists the real ones', function () {
     [$owner, $factory] = checkFactory();
 

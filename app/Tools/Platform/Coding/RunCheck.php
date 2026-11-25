@@ -28,7 +28,7 @@ final class RunCheck implements FactoryTool
 
     public function description(): string
     {
-        return 'Run one of this project\'s named checks in this factory\'s working copy, such as "setup" or "test". The command is fixed by the project\'s owner, so it needs no approval each time. Call list_checks to see the names. Run "setup" first in a working copy that has not been set up. It returns the exit code and the end of the output: report what failed and why, and never report a pass you did not get. It runs the code in the working copy, including changes you made.';
+        return 'Run one of this project\'s named checks in this factory\'s working copy, such as "setup" or "test". The command is fixed by the project\'s owner, so it needs no approval each time. Call list_checks to see the names. Run "setup" first in a working copy that has not been set up. It returns the exit code and the end of the output: report what failed and why, and never report a pass you did not get. It runs the code in the working copy, including changes you made. A check whose command has {arg} needs arg, such as a test name for "test-filter"; any other check takes none.';
     }
 
     public function readOnly(): bool
@@ -39,13 +39,16 @@ final class RunCheck implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return ['name' => $schema->string()->description('The check, from list_checks, such as "test".')->required()];
+        return [
+            'name' => $schema->string()->description('The check, from list_checks, such as "test".')->required(),
+            'arg' => $schema->string()->description('Only for a check whose command has {arg}: one word, such as a test name.'),
+        ];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['name' => ['required', 'string', 'max:32']];
+        return ['name' => ['required', 'string', 'max:32'], 'arg' => ['nullable', 'string', 'max:120']];
     }
 
     /**
@@ -54,6 +57,6 @@ final class RunCheck implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return FactoryOperations::for($context->factory)->checkRun(Actor::agent($context->agent), (string) $input['name']);
+        return FactoryOperations::for($context->factory)->checkRun(Actor::agent($context->agent), (string) $input['name'], isset($input['arg']) ? (string) $input['arg'] : null);
     }
 }

@@ -1021,6 +1021,9 @@ final class FactoryOperations
             if (mb_strlen($command) > 500 || preg_match('/[\x00-\x1f]/', $command)) {
                 throw new OperationException('invalid', "The command for \"{$name}\" must be one line of at most 500 characters.");
             }
+            if (substr_count($command, '{arg}') > 1) {
+                throw new OperationException('invalid', "The command for \"{$name}\" may have {arg} once at most.");
+            }
             $current[$name] = $command;
         }
         if (count($current) > 6) {
@@ -1040,18 +1043,41 @@ final class FactoryOperations
      *
      * @return array<string, mixed>
      */
-    public function checkRun(Actor $actor, string $name): array
+    public function checkRun(Actor $actor, string $name, ?string $arg = null): array
+    {
+        $command = $this->checkCommand($name, $arg);
+
+        $result = WorkingCopy::for($this->factory)->run($command, (int) config('factory.checks.timeout_seconds'));
+        $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
+
+        return ['check' => $name, 'command' => $command] + $result;
+    }
+
+    /**
+     * The exact command a check runs. A command with {arg} needs an argument, such as a test name, and one without
+     * refuses any. The argument is a plain word (letters, digits and _ : . / \ -, not starting with -) and is
+     * shell-quoted, so it can name a test but never add a command or an option.
+     */
+    public function checkCommand(string $name, ?string $arg = null): string
     {
         $checks = $this->checks();
         if ($checks === []) {
             throw new OperationException('invalid', 'No checks are set for this project. A project owner sets them in Settings, Commands. Until then, bash runs a command with a person\'s approval.');
         }
         $command = $checks[$name] ?? throw new OperationException('not_found', "No check is called \"{$name}\". The checks are: ".implode(', ', array_keys($checks)).'.');
+        $arg = $arg === null || $arg === '' ? null : $arg;
 
-        $result = WorkingCopy::for($this->factory)->run($command, (int) config('factory.checks.timeout_seconds'));
-        $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
+        if (! str_contains($command, '{arg}')) {
+            return $arg === null ? $command : throw new OperationException('invalid', "The check \"{$name}\" takes no argument.");
+        }
+        if ($arg === null) {
+            throw new OperationException('invalid', "The check \"{$name}\" needs an argument: {$command}");
+        }
+        if (! preg_match('/^[A-Za-z0-9_:.\\\\\/][A-Za-z0-9_:.\\\\\/-]{0,119}$/', $arg)) {
+            throw new OperationException('invalid', 'An argument is one word of at most 120 letters, digits and _ : . / \\ -, and does not start with -.');
+        }
 
-        return ['check' => $name, 'command' => $command] + $result;
+        return str_replace('{arg}', escapeshellarg($arg), $command);
     }
 
     // --- preferences ---------------------------------------------------------------------------------------
