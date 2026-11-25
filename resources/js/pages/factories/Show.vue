@@ -15,7 +15,7 @@ import {
     registerCommands,
     useCommandPalette,
 } from '@/composables/useCommandPalette';
-import { SPLIT, useFactoryLayout } from '@/composables/useFactoryLayout';
+import { SIZE_LIMITS, useFactoryLayout } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import { costLabel, costTitle } from '@/lib/cost';
 import type { Command } from '@/lib/palette';
@@ -88,14 +88,20 @@ const columns = computed(() => {
     // Without the focus pane, the side panes share the whole width.
     if (!panels.value.focus) {
         if (panels.value.list && panels.value.agent)
-            return `min(${split.value}px, calc(100% - ${SPLIT.min}px)) 6px minmax(0,1fr)`;
+            return `minmax(0,min(${split.value}px, calc(100% - ${SIZE_LIMITS.agent.min + 6}px))) 6px minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
+        if (panels.value.agent)
+            return `minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
         return 'minmax(0,1fr)';
     }
 
     const parts: string[] = [];
     if (panels.value.list) parts.push(`${sizes.value.list}px`, '6px');
     parts.push('minmax(0,1fr)');
-    if (panels.value.agent) parts.push('6px', `${sizes.value.agent}px`);
+    if (panels.value.agent)
+        parts.push(
+            '6px',
+            `minmax(${SIZE_LIMITS.agent.min}px,${sizes.value.agent}px)`,
+        );
     return parts.join(' ');
 });
 
@@ -475,7 +481,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         />
 
         <div
-            class="grid min-h-0 flex-1"
+            class="grid min-h-0 flex-1 overflow-x-auto"
             :style="{ gridTemplateColumns: columns }"
         >
             <template v-if="panels.list">
