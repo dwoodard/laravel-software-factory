@@ -5,16 +5,16 @@ This page holds what the justfile does not.
 
 ## What it needs
 
-| Need | How it is provided here | Checked by `just doctor` |
-| --- | --- | --- |
-| PHP 8.3 or later (8.5 in use) with pdo_mysql, redis, pcntl, posix, mbstring, curl, openssl | Flock's PHP | yes |
-| MySQL on 3306 | Flock service | yes |
-| Redis on 6379 (queue, cache) | Flock service | yes |
-| Web server | Flock serves https://laravel-software-factory.test | no |
-| Horizon (queue workers) | `just dev` | yes |
-| Scheduler (`factory:reconcile`, `factory:cron` every minute) | `just dev` | yes, by a heartbeat `factory:cron` writes |
-| Reverb on 8081 | `just dev` | yes |
-| A model runtime | `claude auth login` for claude-cli, `codex login` for codex-cli, or LM Studio / Ollama for laravel-ai | yes, for each runtime an agent uses |
+| Need                                                                                       | How it is provided here                                                                               | Checked by `just doctor`                  |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| PHP 8.3 or later (8.5 in use) with pdo_mysql, redis, pcntl, posix, mbstring, curl, openssl | Flock's PHP                                                                                           | yes                                       |
+| MySQL on 3306                                                                              | Flock service                                                                                         | yes                                       |
+| Redis on 6379 (queue, cache)                                                               | Flock service                                                                                         | yes                                       |
+| Web server                                                                                 | Flock serves https://laravel-software-factory.test                                                    | no                                        |
+| Horizon (queue workers)                                                                    | `just dev`                                                                                            | yes                                       |
+| Scheduler (`factory:reconcile`, `factory:cron` every minute)                               | `just dev`                                                                                            | yes, by a heartbeat `factory:cron` writes |
+| Reverb on 8081                                                                             | `just dev`                                                                                            | yes                                       |
+| A model runtime                                                                            | `claude auth login` for claude-cli, `codex login` for codex-cli, or LM Studio / Ollama for laravel-ai | yes, for each runtime an agent uses       |
 
 ## First time
 
@@ -61,12 +61,12 @@ Sign the runtimes in as the user that runs Horizon, because the workers start th
 - `just test` runs the suite on SQLite in memory.
 - To run it on MySQL as CI does, create an empty database once and point the run at it:
 
-  ```bash
-  mysql -uroot -h127.0.0.1 -e "CREATE DATABASE IF NOT EXISTS lsf_testing"
-  DB_CONNECTION=mysql DB_DATABASE=lsf_testing php artisan test
-  ```
+    ```bash
+    mysql -uroot -h127.0.0.1 -e "CREATE DATABASE IF NOT EXISTS lsf_testing"
+    DB_CONNECTION=mysql DB_DATABASE=lsf_testing php artisan test
+    ```
 
-  Not `--parallel`: that creates a database per process.
+    Not `--parallel`: that creates a database per process.
 
 ## Timeouts
 

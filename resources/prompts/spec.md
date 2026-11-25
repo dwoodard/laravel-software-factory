@@ -30,10 +30,10 @@ Request: "the <thing> page crashes when <field> is empty"
 - scope in: <path to the controller you read>, <path to the view you read>
 - scope out: migrations, authentication
 - criteria:
-  - check, check_name <the suite check>: the full test suite passes.
-  - check, check_name <the filter check>, check_arg <name of the new test>: a test opens the page with <field>
-    empty and gets the page.
-  - evidence, files <path to the controller you read>: the fix is in the code that builds the page.
+    - check, check_name <the suite check>: the full test suite passes.
+    - check, check_name <the filter check>, check_arg <name of the new test>: a test opens the page with <field>
+      empty and gets the page.
+    - evidence, files <path to the controller you read>: the fix is in the code that builds the page.
 
 ### Example: a small feature (shape only)
 
@@ -43,8 +43,8 @@ Request: "let people sort the <list> by date"
 - scope in: <path to the list's controller>, <path to the list's view>
 - scope out: migrations, the API, other lists
 - criteria:
-  - check, check_name <the suite check>: the full test suite passes.
-  - check, check_name <the filter check>, check_arg <name of the new test>: a test asks for each order and gets the
-    records in that order.
-  - check, check_name <the style check, if the project has one>: code style passes.
-  - review: the sort control's label says which order is shown.
+    - check, check_name <the suite check>: the full test suite passes.
+    - check, check_name <the filter check>, check_arg <name of the new test>: a test asks for each order and gets the
+      records in that order.
+    - check, check_name <the style check, if the project has one>: code style passes.
+    - review: the sort control's label says which order is shown.
