@@ -844,13 +844,13 @@ const err = (key: string) => props.errors[key];
                                 @click="tab = 'prompt'"
                             >
                                 Prompt</button
-                            >, and how it runs is in
+                            >, and what runs it is in
                             <button
                                 type="button"
                                 class="underline"
-                                @click="tab = 'harness'"
+                                @click="tab = 'model'"
                             >
-                                Harness</button
+                                Model</button
                             >.
                         </p>
                     </form>
@@ -975,22 +975,37 @@ const err = (key: string) => props.errors[key];
                         </section>
                     </div>
 
-                    <!-- Harness -->
-                    <form
+                    <!-- Harness: reserved for capability bundles (tools, settings and UI added to an agent). Not built. -->
+                    <div
                         v-else-if="tab === 'harness'"
-                        class="space-y-3"
-                        @submit.prevent="saveAgent({ runtime: form.runtime })"
+                        class="space-y-3 text-muted-foreground"
                     >
-                        <p class="text-muted-foreground">
-                            The harness is the program that runs this agent's
-                            turns: it sends the prompt, runs the tool loop and
-                            keeps the memory.
+                        <p>
+                            Harnesses are not built yet. A harness will bundle
+                            a capability for the agent, such as tools, a
+                            settings entry and the page for it.
                         </p>
+                    </div>
+
+                    <!-- Model -->
+                    <form
+                        v-else-if="tab === 'model'"
+                        class="space-y-3"
+                        @submit.prevent="
+                            saveAgent({
+                                runtime: form.runtime,
+                                provider: form.provider || null,
+                                model: form.model || null,
+                                reasoning: form.reasoning || null,
+                            })
+                        "
+                    >
                         <label class="block"
-                            >Runtime
+                            >Runtime (what runs this agent)
                             <select
                                 v-model="form.runtime"
                                 class="mt-1 w-full rounded-md border bg-background px-2 py-1"
+                                aria-label="Runtime"
                                 @change="form.model = ''"
                             >
                                 <option value="laravel-ai">
@@ -1004,6 +1019,18 @@ const err = (key: string) => props.errors[key];
                                 </option>
                             </select>
                         </label>
+                        <p
+                            v-if="form.runtime !== settings?.agent?.runtime"
+                            class="text-xs text-amber-700 dark:text-amber-400"
+                        >
+                            Not saved yet. Pick a model for this runtime and
+                            press Save.
+                        </p>
+                        <p class="text-muted-foreground">
+                            The runtime is the program that runs this agent's
+                            turns: it sends the prompt, runs the tool loop and
+                            keeps the memory.
+                        </p>
                         <dl
                             class="grid grid-cols-[9rem_1fr] gap-y-1 rounded-md border p-3"
                         >
@@ -1034,56 +1061,6 @@ const err = (key: string) => props.errors[key];
                                 }}
                             </dd>
                         </dl>
-                        <p
-                            v-if="err('runtime') || err('agent')"
-                            class="text-destructive"
-                        >
-                            {{ err('runtime') || err('agent') }}
-                        </p>
-                        <Button type="submit" :disabled="!canManage"
-                            >Save</Button
-                        >
-                    </form>
-
-                    <!-- Model -->
-                    <form
-                        v-else-if="tab === 'model'"
-                        class="space-y-3"
-                        @submit.prevent="
-                            saveAgent({
-                                runtime: form.runtime,
-                                provider: form.provider || null,
-                                model: form.model || null,
-                                reasoning: form.reasoning || null,
-                            })
-                        "
-                    >
-                        <label class="block"
-                            >Harness (what runs this agent)
-                            <select
-                                v-model="form.runtime"
-                                class="mt-1 w-full rounded-md border bg-background px-2 py-1"
-                                aria-label="Harness"
-                                @change="form.model = ''"
-                            >
-                                <option value="laravel-ai">
-                                    Factory agent (API keys and local models)
-                                </option>
-                                <option value="codex-cli">
-                                    Codex CLI (signed-in ChatGPT account)
-                                </option>
-                                <option value="claude-cli">
-                                    Claude CLI (signed-in Claude account)
-                                </option>
-                            </select>
-                        </label>
-                        <p
-                            v-if="form.runtime !== settings?.agent?.runtime"
-                            class="text-xs text-amber-700 dark:text-amber-400"
-                        >
-                            Not saved yet. Pick a model for this harness and
-                            press Save.
-                        </p>
 
                         <template v-if="form.runtime === 'laravel-ai'">
                             <p class="text-muted-foreground">
@@ -1217,7 +1194,7 @@ const err = (key: string) => props.errors[key];
                             <p
                                 v-if="form.runtime === 'claude-cli'"
                                 class="rounded-md border p-3 text-muted-foreground"
-                                data-testid="harness-note"
+                                data-testid="runtime-note"
                             >
                                 This runs the Claude CLI as the server user. Its
                                 own file tools only read, on a copy of the
@@ -1239,7 +1216,7 @@ const err = (key: string) => props.errors[key];
                             <p
                                 v-else
                                 class="rounded-md border border-amber-500/50 p-3 text-amber-700 dark:text-amber-400"
-                                data-testid="harness-note"
+                                data-testid="runtime-note"
                             >
                                 This runs the Codex CLI as the server user,
                                 read-only on a copy of the project. The

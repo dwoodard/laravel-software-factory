@@ -253,7 +253,7 @@ test('a lead on a CLI is told who is on the team and how each runs, and that it 
     expect($withTeam->invoke(app(ClaudeCliRuntime::class), $alone->lead(), 'Hello'))->toBe('Hello');
 });
 
-test('a person switches an agent to another harness and model in one step, and back', function () {
+test('a person switches an agent to another runtime and model in one step, and back', function () {
     [$owner, $factory] = workspaceFactory();
     $lead = $factory->lead();
 

@@ -219,8 +219,8 @@ const modelLabel = computed(() => {
     return [a.provider, a.model].filter(Boolean).join(' · ') || 'No model set';
 });
 
-// The model dropdown by the message box. It lists every harness that can answer: the factory agent's providers, and each
-// CLI that is signed in. Picking a model from another harness switches the agent to that harness as well.
+// The model dropdown by the message box. It lists every runtime that can answer: the factory agent's providers, and each
+// CLI that is signed in. Picking a model from another runtime switches the agent to that runtime as well.
 const options = ref<ModelOption[]>([]);
 const isCli = computed(
     () => !!props.agent && props.agent.runtime in RUNTIME_NAMES,
@@ -236,7 +236,7 @@ const stop = () =>
         {},
         { preserveScroll: true, preserveState: true },
     );
-// An option's value names the harness, the provider (empty for a CLI) and the model: "runtime::provider::model".
+// An option's value names the runtime, the provider (empty for a CLI) and the model: "runtime::provider::model".
 const optionValue = (runtime: string, provider: string, model: string) =>
     `${runtime}::${provider}::${model}`;
 const currentModel = computed(() => {
@@ -246,7 +246,7 @@ const currentModel = computed(() => {
         ? optionValue(a.runtime, '', a.model ?? '')
         : optionValue('laravel-ai', a.provider ?? '', a.model ?? '');
 });
-// The saved model stays in the list even when its harness no longer offers it, so the picker never hides what is in use.
+// The saved model stays in the list even when its runtime no longer offers it, so the picker never hides what is in use.
 const shownOptions = computed(() =>
     options.value.some((o) => o.value === currentModel.value)
         ? options.value
