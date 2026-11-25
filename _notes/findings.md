@@ -26,8 +26,9 @@ conversation. For a one-off question, a strong model in a plain chat is still fa
 - **N1, Better answers.** The agent is a 20B local model. On 2026-11-11 it invented a "Vehicle" folder, described the wrong
   page as moved, and looped through 55 tool calls at an 8k context. The platform makes mistakes visible and reversible. It
   does not prevent them.
-- **N2, Changing code.** It cannot edit files or run tests, so the loop from inspect to propose to verify is not closed. Its
-  output is reports and work items that a person acts on.
+- **N2, Changing code.** Corrected 2026-11-25: agents can now edit files in a factory's working copy (`write_file`,
+  `edit_file`) and run the checks a project owner set (`list_checks`, `run_check`), all opt-in per agent. The loop is
+  still not closed: no change has left a working copy, been reviewed and been accepted (Phase 2 of the plan).
 - **N3, Proof that it saves time.** Most of the platform is checked by tests and a few live runs, and many screens have not
   been seen in a browser. No real task has gone all the way through yet. This is the main risk: building infrastructure
   before showing the loop is worth it.
@@ -79,6 +80,15 @@ Open question: which recurring job should it be pointed at first?
   so it never saw this. A factory now removes its own rows table by table before its row goes (`FactoryInstance::purge`).
   Anything new that hangs off a factory has to be added there.
 
+- **L11, The test suite leaned on whatever was running.** With Vite running, page tests called its server-side rendering
+  endpoint; with it stopped they passed. `Http::preventStrayRequests()` now fails any test that reaches a server it did not
+  fake, and SSR is off in tests. A test that passes only because a dev server is up is not a test.
+- **L12, SQLite hid three MySQL bugs.** An activity summary over 255 characters failed the write (now cut to fit), JSON object
+  keys came back in MySQL's order, and rows with the same second came back in any order. CI now runs the suite on MySQL
+  too. Compare JSON by key, and give fixtures distinct timestamps.
+- **L13, Redis returns numbers as strings.** A value written with `Cache::forever($key, 123)` reads back as `"123"`, so an
+  `is_int` check never passed.
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).
@@ -86,12 +96,12 @@ Open question: which recurring job should it be pointed at first?
   wrote on the "Page Category Structure" page is Reports, Inspections, Tests.
 - **O3,** A rule for the Inspector prompt: name folders from the pages' own titles, never a placeholder. Not added.
 - **O4,** Context compaction is not built. Thresholds are stored but nothing acts on them.
-- **O5,** The agent cannot change code or run tests. A plan exists: named checks run in a disposable copy for trusted projects
-  only, then a patch tool. Not started.
+- **O5,** Corrected 2026-11-25: coding tools and owner-set checks exist (see N2). What is missing is getting a change out:
+  a run copy per run, a change set and a person's accept (Phase 2 of the plan).
 - **O6,** There is no way to delete a conversation or a work item in the client. Work items and runs can go through the admin
   panel or the API.
-- **O7,** [AGENTS.md](../AGENTS.md) still says to require approval for consequential operations. It no longer matches how the
-  tools work: tool permission is the gate, and only deleting a folder with content still asks.
+- **O7,** Closed 2026-11-25: [AGENTS.md](../AGENTS.md) is rewritten and committed. It says tool permission is the gate and a
+  project owner decides approvals.
 - **O8,** `.factory/project.yaml` has a new project id from re-registering, and may be uncommitted. Items 26 and 27 and their pages
   are leftovers from test runs.
 - **O9,** Not yet seen in a browser: the page tree (drag, right-click, multi-select), the picture attach and vision picker,
@@ -143,6 +153,18 @@ were run. No work item was created: a draft exists and is waiting on a decision.
   ([migration:198-205](../database/migrations/2026_11_10_000001_create_factory_tables.php#L198-L205)), and
   [ApprovalController.php:22-23](../app/Http/Controllers/Factories/ApprovalController.php#L22-L23) queries both. This blurs
   Factory and StepRun.
+
+### Status after Phase 0 (2026-11-25)
+
+- **F1, fixed.** Deciding an approval needs `update` (owner) in the controller, Approve and Deny are hidden from members,
+  and a test covers member (403, stays pending), non-member (404) and owner. Decision D1 taken as owners only.
+- **F2, fixed.** A sync approves a tool only when it first registers it. A test asserts a revoked tool stays revoked.
+- **F3, kept as it is.** A test shows a cron-started run can call only its agent's enabled tools. The real gate comes in
+  Phase 2: nothing leaves a working copy without a person.
+- **F4, fixed.** `require_approval_for`, `allow_generated_tools` and `workflow_engine_enabled` are deleted. The API creates
+  an approval request only as pending, decides it only as `approved` or `denied`, and decides through
+  `FactoryOperations::decideApproval`, so it is recorded and told to the agent.
+- **F5, known wart.** `ApprovalRequest` still serves both factory approvals and step-run approvals. Left as it is.
 
 ### Checked and not a problem
 

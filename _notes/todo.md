@@ -47,14 +47,14 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 
 - [x] Laravel 13 app on PHP 8.5, MySQL, Redis, served at https://laravel-software-factory.test
 - [x] Auth, Filament, Horizon, Reverb (port 8081), Sanctum, Laravel AI SDK
-- [x] Pest, Pint, build and `vue-tsc` working; 292 tests pass
+- [x] Pest, Pint, build and `vue-tsc` working; 365 tests pass on SQLite and on MySQL 9.7 locally (2026-11-25). CI runs a MySQL 8.4 job too
 - [x] Seeded admin (`admin@admin.com`) with factories and seeders for all models
 - [x] Renamed `tsf` to `factory` in the project
 - [x] Local models by default: LM Studio `openai/gpt-oss-20b` at a 32k context (`FACTORY_AI_PROVIDER`, `FACTORY_AI_MODEL`, `FACTORY_CONTEXT_WINDOW`), Ollama also available, no paid tokens
 - [x] Dashboard page removed; sign-in and registration go to `/factories`
 - [x] Filament has a "Back to site" link, and the site has an Admin link for admins
 - [x] PHPStan fully clean
-- [ ] [AGENTS.md](../AGENTS.md) guardrails still say "require approval for consequential operations"; tool permission is now the gate
+- [x] [AGENTS.md](../AGENTS.md) rewritten for agents working on this repository, and committed (it was ignored by git)
 
 ## Domain model
 
@@ -90,7 +90,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 
 - [x] Queued job runs an AI step and records results, with failures recorded
 - [x] Laravel AI runtime working (verified live on LM Studio and Ollama)
-- [x] Job timeout 900s, per-request timeout 240s, matching queue and recovery limits
+- [x] Run timeout `factory.run_timeout_seconds` (1800s); Horizon 1830s, Redis `retry_after` 1860s, stale after 2100s; conversation turns 900s; a test keeps them ordered
 - [x] Retries: unreadable tool calls and provider overload (with backoff), never after a change was made; rate limits are not retried
 - [x] Recovery for stuck `running` runs and `thinking` conversations (needs the scheduler running)
 - [x] Tool framework: registry, executor (enabled + approved + validated + recorded), context-bound tools; the tool's exact version is matched
@@ -207,7 +207,7 @@ Built and checked by tests and type checks only. Click through each and report w
 ## Tooling and housekeeping
 
 - [x] Work committed locally on `main`; Dustin pushes
-- [ ] `setup.sh` bootstrap script updated to `factory` names and the fixes
+- [x] `setup.sh` is gone; [docs/setup.md](../docs/setup.md) and the justfile replace it, and `just doctor` checks the stack
 - [x] This repo's own `.factory/` registered with `factory init` (the project id changed after a database rebuild; check it is committed)
 - [x] `justfile` with the common commands (`just`, `just dev`, `just check`, `just factory ...`)
 - [x] Test leftovers and old agent prompts in the dev factory: gone with that factory, which was deleted on 2026-11-22
