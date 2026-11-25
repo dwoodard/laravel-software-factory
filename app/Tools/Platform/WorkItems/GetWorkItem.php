@@ -29,7 +29,7 @@ final class GetWorkItem implements FactoryTool
 
     public function description(): string
     {
-        return 'Read one work item: its description, goal, scope, spec status, each acceptance criterion with its result (pass, fail or unknown), and its latest runs.';
+        return 'Read one work item: its description, goal, scope, spec status, each acceptance criterion with its result (pass, fail or unknown), and its latest runs. It also lists the project\'s checks, which a check criterion must name.';
     }
 
     public function readOnly(): bool
@@ -55,7 +55,9 @@ final class GetWorkItem implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return ['work_item' => self::present(FactoryOperations::for($context->factory)->workItemFind((int) $input['id']))];
+        $ops = FactoryOperations::for($context->factory);
+
+        return ['work_item' => self::present($ops->workItemFind((int) $input['id'])), 'project_checks' => $ops->checks() ?: 'none: a spec for this project uses evidence and review criteria'];
     }
 
     /** @return array<string, mixed> */

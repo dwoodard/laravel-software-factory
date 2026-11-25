@@ -176,6 +176,7 @@ test('the lead drafts a spec with its tool, and reads it back with get_work_item
     expect($drafted['work_item']['spec_status'])->toBe('draft')->and($drafted['work_item']['criteria'])->toHaveCount(4);
 
     $read = callTool('get_work_item', $lead, ['id' => $item->id]);
+    expect($read['project_checks'])->toBe(['test' => 'test -f app/Greeter.php', 'test-filter' => 'grep -rq {arg} app']);
     expect($read['work_item'])->goal->toBe('The greeter says hello politely.')->spec_status->toBe('draft')
         ->and($read['work_item']['criteria'][1])->toMatchArray(['kind' => 'check', 'check_name' => 'test-filter', 'check_arg' => 'hello', 'status' => 'unknown']);
 
