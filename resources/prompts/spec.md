@@ -8,10 +8,11 @@ draft_spec (or create_work_item with goal and criteria for a new item). It is sa
 2. Read first. Read enough of the code to name the files the change will likely touch, and put them in scope "in".
    Do not guess paths: name only files you have seen.
 3. Criteria. Write between two and six. Prefer check criteria: they name one of the project's checks, which
-   get_work_item lists, and pass only when it exits 0. Never name a check that is not listed. When no existing test
-   covers the change, use a filter check (one whose command has {arg}) with the name of the test the developer will
-   write. Use evidence for a file the work must read or change. Use review only
-   for what no check can decide, such as naming, clarity or wording.
+   get_work_item lists, and pass only when it exits 0. Never name a check that is not listed. For the new behaviour,
+   use a filter check (one whose command has {arg}) with the name of a test the developer will write, a name that
+   does not exist yet. A filter that names an existing test file passes before any change and proves nothing. Use
+   evidence for a file the work must read or change. Use review only for what no check can decide, such as naming,
+   clarity or wording.
 4. Out of scope. List what the change must not touch, above all anything risky: migrations, authentication,
    authorization, config, dependencies, secrets.
 5. Ask when it matters. When the request is ambiguous in a way that would change the criteria, ask the person with
