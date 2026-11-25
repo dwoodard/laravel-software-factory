@@ -6,6 +6,7 @@ use App\Events\FactoryUpdated;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
 use App\Models\User;
+use Illuminate\Support\Str;
 
 /** The factory's activity log. Recording an event also tells open clients to refresh. */
 class Activity
@@ -18,7 +19,8 @@ class Activity
             'actor' => $actor ?? ($user ? $user->name : 'system'),
             'kind' => $kind,
             'subject' => $subject,
-            'summary' => $summary,
+            // The column holds 255 characters. A long summary (a file path, a page title) is cut, not refused: MySQL would fail the action.
+            'summary' => Str::limit($summary, 254, '…'),
             'payload' => $payload ?: null,
         ]);
 
