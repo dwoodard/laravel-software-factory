@@ -36,13 +36,12 @@ Still deferred: workflow designer, tool builder, Pi Durable.
 0. [x] **Phase 1 gate (plan.md), passed 2026-11-25.** Five specs drafted by the lead with check criteria naming real
        checks (work items 237, 240 to 243), none rewritten by hand, all approved by Dustin. The spec panel in the work
        item pane has been used in the browser by Dustin.
-       [ ] **Phase 2 (plan.md): close the code loop.** On `feature/phase-2-pipeline`. Built and tested: duties, a copy per
+       [x] **Phase 2 (plan.md): close the code loop, gate passed 2026-11-25.** On `feature/phase-2-pipeline`. Built and tested: duties, a copy per
        run, unattended tool rules (no bash, duty tools only, coding tools only for an approved spec), `show_diff`, the
        code-change pipeline one step per job, change sets, Review view with Accept, Reject and Retry, the change-set API,
        `factory review|accept|reject|pull`, time, cost and tool-call budgets, recovery that resumes a stalled run, the
        planner pausing for the person, scheduled jobs with a spec approved ahead of time, ntfy notifications, and the
-       change log with its Settings tab. Five live runs reached review (findings.md). Waiting on: Dustin deciding the
-       five change sets, and `factory pull` of an accepted one with the tests passing on the branch. Not built: the daily
+       change log with its Settings tab. Five live runs reached review (findings.md). Gate: five live runs reached review, 237 failed a verify then fixed it, and Dustin accepted 240, which `factory pull` applied cleanly onto `main` with all 421 tests passing on the branch. Not built: the daily
        cost limit that pauses cron (cross-cutting), email and Slack channels, a UI for a scheduled job's spec template
        (route and operation only).
 1. [ ] **Prove the loop.** Pick one recurring job for this repo and run it for two weeks (see findings.md). Count work items a person accepts, time saved and mistakes caught.

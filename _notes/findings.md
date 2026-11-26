@@ -282,8 +282,8 @@ with nobody between start and review, all at once in their own run copies.
 - 242's reviewer sent it back twice, the first time for a real bug (`ps -o lstart=` parsed as UTC).
 - 243 is flagged only by the scope check: the migration, a Vue file, a types file and the new test were outside the
   spec's path-like scope. `spec.md` now asks for tests and new files' folders in scope.
-- Still to do for the gate: a person accepts the changes, and `factory pull` applies one onto a branch where the tests
-  pass.
+- Dustin accepted 240. `factory pull 240`, run in a fresh clone of `main` (then at `b2b65ad`, newer than the run's base
+  commit), applied it cleanly onto `factory/wi-240`, and all 421 tests passed there. That passes the Phase 2 gate.
 
 ### Checked and not a problem
 
