@@ -42,6 +42,7 @@ class FactorySettingsController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'lane' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'duty' => ['sometimes', 'string', 'in:'.implode(',', Agent::DUTIES)],
             'runtime' => ['sometimes', 'in:laravel-ai,codex-cli,claude-cli'],
             'instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
@@ -69,7 +70,8 @@ class FactorySettingsController extends Controller
         }
 
         try {
-            FactoryOperations::for($factory)->agentSettingsUpdate(Actor::human($request->user()), $agent, $ops);
+            $ops && FactoryOperations::for($factory)->agentSettingsUpdate(Actor::human($request->user()), $agent, $ops);
+            isset($data['duty']) && FactoryOperations::for($factory)->agentDutySet(Actor::human($request->user()), $agent, $data['duty']);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['context' => $e->getMessage()]);
         }
@@ -238,7 +240,7 @@ class FactorySettingsController extends Controller
 
         return [
             'agent' => $agent ? [
-                'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
+                'name' => $agent->name, 'handle' => $agent->handle, 'role' => $agent->role, 'duty' => $agent->duty, 'lane' => $agent->lane, 'runtime' => $agent->runtime, 'instructions' => $agent->instructions, 'provider' => $agent->provider, 'model' => $agent->model, 'reasoning' => $agent->reasoning,
                 'defaults' => ['provider' => config('factory.default_provider'), 'model' => config('factory.default_model')],
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
                 'context' => Compaction::settings($agent),

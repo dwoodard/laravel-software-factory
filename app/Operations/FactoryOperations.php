@@ -696,11 +696,13 @@ final class FactoryOperations
         $runs = ['runtime' => $template['runtime'], 'provider' => null, 'model' => $template['model']];
         $lead = $this->factory->lead();
         $lead && $this->agentSettingsUpdate($actor, $lead, $runs);
+        $lead && isset($template['lead_duty']) && $this->agentDutySet($actor, $lead, $template['lead_duty']);
 
         $members = [];
         foreach ($template['members'] as $spec) {
             $member = $this->teamAdd($actor, array_intersect_key($spec, array_flip(['name', 'lane', 'instructions', 'preset'])));
             $this->teamUpdate($actor, $member, $runs + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
+            isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty']);
             $members[] = $member;
         }
 
@@ -942,6 +944,49 @@ final class FactoryOperations
         $this->record($actor, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)));
 
         return $agent;
+    }
+
+    /** A person sets what an agent does in a coding pipeline. Agents cannot, for now. */
+    public function agentDutySet(Actor $actor, Agent $agent, string $duty): Agent
+    {
+        $this->ownAgent($agent);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person sets an agent\'s duty.');
+        }
+        if (! in_array($duty, Agent::DUTIES, true)) {
+            throw new OperationException('invalid', 'A duty is one of: '.implode(', ', Agent::DUTIES).'.');
+        }
+        if ($agent->duty === $duty) {
+            return $agent;
+        }
+
+        $agent->update(['duty' => $duty]);
+        $this->record($actor, 'agent.duty', "{$agent->name} is now ".($duty === 'none' ? 'without a pipeline duty' : "the {$duty}"), "agent:{$agent->id}");
+
+        return $agent;
+    }
+
+    /**
+     * The agents a coding pipeline calls, by duty. It needs exactly one developer and at most one reviewer; the planner and
+     * tester are optional, and their steps are skipped when there is none.
+     *
+     * @return array{planner: ?Agent, developer: Agent, tester: ?Agent, reviewer: ?Agent}
+     */
+    public function pipelineTeam(): array
+    {
+        $by = $this->factory->agents()->where('duty', '!=', 'none')->get()->groupBy('duty');
+        $one = function (string $duty) use ($by): ?Agent {
+            $agents = $by->get($duty, collect());
+            if ($agents->count() > 1) {
+                throw new OperationException('invalid', "This factory has {$agents->count()} agents with the {$duty} duty. A coding pipeline needs at most one.");
+            }
+
+            return $agents->first();
+        };
+
+        $developer = $one('developer') ?? throw new OperationException('invalid', 'This factory has no developer. Give one agent the developer duty in Settings, Agent, to run a coding pipeline.');
+
+        return ['planner' => $one('planner'), 'developer' => $developer, 'tester' => $one('tester'), 'reviewer' => $one('reviewer')];
     }
 
     private function ownAgent(Agent $agent): void

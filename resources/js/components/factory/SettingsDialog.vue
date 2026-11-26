@@ -226,6 +226,7 @@ watch(
 const form = ref({
     name: '',
     lane: '',
+    duty: 'none',
     runtime: 'laravel-ai',
     instructions: '',
     provider: '',
@@ -264,6 +265,7 @@ watch(
         form.value = {
             name: a.name,
             lane: a.lane ?? '',
+            duty: a.duty ?? 'none',
             runtime: a.runtime,
             instructions: a.instructions ?? '',
             provider: a.provider ?? '',
@@ -862,6 +864,7 @@ const err = (key: string) => props.errors[key];
                             saveAgent({
                                 name: form.name,
                                 lane: form.lane || null,
+                                duty: form.duty,
                                 context: { chat_lines: form.chatLines },
                             })
                         "
@@ -881,6 +884,20 @@ const err = (key: string) => props.errors[key];
                                 maxlength="500"
                                 class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                             />
+                        </label>
+                        <label class="block"
+                            >Duty in a coding pipeline (which step calls this
+                            agent: plan, develop, test or review)
+                            <select
+                                v-model="form.duty"
+                                class="mt-1 block rounded-md border bg-background px-2 py-1"
+                            >
+                                <option value="none">None</option>
+                                <option value="planner">Planner</option>
+                                <option value="developer">Developer</option>
+                                <option value="tester">Tester</option>
+                                <option value="reviewer">Reviewer</option>
+                            </select>
                         </label>
                         <label class="block"
                             >Chat: lines shown per message (longer messages get

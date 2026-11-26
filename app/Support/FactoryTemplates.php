@@ -34,7 +34,7 @@ How you work:
 - Report what you ran, what passed, what failed and the smallest cause you found. Never report a pass you did not run.
 TXT;
 
-    /** @return array<string, array{name: string, description: string, mission: string, runtime: string, model: string, members: list<array<string, mixed>>}> */
+    /** @return array<string, array{name: string, description: string, mission: string, runtime: string, model: string, lead_duty?: string, members: list<array<string, mixed>>}> */
     public static function all(): array
     {
         $coding = ToolRegistry::OPT_IN;
@@ -47,16 +47,18 @@ TXT;
                 // Every agent of the team runs on the signed-in Claude account, on the latest Sonnet.
                 'runtime' => 'claude-cli',
                 'model' => 'sonnet',
+                // What the lead does in a coding pipeline. Each member's duty is with the member.
+                'lead_duty' => 'planner',
                 'members' => [
-                    ['name' => 'Developer', 'lane' => "Makes the changes the lead hands over, in the factory's own copy of the project.", 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => $coding],
-                    ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => $coding],
-                    ['preset' => 'code-review'],
+                    ['name' => 'Developer', 'lane' => "Makes the changes the lead hands over, in the factory's own copy of the project.", 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => $coding, 'duty' => 'developer'],
+                    ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => $coding, 'duty' => 'tester'],
+                    ['preset' => 'code-review', 'duty' => 'reviewer'],
                 ],
             ],
         ];
     }
 
-    /** @return array{name: string, description: string, mission: string, runtime: string, model: string, members: list<array<string, mixed>>}|null */
+    /** @return array{name: string, description: string, mission: string, runtime: string, model: string, lead_duty?: string, members: list<array<string, mixed>>}|null */
     public static function get(string $key): ?array
     {
         return self::all()[$key] ?? null;

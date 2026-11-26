@@ -269,6 +269,7 @@ export type AgentSettings = {
     name: string;
     handle: string;
     role: 'lead' | 'member';
+    duty: 'none' | 'planner' | 'developer' | 'tester' | 'reviewer';
     lane: string | null;
     runtime: string;
     instructions: string | null;

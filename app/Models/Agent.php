@@ -22,6 +22,9 @@ final class Agent extends Model implements ProjectScoped
 
     public const MEMBER = 'member';
 
+    /** What an agent does in a coding pipeline. A factory runs one with exactly one developer and at most one reviewer. */
+    public const DUTIES = ['none', 'planner', 'developer', 'tester', 'reviewer'];
+
     /** What an agent can say about where it stands, with team_status. */
     public const STATES = ['idle', 'working', 'waiting', 'needs-person', 'done'];
 
