@@ -13,7 +13,6 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use App\Operations\TeamRooms;
-use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\CliRuntime;
 use App\Services\Compaction;
@@ -55,6 +54,7 @@ class FactorySettingsController extends Controller
             'context.bar' => ['sometimes', 'in:inline,full,hidden'],
             'context.compaction' => ['sometimes', 'boolean'],
             'context.chat_lines' => ['sometimes', 'integer', 'min:0', 'max:200'],
+            'reason' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
         $ops = [];
@@ -70,8 +70,8 @@ class FactorySettingsController extends Controller
         }
 
         try {
-            $ops && FactoryOperations::for($factory)->agentSettingsUpdate(Actor::human($request->user()), $agent, $ops);
-            isset($data['duty']) && FactoryOperations::for($factory)->agentDutySet(Actor::human($request->user()), $agent, $data['duty']);
+            $ops && FactoryOperations::for($factory)->agentSettingsUpdate(Actor::human($request->user()), $agent, $ops + ['reason' => $data['reason'] ?? null]);
+            isset($data['duty']) && FactoryOperations::for($factory)->agentDutySet(Actor::human($request->user()), $agent, $data['duty'], $data['reason'] ?? null);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['context' => $e->getMessage()]);
         }
@@ -108,6 +108,7 @@ class FactorySettingsController extends Controller
             // The project's named commands, which agents run with run_check. Only an owner can change them.
             'commands' => (object) FactoryOperations::for($factory)->checks(),
             'activity' => FactoryController::activityPayload($factory),
+            'changes' => FactoryOperations::for($factory)->changes(),
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),
             'subagent_defaults' => config('factory.subagents'),
@@ -193,12 +194,11 @@ class FactorySettingsController extends Controller
         $agent = SelectedAgent::for($request, $factory) ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
         $data = $request->validate(['tools' => ['present', 'array'], 'tools.*.id' => ['required', 'integer', 'exists:factory_tools,id'], 'tools.*.enabled' => ['sometimes', 'boolean']]);
 
-        $sync = [];
+        $tools = [];
         foreach ($data['tools'] as $tool) {
-            $sync[$tool['id']] = ['enabled' => $tool['enabled'] ?? true];
+            $tools[(int) $tool['id']] = (bool) ($tool['enabled'] ?? true);
         }
-        $agent->tools()->sync($sync);
-        Activity::record($factory, 'settings.updated', 'Agent tools changed', $request->user());
+        FactoryOperations::for($factory)->agentToolsSet(Actor::human($request->user()), $agent, $tools, $request->input('reason'));
 
         return back();
     }

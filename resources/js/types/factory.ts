@@ -393,6 +393,18 @@ export type UsageRow = {
     output: number;
 };
 
+export type ChangeView = {
+    id: number;
+    kind: string;
+    subject: string;
+    subject_name: string | null;
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+    reason: string | null;
+    decided_by: string;
+    at: string | null;
+};
+
 export type ActivityView = {
     id: number;
     actor: string;

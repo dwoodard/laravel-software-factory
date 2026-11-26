@@ -2,9 +2,11 @@
 
 use App\Actions\StartWorkItemRun;
 use App\Models\Agent;
+use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\StepRun;
+use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
@@ -502,4 +504,41 @@ test('reconcile picks up a code-change run whose steps stopped moving, and fails
     $stuck->steps()->update(['updated_at' => now()->subHour()]);
     app(Recovery::class)->run();
     expect($stuck->refresh()->status)->toBe('failed')->and($other->refresh()->status)->toBe('failed');
+});
+
+test('changes to how a factory works go in its change log with before, after, reason and who decided', function () {
+    [$owner, $factory] = devTeam();
+    $ops = FactoryOperations::for($factory);
+    $developer = $factory->agents()->where('duty', 'developer')->first();
+    $lead = $factory->lead();
+
+    // The template's own changes are there, with the template as the reason.
+    expect(FactoryChange::query()->where('factory_id', $factory->id)->where('kind', 'duty')->count())->toBe(4)
+        ->and(FactoryChange::query()->where('factory_id', $factory->id)->value('reason'))->toBe('Started from the Dev team template');
+
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent?m={$developer->handle}", ['instructions' => 'Write tests first.', 'reason' => 'Fewer broken runs.'])->assertSessionHasNoErrors();
+    $ops->checksUpdate(Actor::human($owner), ['lint' => 'true']);
+    $this->actingAs($owner)->put("/factories/{$factory->uuid}/agent/tools?m={$developer->handle}", ['tools' => [['id' => ToolDefinition::where('name', 'read_file')->value('id'), 'enabled' => true]]])->assertSessionHasNoErrors();
+
+    $latest = collect($ops->changes())->take(3)->values();
+    expect($latest->pluck('kind')->all())->toBe(['tools', 'checks', 'prompt'])
+        ->and($latest[2]['reason'])->toBe('Fewer broken runs.')->and($latest[2]['after'])->toBe(['instructions' => 'Write tests first.'])
+        ->and($latest[2]['decided_by'])->toBe($owner->name)->and($latest[2]['subject_name'])->toBe('Developer')
+        ->and($latest[1]['after'])->toHaveKey('lint')->and($latest[0]['after']['enabled'])->toBe(['read_file']);
+
+    // An agent must say why; with a reason its change is logged as its own.
+    expect(callTool('update_team_member', $lead, ['member' => $developer->handle, 'instructions' => 'Be brief.'])['error'])->toContain('say why in reason')
+        ->and($developer->refresh()->instructions)->toBe('Write tests first.');
+    callTool('update_team_member', $lead, ['member' => $developer->handle, 'instructions' => 'Be brief.', 'reason' => 'Answers were too long.']);
+    expect($ops->changes()[0])->toMatchArray(['kind' => 'prompt', 'reason' => 'Answers were too long.', 'decided_by' => 'agent:Lead']);
+
+    // A lane is not how the factory works, so it needs no reason and is not logged.
+    $count = count($ops->changes());
+    callTool('update_team_member', $lead, ['member' => $developer->handle, 'lane' => 'Owns the API.']);
+    expect(count($ops->changes()))->toBe($count);
+
+    // The log is append-only, and Settings shows it.
+    expect(fn () => FactoryChange::query()->first()->update(['reason' => 'x']))->toThrow(LogicException::class)
+        ->and(fn () => FactoryChange::query()->first()->delete())->toThrow(LogicException::class);
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('changes.0.kind', 'prompt');
 });

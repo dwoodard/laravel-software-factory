@@ -22,6 +22,7 @@ export type SettingsTab =
     | 'preferences'
     | 'approvals'
     | 'activity'
+    | 'changes'
     | 'traces'
     | 'usage'
     | 'harness'

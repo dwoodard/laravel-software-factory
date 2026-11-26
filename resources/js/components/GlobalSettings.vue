@@ -10,6 +10,7 @@ import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type {
     ActivityView,
+    ChangeView,
     ApprovalView,
     ContextInfo,
     CronView,
@@ -43,6 +44,7 @@ type Bundle = {
     decisions: DecisionView[];
     commands: Record<string, string>;
     activity: ActivityView[];
+    changes: ChangeView[];
     usage: Record<string, UsageRow[]>;
     traces: TraceTurn[];
     cron: CronView[];
@@ -166,6 +168,7 @@ const COMMANDS: [SettingsTab, string, string][] = [
     ['subagents', 'Subagents', 'G'],
     ['approvals', 'Approvals', 'A'],
     ['activity', 'Activity log', 'O'],
+    ['changes', 'Change log', 'X'],
     ['traces', 'Traces', 'E'],
     ['usage', 'Usage', 'U'],
     ['theme', 'Theme and appearance', 'H'],
@@ -243,6 +246,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :decisions="bundle?.decisions"
         :commands="bundle?.commands"
         :activity="bundle?.activity"
+        :changes="bundle?.changes"
         :usage="bundle?.usage"
         :traces="bundle?.traces"
         :cron="bundle?.cron"

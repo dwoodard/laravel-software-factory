@@ -52,6 +52,7 @@ final class UpdateSettings implements FactoryTool
             'model' => $schema->string()->description('The model.'),
             'runtime' => $schema->string()->enum(['laravel-ai', 'codex-cli', 'claude-cli'])->description('How you run. Needs a person to approve a change.'),
             'context_window' => $schema->integer()->description('The context window in tokens.'),
+            'reason' => $schema->string()->description('Why, in one line a person can check. Needed when you change your prompt, provider, model, reasoning or runtime: those go in the factory\'s change log.'),
         ];
     }
 
@@ -70,6 +71,7 @@ final class UpdateSettings implements FactoryTool
             'model' => ['sometimes', 'nullable', 'string', 'max:255'],
             'runtime' => ['sometimes', Rule::in(['laravel-ai', 'codex-cli', 'claude-cli'])],
             'context_window' => ['sometimes', 'integer', 'min:1024', 'max:2000000'],
+            'reason' => ['sometimes', 'nullable', 'string', 'max:500'],
         ];
     }
 
@@ -82,6 +84,6 @@ final class UpdateSettings implements FactoryTool
         $ops = FactoryOperations::for($context->factory);
         $ops->agentSettingsUpdate(Actor::agent($context->agent), $context->agent, $input);
 
-        return ['updated' => array_keys($input), 'settings' => $ops->agentSettings($context->agent->refresh())];
+        return ['updated' => array_keys(array_diff_key($input, ['reason' => 1])), 'settings' => $ops->agentSettings($context->agent->refresh())];
     }
 }

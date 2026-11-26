@@ -200,17 +200,17 @@ test('an agent needs a person to approve a runtime switch, and the approval work
     $asAgent = Actor::agent($agent);
 
     // Nothing else in the same call changes while the switch waits.
-    expect(fn () => $ops->agentSettingsUpdate($asAgent, $agent, ['runtime' => 'claude-cli', 'name' => 'Renamed']))->toThrow(ApprovalRequired::class);
+    expect(fn () => $ops->agentSettingsUpdate($asAgent, $agent, ['runtime' => 'claude-cli', 'name' => 'Renamed', 'reason' => 'Use the CLI.']))->toThrow(ApprovalRequired::class);
     expect($agent->fresh()->runtime)->toBe('codex-cli')->and($agent->fresh()->name)->not->toBe('Renamed');
 
     $approval = ApprovalRequest::query()->where('factory_id', $agent->factory_id)->where('status', 'pending')->firstOrFail();
     $ops->decideApproval(Actor::human($owner), $approval, true);
 
-    $ops->agentSettingsUpdate($asAgent, $agent, ['runtime' => 'claude-cli', 'name' => 'Renamed']);
+    $ops->agentSettingsUpdate($asAgent, $agent, ['runtime' => 'claude-cli', 'name' => 'Renamed', 'reason' => 'Use the CLI.']);
     expect($agent->fresh()->runtime)->toBe('claude-cli')->and($agent->fresh()->name)->toBe('Renamed');
 
     // The approval was for one switch. Another needs a new one.
-    expect(fn () => $ops->agentSettingsUpdate($asAgent, $agent->fresh(), ['runtime' => 'codex-cli']))->toThrow(ApprovalRequired::class);
+    expect(fn () => $ops->agentSettingsUpdate($asAgent, $agent->fresh(), ['runtime' => 'codex-cli', 'reason' => 'Back to Codex.']))->toThrow(ApprovalRequired::class);
 });
 
 test('a person switches the runtime without approval, and a no-op switch asks for nothing', function () {

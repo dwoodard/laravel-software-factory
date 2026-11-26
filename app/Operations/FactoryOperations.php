@@ -13,6 +13,7 @@ use App\Models\Conversation;
 use App\Models\Criterion;
 use App\Models\CronJob;
 use App\Models\Decision;
+use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Preference;
@@ -721,14 +722,15 @@ final class FactoryOperations
         // The whole team runs on the template's runtime and model. A model name belongs to one runtime, so no provider is kept.
         $runs = ['runtime' => $template['runtime'], 'provider' => null, 'model' => $template['model']];
         $lead = $this->factory->lead();
-        $lead && $this->agentSettingsUpdate($actor, $lead, $runs);
-        $lead && isset($template['lead_duty']) && $this->agentDutySet($actor, $lead, $template['lead_duty']);
+        $why = "Started from the {$template['name']} template";
+        $lead && $this->agentSettingsUpdate($actor, $lead, $runs + ['reason' => $why]);
+        $lead && isset($template['lead_duty']) && $this->agentDutySet($actor, $lead, $template['lead_duty'], $why);
 
         $members = [];
         foreach ($template['members'] as $spec) {
             $member = $this->teamAdd($actor, array_intersect_key($spec, array_flip(['name', 'lane', 'instructions', 'preset'])));
-            $this->teamUpdate($actor, $member, $runs + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
-            isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty']);
+            $this->teamUpdate($actor, $member, $runs + ['reason' => $why] + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
+            isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty'], $why);
             $members[] = $member;
         }
 
@@ -770,12 +772,15 @@ final class FactoryOperations
         $has = $member->tools()->wherePivot('enabled', true)->pluck('name')->all();
         $new = array_values(array_diff($on, $has));
         sort($new);
+        $off = array_values(array_intersect($off, $has));
+        ($new || $off) && $this->requireReason($actor, $data['reason'] ?? null, ['tools']);
         if ($new) {
             $this->requireApproval($actor, "team.tools {$member->id} ".implode(',', $new), "Give {$member->name} ({$member->handle}) the tools: ".implode(', ', $new));
         }
 
         // A runtime change goes through the same check as an agent changing its own: a person approves that exact switch.
         $settings = array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning', 'runtime']));
+        $settingsReason = isset($data['reason']) ? ['reason' => $data['reason']] : [];
         // A prompt the lead wrote is usually a few lines. The shared rules about tools and honesty are kept under it.
         if ($actor->isAgent() && filled($settings['instructions'] ?? null) && ! str_contains($settings['instructions'], 'How you work:')) {
             $settings['instructions'] = trim($settings['instructions'])."\n".AgentPresets::groundRules();
@@ -783,16 +788,17 @@ final class FactoryOperations
 
         // Asked for here and not inside the transaction below, where a refusal would also undo the request for approval.
         $switching = isset($settings['runtime']) && $settings['runtime'] !== $member->runtime;
-        $switching && $this->agentSettingsUpdate($actor, $member, ['runtime' => $settings['runtime']]);
+        $switching && $this->agentSettingsUpdate($actor, $member, ['runtime' => $settings['runtime']] + $settingsReason);
         unset($settings['runtime']);
 
-        DB::transaction(function () use ($actor, $member, $settings, $new, $off, $known) {
-            $settings && $this->agentSettingsUpdate($actor, $member, $settings);
+        DB::transaction(function () use ($actor, $member, $settings, $settingsReason, $new, $off, $known) {
+            $settings && $this->agentSettingsUpdate($actor, $member, $settings + $settingsReason);
             foreach ($new as $name) {
                 $member->tools()->syncWithoutDetaching([$known[$name] => ['enabled' => true]]);
             }
             $off && DB::table('factory_agent_tool')->where('agent_id', $member->id)->whereIn('tool_id', $known->only($off)->values())->update(['enabled' => false]);
         });
+        ($new || $off) && $this->recordChange($actor, 'tools', "agent:{$member->id}", ['enabled' => array_values($has)], ['enabled' => array_values(array_diff(array_unique([...$has, ...$new]), $off))], $data['reason'] ?? null);
         ($new || $off) && $this->record($actor, 'team.tools', "Tools changed for {$member->handle}".($new ? ', on: '.implode(', ', $new) : '').($off ? ', off: '.implode(', ', $off) : ''), "agent:{$member->id}");
 
         return ['updated' => [...array_keys($settings), ...($switching ? ['runtime'] : [])], 'tools_on' => $new, 'tools_off' => $off];
@@ -944,6 +950,10 @@ final class FactoryOperations
     {
         $this->ownAgent($agent);
         $current = $this->agentSettings($agent);
+        $reason = isset($data['reason']) ? trim((string) $data['reason']) : null;
+        unset($data['reason']);
+        $logged = $this->settingsChanges($agent, $data);
+        $logged !== [] && $this->requireReason($actor, $reason, array_keys($logged));
 
         // Asked first, so a refused or pending switch changes nothing else in the same call.
         if (isset($data['runtime']) && $data['runtime'] !== $agent->runtime) {
@@ -968,12 +978,15 @@ final class FactoryOperations
 
         $agent->update(array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning', 'runtime'])) + ['context' => $context]);
         $this->record($actor, 'settings.updated', 'Agent settings changed: '.implode(', ', array_keys($data)));
+        foreach ($logged as $kind => [$before, $after]) {
+            $this->recordChange($actor, $kind, "agent:{$agent->id}", $before, $after, $reason);
+        }
 
         return $agent;
     }
 
     /** A person sets what an agent does in a coding pipeline. Agents cannot, for now. */
-    public function agentDutySet(Actor $actor, Agent $agent, string $duty): Agent
+    public function agentDutySet(Actor $actor, Agent $agent, string $duty, ?string $reason = null): Agent
     {
         $this->ownAgent($agent);
         if (! $actor->isHuman()) {
@@ -986,7 +999,9 @@ final class FactoryOperations
             return $agent;
         }
 
+        $before = $agent->duty;
         $agent->update(['duty' => $duty]);
+        $this->recordChange($actor, 'duty', "agent:{$agent->id}", ['duty' => $before], ['duty' => $duty], $reason);
         $this->record($actor, 'agent.duty', "{$agent->name} is now ".($duty === 'none' ? 'without a pipeline duty' : "the {$duty}"), "agent:{$agent->id}");
 
         return $agent;
@@ -1013,6 +1028,79 @@ final class FactoryOperations
         $developer = $one('developer') ?? throw new OperationException('invalid', 'This factory has no developer. Give one agent the developer duty in Settings, Agent, to run a coding pipeline.');
 
         return ['planner' => $one('planner'), 'developer' => $developer, 'tester' => $one('tester'), 'reviewer' => $one('reviewer')];
+    }
+
+    /**
+     * A person switches an agent's tools on and off in Settings, Tools. The change is logged with what was on before.
+     *
+     * @param  array<int, bool>  $tools  tool id => enabled
+     */
+    public function agentToolsSet(Actor $actor, Agent $agent, array $tools, ?string $reason = null): void
+    {
+        $this->ownAgent($agent);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'An agent changes its team\'s tools with update_team_member.');
+        }
+
+        $before = $agent->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+        $agent->tools()->sync(array_map(fn (bool $on) => ['enabled' => $on], $tools));
+        $after = $agent->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+
+        $before !== $after && $this->recordChange($actor, 'tools', "agent:{$agent->id}", ['enabled' => $before], ['enabled' => $after], $reason);
+        $this->record($actor, 'settings.updated', 'Agent tools changed');
+    }
+
+    /** @return list<array<string, mixed>> the factory's change log, newest first */
+    public function changes(int $limit = 100): array
+    {
+        return array_values(FactoryChange::query()->where('factory_id', $this->factory->id)->latest('id')->limit($limit)->get()
+            ->map(fn (FactoryChange $c): array => ['id' => $c->id, 'kind' => $c->kind, 'subject' => $c->subject, 'subject_name' => str_starts_with($c->subject, 'agent:') ? Agent::query()->whereKey((int) substr($c->subject, 6))->value('name') : 'Project',
+                'before' => $c->before, 'after' => $c->after, 'reason' => $c->reason, 'decided_by' => $c->decided_by, 'at' => $c->created_at?->toIso8601String()])->all());
+    }
+
+    /**
+     * Which of the change-logged settings this would change: the prompt, and the model (provider, model, reasoning, runtime).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, array{0: array<string, mixed>, 1: array<string, mixed>}>
+     */
+    private function settingsChanges(Agent $agent, array $data): array
+    {
+        $out = [];
+        if (array_key_exists('instructions', $data) && (string) $data['instructions'] !== (string) $agent->instructions) {
+            $out['prompt'] = [['instructions' => $agent->instructions], ['instructions' => $data['instructions']]];
+        }
+        $keys = array_intersect(['provider', 'model', 'reasoning', 'runtime'], array_keys($data));
+        $before = array_intersect_key($agent->only(['provider', 'model', 'reasoning', 'runtime']), array_flip($keys));
+        $after = array_intersect_key($data, array_flip($keys));
+        if ($keys !== [] && array_map(fn ($v) => (string) $v, $before) != array_map(fn ($v) => (string) $v, $after)) {
+            $out['model'] = [$before, $after];
+        }
+
+        return $out;
+    }
+
+    /** @param  list<string>  $kinds */
+    private function requireReason(Actor $actor, ?string $reason, array $kinds): void
+    {
+        if ($actor->isAgent() && trim((string) $reason) === '') {
+            throw new OperationException('invalid', 'Changing '.implode(' and ', $kinds).' is written in the factory\'s change log, so say why in reason: one line a person can check.');
+        }
+    }
+
+    /**
+     * Append a change to how the factory works to its change log. A person's reason is optional, an agent's is required
+     * (the operation asks for it before changing anything).
+     *
+     * @param  array<string, mixed>|null  $before
+     * @param  array<string, mixed>|null  $after
+     */
+    private function recordChange(Actor $actor, string $kind, string $subject, ?array $before, ?array $after, ?string $reason = null): void
+    {
+        FactoryChange::query()->create([
+            'factory_id' => $this->factory->id, 'kind' => $kind, 'subject' => $subject, 'before' => $before, 'after' => $after,
+            'reason' => trim((string) $reason) ?: null, 'decided_by' => $actor->label(), 'user_id' => $actor->user?->id,
+        ]);
     }
 
     private function ownAgent(Agent $agent): void
@@ -1088,7 +1176,7 @@ final class FactoryOperations
      * @param  array<string, string|null>  $commands
      * @return array<string, string>
      */
-    public function checksUpdate(Actor $actor, array $commands): array
+    public function checksUpdate(Actor $actor, array $commands, ?string $reason = null): array
     {
         if (! $actor->isHuman()) {
             throw new OperationException('denied', 'Only a project owner sets the project\'s commands.');
@@ -1117,7 +1205,9 @@ final class FactoryOperations
             throw new OperationException('invalid', 'A project has at most 6 checks.');
         }
 
+        $before = $this->checks();
         $this->factory->project->update(['commands' => $current ?: null]);
+        $before != $current && $this->recordChange($actor, 'checks', 'project', $before, $current, $reason);
         $this->record($actor, 'checks.updated', 'Project commands set: '.($current === [] ? 'none' : implode(', ', array_map(fn (string $n, string $c): string => "{$n} = {$c}", array_keys($current), $current))));
 
         return $current;

@@ -391,7 +391,7 @@ test('an agent reads and changes its own settings with the tool, with no approva
     expect($read['name'])->toBe('Ada')->and($read['instructions'])->toBe('Be brief')->and($read['themes'])->toBe(FactoryOperations::THEMES);
 
     $update = app(UpdateSettings::class);
-    $result = $executor->execute($update, $context, ['reasoning' => 'high', 'compact_at_pct' => 50, 'context_bar' => 'full', 'instructions' => 'Be thorough', 'model' => 'qwen/qwen3.8-27b', 'context_window' => 16384]);
+    $result = $executor->execute($update, $context, ['reasoning' => 'high', 'compact_at_pct' => 50, 'context_bar' => 'full', 'instructions' => 'Be thorough', 'model' => 'qwen/qwen3.8-27b', 'context_window' => 16384, 'reason' => 'The person asked for more depth.']);
     $agent->refresh();
 
     expect($result['updated'])->toHaveCount(6)->and($agent->instructions)->toBe('Be thorough')->and($agent->model)->toBe('qwen/qwen3.8-27b')
@@ -438,7 +438,7 @@ test('an agent lists the models it can switch to, with what each can do, and can
     expect($executor->execute($tool, $context, ['provider' => 'groq'])['providers'][0]['models'])->toHaveCount(1);
 
     // It then switches with update_settings.
-    $executor->execute(app(UpdateSettings::class), $context, ['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b']);
+    $executor->execute(app(UpdateSettings::class), $context, ['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b', 'reason' => 'It needs a bigger model.']);
     expect($executor->execute($tool, $context, [])['current'])->toBe(['provider' => 'lmstudio', 'model' => 'qwen/qwen3.8-27b']);
 });
 

@@ -43,6 +43,7 @@ final class UpdateTeamMember implements FactoryTool
     {
         return [
             'member' => $schema->string()->description('The handle of the member, from list_team.')->required(),
+            'reason' => $schema->string()->description('Why, in one line a person can check. Needed when you change its prompt, provider, model, reasoning, runtime or tools: those go in the factory\'s change log.'),
             'lane' => $schema->string()->description('The kind of work this member owns, in one or two sentences.'),
             'instructions' => $schema->string()->description('The member\'s full prompt: who it is, how it works and what it must not do. It replaces the prompt it has now.'),
             'name' => $schema->string()->description('A new display name. The handle stays the same.'),
@@ -71,6 +72,7 @@ final class UpdateTeamMember implements FactoryTool
             'enable_tools.*' => ['string', 'max:100'],
             'disable_tools' => ['sometimes', 'array', 'max:30'],
             'disable_tools.*' => ['string', 'max:100'],
+            'reason' => ['sometimes', 'nullable', 'string', 'max:500'],
         ];
     }
 
@@ -83,7 +85,7 @@ final class UpdateTeamMember implements FactoryTool
         if ($context->subagentRun) {
             throw new \RuntimeException('A subagent cannot change the team.');
         }
-        if (count($input) < 2) {
+        if (count(array_diff_key($input, ['reason' => 1])) < 2) {
             throw new \RuntimeException('Say what to change: lane, instructions, name, runtime, provider, model, reasoning, enable_tools or disable_tools.');
         }
 

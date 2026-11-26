@@ -70,12 +70,12 @@ test('a CLI lead changes a member with its tool, and a runtime change waits for 
     $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
     $token = AgentToolServer::grant($lead, $conversation, $owner, null, 600);
 
-    $changed = rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'lane' => 'Owns the API docs.', 'model' => 'small']]);
+    $changed = rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'lane' => 'Owns the API docs.', 'model' => 'small', 'reason' => 'Docs need a smaller model.']]);
     expect($changed['result']['isError'])->toBeFalse()->and($member->fresh()->lane)->toBe('Owns the API docs.')->and($member->fresh()->model)->toBe('small')
         ->and(ToolCall::query()->where('tool', 'update_team_member')->where('conversation_id', $conversation->id)->where('agent_id', $lead->id)->value('status'))->toBe('completed');
 
     // Switching how a member runs is asked of a person first, bound to that exact switch.
-    $asked = json_decode(rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'runtime' => 'claude-cli']])['result']['content'][0]['text'], true);
+    $asked = json_decode(rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'runtime' => 'claude-cli', 'reason' => 'It needs the CLI.']])['result']['content'][0]['text'], true);
     expect($asked['approval_required'])->toBeTrue()->and($asked['summary'])->toContain('from laravel-ai to claude-cli')->and($member->fresh()->runtime)->toBe('laravel-ai');
 
     // Approving tells the conversation that asked, so the lead carries on by itself. Here its CLI only acknowledges.
@@ -83,7 +83,7 @@ test('a CLI lead changes a member with its tool, and a runtime change waits for 
     FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
     Process::assertRan(fn ($process) => str_contains((string) $process->input, "I approved request {$asked['approval_id']}") && str_contains((string) $process->input, 'update_team_member with the same arguments'));
     expect(ApprovalRequest::query()->findOrFail($asked['approval_id'])->requested_action)->toMatchArray(['tool' => 'update_team_member', 'asked_by' => 'Lead', 'conversation' => $conversation->id]);
-    rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'runtime' => 'claude-cli']]);
+    rpc($token, 'tools/call', ['name' => 'update_team_member', 'arguments' => ['member' => 'docs', 'runtime' => 'claude-cli', 'reason' => 'It needs the CLI.']]);
     expect($member->fresh()->runtime)->toBe('claude-cli');
 
     // When the turn is over the grant is closed, and nothing more runs for it.

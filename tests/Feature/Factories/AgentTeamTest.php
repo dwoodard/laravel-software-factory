@@ -178,18 +178,18 @@ test('the lead sets a member lane and instructions, and needs approval to give i
     $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Reviewer']);
     $member->tools()->updateExistingPivot($member->tools()->where('name', 'write_page')->value('factory_tools.id'), ['enabled' => false]);
 
-    $changed = callTool('update_team_member', $lead, ['member' => 'reviewer', 'lane' => 'Reviews code.', 'instructions' => 'Read the files before you report.', 'disable_tools' => ['delete_page']]);
+    $changed = callTool('update_team_member', $lead, ['member' => 'reviewer', 'lane' => 'Reviews code.', 'instructions' => 'Read the files before you report.', 'disable_tools' => ['delete_page'], 'reason' => 'It reported without reading.']);
     expect($changed)->toMatchArray(['member' => 'reviewer', 'lane' => 'Reviews code.', 'updated' => ['lane', 'instructions'], 'tools_off' => ['delete_page']])
         // The lead's short prompt keeps the shared rules about tools and honesty under it.
         ->and($member->fresh()->instructions)->toStartWith("Read the files before you report.\n")->toContain('Never invent facts about the project')
         ->and($member->tools()->wherePivot('enabled', true)->pluck('name')->all())->not->toContain('delete_page');
 
     // Switching a tool on waits for a person, and nothing else in the same call is applied.
-    $waiting = callTool('update_team_member', $lead, ['member' => 'reviewer', 'name' => 'Renamed', 'enable_tools' => ['write_page']]);
+    $waiting = callTool('update_team_member', $lead, ['member' => 'reviewer', 'name' => 'Renamed', 'enable_tools' => ['write_page'], 'reason' => 'It writes the review page.']);
     expect($waiting['approval_required'])->toBeTrue()->and($member->fresh()->name)->toBe('Reviewer');
 
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$waiting['approval_id']}/decide", ['decision' => 'approve'])->assertRedirect();
-    expect(callTool('update_team_member', $lead, ['member' => 'reviewer', 'name' => 'Renamed', 'enable_tools' => ['write_page']])['tools_on'])->toBe(['write_page'])
+    expect(callTool('update_team_member', $lead, ['member' => 'reviewer', 'name' => 'Renamed', 'enable_tools' => ['write_page'], 'reason' => 'It writes the review page.'])['tools_on'])->toBe(['write_page'])
         ->and($member->tools()->wherePivot('enabled', true)->pluck('name')->all())->toContain('write_page');
 
     expect(callTool('update_team_member', $lead, ['member' => 'reviewer', 'enable_tools' => ['add_team_member']])['error'])->toContain('A member cannot have the team tools')

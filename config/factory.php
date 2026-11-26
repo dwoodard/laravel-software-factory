@@ -138,7 +138,7 @@ return [
         ['I V K', 'Settings, the team: collaboration, conversations, conversation prompt'],
         ['C M P T', 'Settings, the core four: context, model, prompt, tools'],
         ['R J G L', 'Settings: cron, jobs, subagents, preferences'],
-        ['A O E U N D', 'Settings: approvals, activity, traces, usage, harness, commands'],
+        ['A O X E U N D', 'Settings: approvals, activity, changes, traces, usage, harness, commands'],
         ['H', 'Settings: theme. Each agent has its own'],
         ['← →', 'In settings: the previous or next agent on the team'],
         ['?', 'Show this list'],

@@ -25,6 +25,7 @@ import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
 import type {
     ActivityView,
+    ChangeView,
     ApprovalView,
     DecisionView,
     CronView,
@@ -69,6 +70,7 @@ const props = defineProps<{
     /** The project's named commands, such as setup and test. */
     commands?: Record<string, string>;
     activity?: ActivityView[];
+    changes?: ChangeView[];
     usage?: Record<string, UsageRow[]>;
     traces?: TraceTurn[];
     cron?: CronView[];
@@ -177,6 +179,7 @@ const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
             ['preferences', 'Preferences', 'L'],
             ['approvals', 'Approvals', 'A'],
             ['activity', 'Activity', 'O'],
+            ['changes', 'Changes', 'X'],
             ['traces', 'Traces', 'E'],
             ['usage', 'Usage', 'U'],
             ['harness', 'Harness', 'N'],
@@ -202,6 +205,7 @@ const FACTORY_TABS: SettingsTab[] = [
     'preferences',
     'approvals',
     'activity',
+    'changes',
     'traces',
     'usage',
     'harness',
@@ -239,6 +243,7 @@ const form = ref({
     compaction: true,
     chatLines: 0,
 });
+const promptReason = ref('');
 const cronForm = ref({ name: '', schedule: '*/15 * * * *', prompt: '' });
 const toolSearch = ref('');
 type ModelOption = {
@@ -1028,7 +1033,9 @@ const err = (key: string) => props.errors[key];
                                 @submit.prevent="
                                     saveAgent({
                                         instructions: form.instructions,
-                                    })
+                                        reason: promptReason || null,
+                                    });
+                                    promptReason = '';
                                 "
                             >
                                 <textarea
@@ -1036,6 +1043,13 @@ const err = (key: string) => props.errors[key];
                                     rows="16"
                                     class="w-full rounded-md border bg-background px-2 py-1 font-mono text-xs"
                                     aria-label="System prompt"
+                                />
+                                <input
+                                    v-model="promptReason"
+                                    maxlength="500"
+                                    placeholder="Why the change (optional, kept in the change log)"
+                                    aria-label="Why the change"
+                                    class="w-full rounded-md border bg-background px-2 py-1"
                                 />
                                 <Button
                                     type="submit"
@@ -2170,6 +2184,50 @@ const err = (key: string) => props.errors[key];
                                 {{ e.actor }} · {{ e.kind }} · {{ at(e.at) }}
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Changes: the factory's change log -->
+                    <div v-else-if="tab === 'changes'" class="space-y-2">
+                        <p class="text-muted-foreground">
+                            Changes to how this factory works, newest first:
+                            prompts, tools, models, duties and checks.
+                        </p>
+                        <p
+                            v-if="!(changes ?? []).length"
+                            class="text-muted-foreground"
+                        >
+                            Nothing has changed yet.
+                        </p>
+                        <article
+                            v-for="c in changes ?? []"
+                            :key="c.id"
+                            class="rounded-md border p-3"
+                        >
+                            <div
+                                class="flex items-center justify-between gap-2"
+                            >
+                                <span class="font-medium"
+                                    >{{ c.kind }} ·
+                                    {{ c.subject_name ?? c.subject }}</span
+                                >
+                                <span class="text-xs text-muted-foreground"
+                                    >{{ c.decided_by }} · {{ at(c.at) }}</span
+                                >
+                            </div>
+                            <p v-if="c.reason" class="mt-1">{{ c.reason }}</p>
+                            <div class="mt-2 grid grid-cols-2 gap-2 text-xs">
+                                <pre
+                                    class="max-h-48 overflow-auto rounded bg-red-500/10 p-2 whitespace-pre-wrap"
+                                    >{{
+                                        JSON.stringify(c.before, null, 2)
+                                    }}</pre>
+                                <pre
+                                    class="max-h-48 overflow-auto rounded bg-green-500/10 p-2 whitespace-pre-wrap"
+                                    >{{
+                                        JSON.stringify(c.after, null, 2)
+                                    }}</pre>
+                            </div>
+                        </article>
                     </div>
 
                     <div v-else-if="tab === 'traces'" class="space-y-3">

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ToolDefinitionResource;
 use App\Models\Agent;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
@@ -21,12 +23,11 @@ class AgentToolController extends Controller
             'tools.*.enabled' => ['sometimes', 'boolean'],
         ]);
 
-        $sync = [];
+        $tools = [];
         foreach ($data['tools'] as $tool) {
-            $sync[$tool['id']] = ['enabled' => $tool['enabled'] ?? true];
+            $tools[(int) $tool['id']] = (bool) ($tool['enabled'] ?? true);
         }
-
-        $agent->tools()->sync($sync);
+        FactoryOperations::for($agent->factoryInstance)->agentToolsSet(Actor::human($request->user()), $agent, $tools, $request->input('reason'));
 
         return ToolDefinitionResource::collection($agent->tools()->get());
     }
