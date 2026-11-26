@@ -23,17 +23,20 @@ use RuntimeException;
 
 /**
  * A runtime that drives a vendor's own agent CLI, signed in as the server user. That CLI has its own tools, which the
- * factory cannot check. So each subclass must start it read-only, and it runs inside the project's read-only checkout
- * (or an empty folder when the agent has no project) and never gets the factory's tools. Nothing here builds a command
- * from model output: arguments are fixed, and the prompt goes in on stdin.
+ * factory cannot check. So each subclass must start it read-only, and it runs inside the factory's working copy or the
+ * project's read-only snapshot (or an empty folder when the agent has no project) and never gets the factory's tools.
+ * Nothing here builds a command from model output: arguments are fixed, and the prompt goes in on stdin.
  */
 abstract class CliRuntime implements AgentRuntime
 {
+    /** The factory tools that work in a working copy. An agent with any of them starts its turn in that copy. */
+    private const COPY_TOOLS = ['write_file', 'edit_file', 'show_diff', 'run_check', 'bash'];
+
     /** Told to every CLI agent. Without it a model tries to reach the factory from its sandbox and invents commands when that fails. */
     private const NOTE = 'You run as a read-only command line agent inside a software factory. You have no factory tools, no network and no way to change your own settings, so do not try to reach the factory server or run its commands. If someone asks you to switch your model or runtime, tell them to use the model dropdown under the message box, or Settings, Model.';
 
     /** Told to a CLI agent that was given factory tools for this turn. */
-    private const NOTE_WITH_TOOLS = 'You run as a command line agent inside a software factory. Your own file tools only read. To act on the factory, call your factory tools: they come from the "factory" tool server and their names start with mcp__factory__. They are the only way to reach the factory, so do not try to run its commands or reach its server any other way. When a tool says a person must approve, tell the person and wait.';
+    private const NOTE_WITH_TOOLS = 'You run as a command line agent inside a software factory. Your own file tools only read, and they read the copy of the project your factory tools change, in the folder you start in. To act on the factory, call your factory tools: they come from the "factory" tool server and their names start with mcp__factory__. They are the only way to reach the factory, so do not try to run its commands or reach its server any other way. When a tool says a person must approve, tell the person and wait.';
 
     /** The agent's own instructions, then what it is and is not able to do here. */
     final protected function instructions(Agent $agent): string
@@ -202,10 +205,7 @@ abstract class CliRuntime implements AgentRuntime
      */
     private function execute(Agent $agent, string $message, ?string $session, array $images, bool $persist, ?Conversation $conversation = null, ?User $user = null, ?StepRun $step = null): array
     {
-        // In a run the CLI starts in the run's own copy, so its own file tools read what its factory tools wrote. Otherwise it
-        // reads the project's snapshot.
-        $workspace = $step ? WorkingCopy::reader($agent->factoryInstance, $step) : Workspace::for($agent->factoryInstance->project);
-        $directory = $workspace->exists() ? $workspace->root : $this->emptyDirectory();
+        $directory = $this->directory($agent, $step);
 
         $this->step = $step;
         $seconds = (int) config("factory.{$this->configKey()}.timeout_seconds");
@@ -213,8 +213,14 @@ abstract class CliRuntime implements AgentRuntime
         $this->toolToken = $this->toolsFor($agent, $step) === [] ? null : AgentToolServer::grant($agent, $conversation, $user, $step, $seconds + 60);
 
         try {
-            $process = Process::path($directory)->env($this->environment())->timeout((int) config("factory.{$this->configKey()}.timeout_seconds"))
+            $turn = fn (?string $session) => Process::path($directory)->env($this->environment())->timeout($seconds)
                 ->input($this->prompt($agent, $this->withTeam($agent, $message), $session, $images))->run($this->command($agent, $session, $images, $persist));
+            $process = $turn($session);
+            // A CLI keeps its sessions by the folder it started in. A conversation whose folder changed (its factory's copy
+            // was made since its last turn) starts a fresh session instead of failing on every turn.
+            if ($session !== null && ! $process->successful() && str_contains($process->output().$process->errorOutput(), 'No conversation found')) {
+                $process = $turn(null);
+            }
         } catch (ProcessTimedOutException) {
             throw new RuntimeException($this->name().' took too long and was stopped.');
         } finally {
@@ -225,6 +231,24 @@ abstract class CliRuntime implements AgentRuntime
         }
 
         return $this->parse($process->output(), $process->successful(), $process->errorOutput());
+    }
+
+    /**
+     * Where the CLI starts: the copy the factory's coding tools change (the run's in a run, otherwise the factory's), once
+     * there is one, so the CLI's own Read, Glob and Grep see what those tools wrote. An agent that can change code gets its
+     * copy made before the turn, so a file it writes in this turn can be read in this turn. Otherwise the project's
+     * snapshot, or an empty folder when the project has none.
+     */
+    private function directory(Agent $agent, ?StepRun $step): string
+    {
+        $factory = $agent->factoryInstance;
+        $copy = WorkingCopy::forContext($factory, $step);
+        if (! $copy->exists() && Workspace::for($factory->project)->exists() && array_intersect_key($this->toolsFor($agent, $step), array_flip(self::COPY_TOOLS)) !== []) {
+            $copy->prepare();
+        }
+        $workspace = WorkingCopy::reader($factory, $step);
+
+        return $workspace->exists() ? $workspace->root : $this->emptyDirectory();
     }
 
     /**
