@@ -34,7 +34,7 @@ class FactoryWorkspacesPrune extends Command
         $orphans = $orphans->merge($runs);
 
         if ($orphans->isEmpty()) {
-            $this->info('No leftover workspaces or run copies.');
+            $this->info('No leftover workspaces. No old run copies.');
 
             return self::SUCCESS;
         }
