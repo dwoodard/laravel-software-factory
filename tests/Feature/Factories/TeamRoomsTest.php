@@ -107,7 +107,9 @@ test('the lead pings the team in one conversation, each member reads it, and the
 
     // In each agent's own chat the delivery is shown as the room's messages, with the room to open.
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$mine->id}")->assertInertia(fn (Assert $page) => $page
-        ->where('conversation.messages.0.author', 'C-1 Team ping')->where('conversation.messages.0.room', 'C-1')->where('conversation.messages.0.content', "**docs** to lead\n\nUp and idle.\n\n_No tool calls before this message, so anything it says about the project is unchecked._"));
+        ->where('conversation.messages.0.author', 'C-1 Team ping')->where('conversation.messages.0.room', 'C-1')->where('conversation.messages.0.content', "**docs** to lead\n\nUp and idle.\n\n_No tool calls before this message, so anything it says about the project is unchecked._")
+        // The same message as a card: names, not handles, and a sender that read nothing marked as unchecked.
+        ->where('conversation.messages.0.notes', [['from' => 'Docs', 'to' => 'Lead', 'text' => 'Up and idle.', 'tools' => null, 'read' => null, 'unchecked' => true]]));
 });
 
 test('a person posts in a conversation: a mention asks that member, and no mention lets every member judge', function () {

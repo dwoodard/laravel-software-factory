@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\Decision;
@@ -91,6 +92,7 @@ final class MessagePresenter
             'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : $this->agentName),
             // The team conversation this message brought news from, such as "C-1", so the chat can open it.
             'room' => $subagent['room'] ?? null,
+            'notes' => $subagent['notes'] ?? null,
             // A person's answer to a question or decision on a request, told to the agent as an automatic message.
             'reply' => $message->role === 'user' ? $this->reply($content) : null,
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
@@ -105,7 +107,7 @@ final class MessagePresenter
      * It is shown as coming from the subagent, but only if that run really belongs to this conversation, so a person
      * cannot make their own text look like a subagent's by typing the same words.
      *
-     * @return array{author: string, content: string}|null
+     * @return array{author: string, content: string, room?: string, notes?: list<array<string, mixed>>}|null
      */
     private function subagentResult(ConversationMessage $message, string $content): ?array
     {
@@ -126,7 +128,7 @@ final class MessagePresenter
      * conversation's messages, each under its sender, but only when this conversation really is the agent's place in
      * that room, so a person typing the same words gets no such label.
      *
-     * @return array{author: string, content: string, room: string}|null
+     * @return array{author: string, content: string, room: string, notes: list<array{from: string, to: string, text: string, tools: ?string, read: ?string, unchecked: bool}>}|null
      */
     private function roomDelivery(string $content): ?array
     {
@@ -142,8 +144,38 @@ final class MessagePresenter
         }
 
         preg_match_all('/\n<message from="([^"\n]*)" to="([^"\n]*)">\n(.*?)\n<\/message>/s', $m[6], $messages, PREG_SET_ORDER);
+        $names = Agent::query()->where('factory_id', $this->conversation->factory_id)->pluck('name', 'handle');
 
-        return ['author' => "{$room->ref()} {$room->title}", 'room' => $room->ref(), 'content' => implode("\n\n", array_map(fn (array $x) => "**{$x[1]}** to {$x[2]}\n\n".preg_replace('/\n<work>(.*)<\/work>\z/s', "\n\n_$1_", $x[3]), $messages))];
+        return [
+            'author' => "{$room->ref()} {$room->title}", 'room' => $room->ref(),
+            'content' => implode("\n\n", array_map(fn (array $x) => "**{$x[1]}** to {$x[2]}\n\n".preg_replace('/\n<work>(.*)<\/work>\z/s', "\n\n_$1_", $x[3]), $messages)),
+            // The same messages, one card each: who to whom, the text, and what the sender really did, from the record.
+            'notes' => array_map(fn (array $x) => self::note($x[1], $x[2], $x[3], $names->all()), $messages),
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $names  handle => name
+     * @return array{from: string, to: string, text: string, tools: ?string, read: ?string, unchecked: bool}
+     */
+    private static function note(string $from, string $to, string $body, array $names): array
+    {
+        $work = preg_match('/\n<work>(.*)<\/work>\z/s', $body, $w) ? $w[1] : null;
+        $text = trim((string) preg_replace('/\n<work>.*<\/work>\z/s', '', $body));
+        $person = str_ends_with($from, ', a person');
+        $name = $person ? substr($from, 0, -10) : ($names[$from] ?? ucfirst($from));
+        // Agents often start with their own name ("Tester: ..."), which the card already shows.
+        $text = (string) preg_replace('/\A(?:'.preg_quote($name, '/').'|'.preg_quote($from, '/').')\s*:\s*/i', '', $text);
+        $recipients = $to === 'nobody by name' ? 'everyone' : implode(', ', array_map(fn (string $h) => $names[trim($h)] ?? trim($h), explode(',', $to)));
+
+        $tools = $read = null;
+        if ($work !== null && preg_match('/\ATool calls before this message, from the record: (.+?)\.(?: (.*))?\z/s', $work, $t)) {
+            $tools = preg_replace('/(\w+) (\d+)/', '$1 ×$2', $t[1]);
+            $read = isset($t[2]) && $t[2] !== '' ? rtrim((string) preg_replace(['/\AIt read no files or pages\.?/', '/\AFiles read: /'], ['read no files', 'read '], $t[2]), '.') : null;
+        }
+
+        return ['from' => $name, 'to' => $recipients, 'text' => $text, 'tools' => $tools, 'read' => $read,
+            'unchecked' => ! $person && ($work === null || str_starts_with($work, 'No tool calls') || $read === 'read no files')];
     }
 
     /**

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import ApprovalCard from '@/components/factory/ApprovalCard.vue';
 import DecisionCard from '@/components/factory/DecisionCard.vue';
+import TeamNotes from '@/components/factory/TeamNotes.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import ClampedBlock from '@/components/factory/ClampedBlock.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
@@ -570,8 +571,15 @@ watch(
                             />
                         </button>
                     </div>
+                    <TeamNotes
+                        v-if="m.notes?.length"
+                        :notes="m.notes"
+                        :room="m.room"
+                        :lines="chatLines"
+                        @open="openRoom"
+                    />
                     <div
-                        v-if="m.content && m.subagent"
+                        v-else-if="m.content && m.subagent"
                         class="rounded-lg bg-muted px-3 py-2"
                     >
                         <ClampedBlock :lines="chatLines">
@@ -579,7 +587,7 @@ watch(
                         </ClampedBlock>
                     </div>
                     <button
-                        v-if="m.room"
+                        v-if="m.room && !m.notes?.length"
                         class="text-xs text-muted-foreground underline hover:text-foreground"
                         @click="openRoom(m.room)"
                     >

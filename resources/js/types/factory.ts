@@ -60,6 +60,18 @@ export type RoomSummary = {
     last: { author: string; text: string } | null;
 };
 
+export type TeamNote = {
+    from: string;
+    to: string;
+    text: string;
+    /** The tools it called before sending, such as "bash ×1, read_file ×2". */
+    tools: string | null;
+    /** The files it read, or "read no files". */
+    read: string | null;
+    /** It called no tools or read nothing, so what it says about the project is unchecked. */
+    unchecked: boolean;
+};
+
 export type RoomMessage = {
     id: number;
     author: string;
@@ -105,6 +117,8 @@ export type ChatMessage = {
     subagent: boolean;
     /** The team conversation this message brought news from, such as "C-1". */
     room: string | null;
+    /** That news as one card per message: who to whom, the text, and what the sender really did, from the record. */
+    notes: TeamNote[] | null;
     /** A person's answer to the agent's question, or decision on its request, sent to it as an automatic message. */
     reply: {
         kind: 'answered' | 'dismissed' | 'approved' | 'denied';
