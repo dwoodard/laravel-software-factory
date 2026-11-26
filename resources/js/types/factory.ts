@@ -216,6 +216,7 @@ export type ChangeSetView = {
     status: 'pending_review' | 'accepted' | 'rejected' | 'superseded';
     run_status: string;
     seconds: number | null;
+    cost: number;
     base_commit: string;
     branch: string;
     commit: string | null;

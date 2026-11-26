@@ -9,6 +9,7 @@ use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Pipeline\PipelineRunner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -79,6 +80,8 @@ class WorkItemChangeSetController extends Controller
         return [
             'id' => $set->id, 'work_item_id' => $set->work_item_id, 'run_id' => $set->workflow_run_id, 'status' => $set->status,
             'run_status' => $run->status, 'seconds' => $run->started_at && $run->finished_at ? (int) abs($run->finished_at->diffInSeconds($run->started_at)) : null,
+            // Dollars the run's agent steps cost, from factory.prices. A model with no price adds nothing.
+            'cost' => round(PipelineRunner::cost($run), 4),
             'base_commit' => $set->base_commit, 'branch' => $set->branch, 'commit' => $set->commit,
             'files_changed' => $set->files_changed, 'insertions' => $set->insertions, 'deletions' => $set->deletions, 'too_large' => $set->too_large,
             'files' => $set->files ?? [], 'criteria' => $set->criteria_summary ?? [], 'review_findings' => $set->review_findings,

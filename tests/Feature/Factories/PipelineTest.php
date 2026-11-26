@@ -405,6 +405,18 @@ function packaged(User $owner, FactoryInstance $factory): WorkItem
     return $item->refresh();
 }
 
+test('a change set shows what its run cost, and an unpriced model adds nothing', function () {
+    [$owner, $factory] = devTeam();
+    $item = packaged($owner, $factory);
+    $run = $item->changeSets()->latest('id')->first()->workflowRun;
+    config(['factory.prices' => ['claude-cli/sonnet' => [3.0, 15.0]]]);
+    $run->steps()->create(['step_key' => 'extra-priced', 'type' => 'agent', 'status' => 'completed', 'input' => ['runtime' => 'claude-cli', 'model' => 'sonnet', 'usage' => ['input_tokens' => 1_000_000, 'output_tokens' => 100_000]]]);
+    $run->steps()->create(['step_key' => 'extra-unpriced', 'type' => 'agent', 'status' => 'completed', 'input' => ['runtime' => 'claude-cli', 'model' => 'unknown-model', 'usage' => ['input_tokens' => 5_000_000, 'output_tokens' => 0]]]);
+
+    Sanctum::actingAs($owner);
+    $this->getJson("/api/v1/work-items/{$item->id}/change-set")->assertOk()->assertJsonPath('data.cost', 4.5);
+});
+
 test('the owner accepts a change through the API, which records the outcome, and a member cannot', function () {
     [$owner, $factory] = devTeam();
     $item = packaged($owner, $factory);
