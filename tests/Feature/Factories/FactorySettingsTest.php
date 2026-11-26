@@ -573,3 +573,12 @@ test('pending approvals reach the agent pane, so the owner says yes or no where 
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$pending->id}/decide", ['decision' => 'approve'])->assertRedirect();
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('approvals', 0));
 });
+
+test('a pending command approval comes with the factory\'s plain reading of each step', function () {
+    [$owner, $factory] = ownedFactory();
+    ApprovalRequest::query()->create(['factory_id' => $factory->id, 'requested_action' => ['tool' => 'bash', 'arguments' => ['command' => 'git -C /tmp/x status --short && rm a.txt', 'purpose' => 'to see what changed'], 'asked_by' => 'Developer'], 'summary' => 'Run it', 'status' => 'pending']);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->where('approvals.0.explained.0.effect', 'reads')->where('approvals.0.explained.1.says', 'Deletes a.txt')->where('approvals.0.explained.1.effect', 'changes')
+        ->where('approvals.0.action.arguments.purpose', 'to see what changed'));
+});

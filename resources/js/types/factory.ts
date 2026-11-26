@@ -379,6 +379,14 @@ export type ApprovalView = {
     action: Record<string, unknown> | null;
     work_item: string | null;
     created_at: string | null;
+    /** A command step by step, in the factory's own words, with what each step can do. */
+    explained:
+        | {
+              command: string;
+              says: string;
+              effect: 'reads' | 'changes' | 'runs' | 'network' | 'unknown';
+          }[]
+        | null;
 };
 
 export type DecisionView = {

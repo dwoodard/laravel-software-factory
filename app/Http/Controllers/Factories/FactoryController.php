@@ -22,6 +22,7 @@ use App\Services\Compaction;
 use App\Services\Cost;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
+use App\Support\CommandExplainer;
 use App\Support\Evidence;
 use App\Support\FactoryTemplates;
 use App\Support\MessagePresenter;
@@ -115,6 +116,8 @@ class FactoryController extends Controller
     {
         return ApprovalController::query($factory)->when($pendingOnly, fn ($q) => $q->where('status', 'pending'))->with('stepRun.workflowRun.workItem:id,title')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
             'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
+            // A command, step by step in plain words with what each one can do, from the factory's own reading of it.
+            'explained' => data_get($a->requested_action, 'tool') === 'bash' && is_string($command = data_get($a->requested_action, 'arguments.command')) ? CommandExplainer::explain($command) : null,
         ])->values()->all();
     }
 

@@ -28,7 +28,7 @@ final class Bash implements FactoryTool
 
     public function description(): string
     {
-        return 'Run one shell command in this factory\'s working copy, such as a test run, a linter or git diff. A person must approve each exact command first: when the result says approval is required, tell the person the command and why, then call this again with the same command once they have approved. It runs without the server\'s keys or settings, and stops after the timeout.';
+        return 'Run one shell command in this factory\'s working copy, such as a test run, a linter or git diff. Give purpose: why you need it, in one sentence the person reads before approving. A person must approve each exact command first: when the result says approval is required, tell the person the command and why, then call this again with the same command once they have approved. Keep to the working copy: never name paths outside it, such as the live project or the workspace, unless the person asked you to. It runs without the server\'s keys or settings, and stops after the timeout.';
     }
 
     public function readOnly(): bool
@@ -41,6 +41,7 @@ final class Bash implements FactoryTool
     {
         return [
             'command' => $schema->string()->description('The command, as you would type it in a shell at the top of the project.')->required(),
+            'purpose' => $schema->string()->description('Why you need to run it, in one sentence the person reads before they approve, such as "to see whether the tests pass after my change".'),
             'timeout_seconds' => $schema->integer()->description('Stop the command after this many seconds (120 by default, 600 at most).'),
         ];
     }
@@ -48,7 +49,7 @@ final class Bash implements FactoryTool
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['command' => ['required', 'string', 'max:2000'], 'timeout_seconds' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:600']];
+        return ['command' => ['required', 'string', 'max:2000'], 'purpose' => ['sometimes', 'nullable', 'string', 'max:300'], 'timeout_seconds' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:600']];
     }
 
     /**

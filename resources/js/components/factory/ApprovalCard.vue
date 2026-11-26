@@ -106,6 +106,30 @@ const parts = (line: string) => {
     return out;
 };
 
+// The factory's reading of each step, from the server; the step's text alone when there is none.
+const steps = computed(() =>
+    props.approval.explained?.length
+        ? props.approval.explained
+        : commands.value.map((command) => ({
+              command,
+              says: '',
+              effect: 'unknown' as const,
+          })),
+);
+const EFFECT: Record<string, string> = {
+    reads: 'reads only',
+    changes: 'changes files',
+    runs: "runs code, which can do anything the project's code can",
+    network: 'uses the network',
+    unknown: 'not recognised: read it yourself',
+};
+// Why the agent says it needs this. It is the agent's claim, shown as such.
+const purpose = computed(() =>
+    typeof args.value.purpose === 'string' && args.value.purpose.trim()
+        ? args.value.purpose.trim()
+        : null,
+);
+
 // What the agent wants, in a few words. The summary the server wrote is the fallback.
 const headline = computed(() =>
     commands.value.length
@@ -117,10 +141,12 @@ const headline = computed(() =>
 const fields = computed(() =>
     commands.value.length
         ? []
-        : Object.entries(args.value).map(([key, value]) => [
-              key.replaceAll('_', ' '),
-              typeof value === 'string' ? value : JSON.stringify(value),
-          ]),
+        : Object.entries(args.value)
+              .filter(([key]) => key !== 'purpose')
+              .map(([key, value]) => [
+                  key.replaceAll('_', ' '),
+                  typeof value === 'string' ? value : JSON.stringify(value),
+              ]),
 );
 </script>
 
@@ -134,19 +160,38 @@ const fields = computed(() =>
             For: {{ approval.work_item }}
         </p>
 
-        <ol
-            v-if="commands.length"
-            class="mt-2 overflow-x-auto rounded bg-muted p-2 font-mono text-xs leading-6"
-        >
-            <li v-for="(c, i) in commands" :key="i" class="whitespace-pre">
-                <span class="text-muted-foreground select-none">$ </span
-                ><template v-for="(p, j) in parts(c)" :key="j"
-                    ><mark
-                        v-if="p.outside"
-                        class="rounded-sm bg-destructive/15 px-0.5 text-foreground underline decoration-destructive decoration-2 underline-offset-2"
-                        >{{ p.text }}</mark
-                    ><template v-else>{{ p.text }}</template></template
+        <p v-if="purpose" class="mt-1">
+            <span class="text-muted-foreground">Why, in its words:</span>
+            {{ purpose }}
+        </p>
+
+        <ol v-if="steps.length" class="mt-2 space-y-2">
+            <li v-for="(s, i) in steps" :key="i" class="rounded bg-muted p-2">
+                <code
+                    class="block font-mono text-xs leading-5 break-words whitespace-pre-wrap"
+                    ><span class="text-muted-foreground select-none">$ </span
+                    ><template v-for="(p, j) in parts(s.command)" :key="j"
+                        ><mark
+                            v-if="p.outside"
+                            class="rounded-sm bg-destructive/15 px-0.5 text-foreground underline decoration-destructive decoration-2 underline-offset-2"
+                            >{{ p.text }}</mark
+                        ><template v-else>{{ p.text }}</template></template
+                    ></code
                 >
+                <p v-if="s.says" class="mt-1 text-xs">
+                    {{ s.says }}
+                    <span
+                        class="whitespace-nowrap"
+                        :class="
+                            s.effect === 'reads'
+                                ? 'text-muted-foreground'
+                                : s.effect === 'unknown'
+                                  ? 'text-muted-foreground italic'
+                                  : 'font-medium text-destructive'
+                        "
+                        >· {{ EFFECT[s.effect] }}</span
+                    >
+                </p>
             </li>
         </ol>
         <div
