@@ -87,25 +87,69 @@ onBeforeUnmount(() => (currentFactory.value = null));
 const base = computed(() => `/factories/${props.factory.uuid}`);
 const errors = computed(() => usePage().props.errors as Record<string, string>);
 
+// The grid always has five tracks: resources, divider, focus, divider, agent. A hidden pane's track is 0px, so the
+// browser can animate a pane's width from or to zero when it is toggled.
 const columns = computed(() => {
+    const { list, agent } = panels.value;
+
     // Without the focus pane, the side panes share the whole width.
     if (!panels.value.focus) {
-        if (panels.value.list && panels.value.agent)
-            return `minmax(0,min(${split.value}px, calc(100% - ${SIZE_LIMITS.agent.min + 6}px))) 6px minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
-        if (panels.value.agent) return `minmax(${SIZE_LIMITS.agent.min}px,1fr)`;
-        return 'minmax(0,1fr)';
+        if (list && agent) {
+            const left = `max(0px, min(${split.value}px, calc(100% - ${SIZE_LIMITS.agent.min + 6}px)))`;
+            return `${left} 6px 0px 0px calc(100% - 6px - ${left})`;
+        }
+        if (agent)
+            return `0px 0px 0px 0px max(${SIZE_LIMITS.agent.min}px, 100%)`;
+        if (list) return '100% 0px 0px 0px 0px';
+        return '0px 0px 0px 0px 0px';
     }
 
-    const parts: string[] = [];
-    if (panels.value.list) parts.push(`${sizes.value.list}px`, '6px');
-    parts.push('minmax(0,1fr)');
-    if (panels.value.agent)
-        parts.push(
-            '6px',
-            `minmax(${SIZE_LIMITS.agent.min}px,${sizes.value.agent}px)`,
-        );
-    return parts.join(' ');
+    return [
+        list ? `${sizes.value.list}px` : '0px',
+        list ? '6px' : '0px',
+        'minmax(0,1fr)',
+        agent ? '6px' : '0px',
+        agent
+            ? `minmax(${SIZE_LIMITS.agent.min}px,${sizes.value.agent}px)`
+            : 'minmax(0px,0px)',
+    ].join(' ');
 });
+
+// The side panes slide in and out. The grid animates its columns only for a moment after a toggle, so dragging a
+// divider stays immediate, and a pane stays mounted until it has slid out.
+const SLIDE_MS = 200;
+const sliding = ref(false);
+const mounted = ref({ list: panels.value.list, agent: panels.value.agent });
+let slideTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch(
+    () => [panels.value.list, panels.value.agent] as const,
+    ([list, agent]) => {
+        sliding.value = true;
+        mounted.value = {
+            list: list || mounted.value.list,
+            agent: agent || mounted.value.agent,
+        };
+        clearTimeout(slideTimer);
+        slideTimer = setTimeout(() => {
+            sliding.value = false;
+            mounted.value = {
+                list: panels.value.list,
+                agent: panels.value.agent,
+            };
+        }, SLIDE_MS);
+    },
+);
+onBeforeUnmount(() => clearTimeout(slideTimer));
+
+// While a pane slides, its content keeps its width and moves with the pane's inner edge instead of squeezing.
+const slideWidth = (which: 'list' | 'agent') => {
+    if (!sliding.value) return undefined;
+    const width = panels.value.focus
+        ? sizes.value[which]
+        : SIZE_LIMITS[which].min;
+    return { minWidth: `${width}px` };
+};
 
 // What the page needs again after something changed.
 const liveProps = () => [
@@ -492,10 +536,19 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
         <div
             class="grid min-h-0 flex-1 overflow-x-auto"
+            :class="
+                sliding &&
+                'motion-safe:transition-[grid-template-columns] motion-safe:duration-200 motion-safe:ease-out'
+            "
             :style="{ gridTemplateColumns: columns }"
         >
-            <template v-if="panels.list">
+            <div
+                v-if="mounted.list"
+                class="col-start-1 row-start-1 flex min-h-0 min-w-0 justify-end overflow-hidden"
+            >
                 <FactoryResources
+                    class="w-full"
+                    :style="slideWidth('list')"
                     :base="base"
                     :work-items="workItems"
                     :pages="pages"
@@ -508,19 +561,24 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :team="team"
                     :can-manage="can.manage"
                 />
+            </div>
+            <template v-if="panels.list">
                 <PaneResizer
                     v-if="panels.focus"
+                    class="col-start-2 row-start-1"
                     @move="resize('list', $event)"
                     @reset="reset('list')"
                 />
                 <PaneResizer
                     v-else-if="panels.agent"
+                    class="col-start-2 row-start-1"
                     @move="resizeSplit"
                     @reset="resetSplit"
                 />
             </template>
             <TeamRoom
                 v-if="panels.focus && room"
+                class="col-start-3 row-start-1"
                 :base="base"
                 :room="room"
                 :me="me"
@@ -530,6 +588,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             />
             <FactoryFocus
                 v-else-if="panels.focus"
+                class="col-start-3 row-start-1"
                 :base="base"
                 :factory="factory"
                 :agent="agent"
@@ -547,13 +606,19 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 "
                 @page-send="pageSend"
             />
-            <template v-if="panels.agent">
-                <PaneResizer
-                    v-if="panels.focus"
-                    @move="resize('agent', -$event)"
-                    @reset="reset('agent')"
-                />
+            <PaneResizer
+                v-if="panels.agent && panels.focus"
+                class="col-start-4 row-start-1"
+                @move="resize('agent', -$event)"
+                @reset="reset('agent')"
+            />
+            <div
+                v-if="mounted.agent"
+                class="col-start-5 row-start-1 flex min-h-0 min-w-0 overflow-hidden"
+            >
                 <FactoryAgent
+                    class="w-full"
+                    :style="slideWidth('agent')"
                     :base="base"
                     :agent="agent"
                     :conversations="conversations"
@@ -563,7 +628,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :can-manage="can.manage"
                     :decisions="decisions"
                 />
-            </template>
+            </div>
         </div>
     </div>
 </template>
