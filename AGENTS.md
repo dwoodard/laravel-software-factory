@@ -60,9 +60,11 @@ If behaviour looks impossible, suspect a stale worker first. New classes must wo
 
 ## Tests
 
-- Pest. Run `just test` (SQLite, parallel). CI also runs the suite on MySQL 8, which has column lengths, a cascade
-  limit and its own ordering that SQLite hides. Locally:
-  `DB_CONNECTION=mysql DB_DATABASE=lsf_testing php artisan test` against a database you created for it.
+- Pest. `just test` runs every check in order and stops at the first failure: Pint, Vue types, PHPStan, the suite on
+  SQLite, the suite on MySQL 8 (a database made for that run and dropped after), and the build. It prints `ok`, or
+  `FAIL <step>` and at most 10 lines of `file:line what failed`. Full output is in `storage/logs/test.log`. MySQL
+  has column lengths, a cascade limit and its own ordering that SQLite hides. `just test --filter=...` runs only
+  Pest on SQLite for a quick loop.
 - Every test file must pass when run alone (L8). Helpers more than one file uses go in `tests/Pest.php`.
 - Tests never reach a model server: `Http::preventStrayRequests()` is on in `tests/TestCase.php`. Fake runtimes by
   binding a class that implements `App\Contracts\AgentRuntime`.
@@ -72,7 +74,7 @@ If behaviour looks impossible, suspect a stale worker first. New classes must wo
 
 ## Before a commit
 
-- `just check` (Pint, types, tests, build) and `just stan` pass with no new errors.
+- `just test` passes.
 - One behaviour per commit, its tests in the same commit, Conventional Commits (`fix(approvals): ...`).
 - Commit on a feature branch. Never commit to or push `main`. Dustin pushes.
 - When a phase gate in the plan passes, tick it in `_notes/todo.md` and add any new lesson to `findings.md` in the

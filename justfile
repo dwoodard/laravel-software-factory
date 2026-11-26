@@ -1,7 +1,7 @@
 # Laravel Software Factory. Run `just` to list everything.
 #
 #   just dev          start everything (server processes, queue, Vite, logs)
-#   just check        everything CI would run
+#   just test         every check: style, types, PHPStan, Pest on SQLite and MySQL, build
 #   just factory <args>   the factory CLI, e.g. `just factory factory list`
 
 set shell := ["bash", "-cu"]
@@ -77,32 +77,18 @@ doctor:
 
 # --- quality ---------------------------------------------------------------------------------------------------
 
-# Run the tests. Pass a filter or path: `just test --filter=Authorization`
+# Every check: style, types, PHPStan, Pest on SQLite and MySQL, build. Args run only Pest: `just test --filter=Foo`
+[no-exit-message]
 test *args:
-    {{php}} artisan test {{args}} --parallel
+    @scripts/test.sh {{args}}
 
 # Fix code style (Pint)
 lint:
     ./vendor/bin/pint
 
-# Check code style without changing files
-lint-check:
-    ./vendor/bin/pint --test
-
-# Static analysis (PHPStan). Two known errors live in starter-kit config files.
-stan:
-    ./vendor/bin/phpstan analyse --memory-limit=1G
-
-# Type-check the Vue code
-types:
-    npx vue-tsc --noEmit
-
 # Production build of the front end
 build:
     npm run build
-
-# Everything: style, types, tests, build (stan is listed separately because of the known starter-kit errors)
-check: lint-check types test build
 
 # --- factory -------------------------------------------------------------------------------------------------------
 

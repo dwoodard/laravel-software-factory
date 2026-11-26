@@ -58,15 +58,14 @@ Sign the runtimes in as the user that runs Horizon, because the workers start th
 
 ## Tests
 
-- `just test` runs the suite on SQLite in memory.
-- To run it on MySQL as CI does, create an empty database once and point the run at it:
-
-    ```bash
-    mysql -uroot -h127.0.0.1 -e "CREATE DATABASE IF NOT EXISTS lsf_testing"
-    DB_CONNECTION=mysql DB_DATABASE=lsf_testing php artisan test
-    ```
-
-    Not `--parallel`: that creates a database per process.
+- `just test` runs every check in order and stops at the first failure: Pint, Vue types, PHPStan, Pest on SQLite,
+  Pest on MySQL as CI does, and the production build. In a terminal it shows the steps as a checklist that turns
+  green, with a test count beside Pest. Under a failed step it prints at most 10 lines of `file:line what failed`.
+  Run anywhere else (an agent, a pipe) it prints only `ok` or the failure. The full output of a failed step is in
+  `storage/logs/test.log`.
+- The MySQL pass needs MySQL on 127.0.0.1 as root with no password. It makes a database for the run and drops it
+  after, so two runs at once do not collide. It is not parallel: parallel runs on MySQL deadlock.
+- `just test --filter=Authorization` (or a path) runs only Pest on SQLite, for a quick loop while working.
 
 ## Timeouts
 
