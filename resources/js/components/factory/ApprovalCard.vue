@@ -81,15 +81,30 @@ const commands = computed(() =>
         : [],
 );
 
-// A command starts in the agent's own copy, but nothing stops it reaching other paths. One that names an absolute path,
-// a home folder or a parent folder is called out, because that is where it can touch the real project or anything else.
-const reachesOut = computed(
-    () =>
-        commands.value.length > 0 &&
-        /(^|[\s'"=:(])(\/|~|\.\.\/|\.\.$)/.test(
-            String(args.value.command ?? ''),
-        ),
+// A command starts in the agent's own copy, but nothing stops it reaching other paths. Absolute paths, home folders and
+// parent folders are where it can touch the real project or anything else, so they are picked out.
+const OUTSIDE = /(?<=^|[\s'"=:(])(?:\/|~|\.\.(?:\/|$))[^\s'";|&)]*/g;
+const outsidePaths = computed(() =>
+    commands.value.length
+        ? [...new Set(String(args.value.command ?? '').match(OUTSIDE) ?? [])]
+        : [],
 );
+const reachesOut = computed(() => outsidePaths.value.length > 0);
+// A command line cut into plain text and outside paths, so the paths can be marked where they appear.
+const parts = (line: string) => {
+    const out: { text: string; outside: boolean }[] = [];
+    let last = 0;
+    for (const m of line.matchAll(OUTSIDE)) {
+        if (m.index! > last)
+            out.push({ text: line.slice(last, m.index), outside: false });
+        out.push({ text: m[0], outside: true });
+        last = m.index! + m[0].length;
+    }
+    if (last < line.length)
+        out.push({ text: line.slice(last), outside: false });
+
+    return out;
+};
 
 // What the agent wants, in a few words. The summary the server wrote is the fallback.
 const headline = computed(() =>
@@ -121,25 +136,35 @@ const fields = computed(() =>
 
         <ol
             v-if="commands.length"
-            class="mt-2 space-y-1 rounded bg-muted p-2 font-mono text-xs"
+            class="mt-2 overflow-x-auto rounded bg-muted p-2 font-mono text-xs leading-6"
         >
-            <li
-                v-for="(c, i) in commands"
-                :key="i"
-                class="break-all whitespace-pre-wrap"
-            >
-                <span class="text-muted-foreground select-none">$ </span>{{ c }}
+            <li v-for="(c, i) in commands" :key="i" class="whitespace-pre">
+                <span class="text-muted-foreground select-none">$ </span
+                ><template v-for="(p, j) in parts(c)" :key="j"
+                    ><mark
+                        v-if="p.outside"
+                        class="rounded-sm bg-amber-400/40 px-0.5 text-foreground"
+                        >{{ p.text }}</mark
+                    ><template v-else>{{ p.text }}</template></template
+                >
             </li>
         </ol>
-        <p
+        <div
             v-if="reachesOut"
-            class="mt-2 rounded border border-amber-500/60 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300"
+            class="mt-2 border-l-4 border-amber-500 pl-2 text-xs text-foreground"
             data-testid="approval-reaches-out"
         >
-            This command names a path outside the agent's copy. It can read or
-            change files there, such as your real project. Check those paths
-            before you allow it.
-        </p>
+            <p class="font-medium">It reaches outside the agent's copy:</p>
+            <ul class="mt-0.5 font-mono">
+                <li v-for="p in outsidePaths" :key="p" class="break-words">
+                    {{ p }}
+                </li>
+            </ul>
+            <p class="mt-0.5 text-muted-foreground">
+                It can read or change files there. Allow it only if that is what
+                you want.
+            </p>
+        </div>
         <p
             v-else-if="commands.length"
             class="mt-1 text-xs text-muted-foreground"
