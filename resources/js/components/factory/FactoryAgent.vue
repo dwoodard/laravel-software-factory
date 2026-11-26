@@ -6,6 +6,7 @@ import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
+import ApprovalCard from '@/components/factory/ApprovalCard.vue';
 import DecisionCard from '@/components/factory/DecisionCard.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import ClampedBlock from '@/components/factory/ClampedBlock.vue';
@@ -26,6 +27,7 @@ import type {
     ContextInfo,
     Conversation,
     ConversationSummary,
+    ApprovalView,
     DecisionView,
 } from '@/types/factory';
 
@@ -39,6 +41,7 @@ const props = defineProps<{
     canManage?: boolean;
     /** Questions agents have put to the person and that wait for an answer. */
     decisions?: DecisionView[];
+    approvals?: ApprovalView[];
 }>();
 
 // While the agent is working, show a local model's load if that is what it is waiting for.
@@ -734,12 +737,19 @@ watch(
             </p>
         </div>
 
-        <!-- Questions the agents are waiting on, where the person is looking: not in Settings. -->
+        <!-- Approvals and questions the agents are waiting on, where the person is looking: not in Settings. -->
         <div
-            v-if="decisions?.length"
+            v-if="decisions?.length || approvals?.length"
             class="max-h-[45%] space-y-2 overflow-y-auto border-t p-3"
             data-testid="waiting-questions"
         >
+            <ApprovalCard
+                v-for="a in approvals"
+                :key="`approval-${a.id}`"
+                :base="base"
+                :approval="a"
+                :can-manage="canManage"
+            />
             <DecisionCard
                 v-for="d in decisions"
                 :key="d.id"

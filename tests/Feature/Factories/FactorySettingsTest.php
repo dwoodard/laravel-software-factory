@@ -561,3 +561,15 @@ test('each agent has a theme of its own, and one without shows the factory theme
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('theme', 'deep-ocean');
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=lead")->assertInertia(fn (Assert $page) => $page->where('theme', 'sunset'));
 });
+
+test('pending approvals reach the agent pane, so the owner says yes or no where they are', function () {
+    [$owner, $factory] = ownedFactory();
+    $pending = ApprovalRequest::query()->create(['factory_id' => $factory->id, 'requested_action' => ['tool' => 'bash', 'arguments' => ['command' => 'ls'], 'asked_by' => 'Lead'], 'summary' => 'Run in the working copy: ls', 'status' => 'pending']);
+    ApprovalRequest::query()->create(['factory_id' => $factory->id, 'requested_action' => ['tool' => 'bash'], 'summary' => 'Old', 'status' => 'approved']);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->has('approvals', 1)->where('approvals.0.id', $pending->id)->where('approvals.0.summary', 'Run in the working copy: ls')->where('approvals.0.action.asked_by', 'Lead'));
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/approvals/{$pending->id}/decide", ['decision' => 'approve'])->assertRedirect();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('approvals', 0));
+});

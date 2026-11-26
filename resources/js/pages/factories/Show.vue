@@ -21,6 +21,7 @@ import { costLabel, costTitle } from '@/lib/cost';
 import type { Command } from '@/lib/palette';
 import type {
     AgentSummary,
+    ApprovalView,
     ContextInfo,
     Conversation,
     ConversationSummary,
@@ -60,6 +61,7 @@ const props = defineProps<{
     pages: PageNode[];
     page: PageView | null;
     pendingApprovals: number;
+    approvals: ApprovalView[];
     pendingDecisions: number;
     decisions: DecisionView[];
     context: ContextInfo | null;
@@ -165,6 +167,7 @@ const liveProps = () => [
     'pages',
     'page',
     'pendingApprovals',
+    'approvals',
     'pendingDecisions',
     'decisions',
     'context',
@@ -196,11 +199,8 @@ useIntervalFn(
 );
 // Approvals and questions both wait for a person, in the same place, so they are counted together.
 const waiting = computed(() => props.pendingApprovals + props.pendingDecisions);
-// Approvals are decided in Settings. A question is answered in the agent pane, so that is shown instead.
-const reviewWaiting = () =>
-    props.pendingApprovals
-        ? openSettings('approvals')
-        : (panels.value.agent = true);
+// Approvals and questions are both answered above the message box in the agent pane, so that is what opens.
+const reviewWaiting = () => (panels.value.agent = true);
 // When a new approval or question appears, say so and offer to go straight to it.
 watch(waiting, (now, before) => {
     if (now > before) {
@@ -627,6 +627,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :context="context"
                     :can-manage="can.manage"
                     :decisions="decisions"
+                    :approvals="approvals"
                 />
             </div>
         </div>

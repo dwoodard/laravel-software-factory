@@ -111,9 +111,9 @@ class FactoryController extends Controller
     }
 
     /** @return array<int, array<string, mixed>> */
-    public static function approvalsPayload(FactoryInstance $factory): array
+    public static function approvalsPayload(FactoryInstance $factory, bool $pendingOnly = false): array
     {
-        return ApprovalController::query($factory)->with('stepRun.workflowRun.workItem:id,title')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
+        return ApprovalController::query($factory)->when($pendingOnly, fn ($q) => $q->where('status', 'pending'))->with('stepRun.workflowRun.workItem:id,title')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($a) => [
             'id' => $a->id, 'status' => $a->status, 'summary' => $a->summary, 'action' => $a->requested_action, 'work_item' => $a->stepRun?->workflowRun?->workItem?->title, 'created_at' => $a->created_at?->toIso8601String(),
         ])->values()->all();
     }
@@ -212,6 +212,8 @@ class FactoryController extends Controller
             'nextJob' => $next ? ['name' => $next['name'], 'at' => $next['next_run_at']] : null,
             'page' => ($page = $request->query('page') ? $factory->pages()->find((int) $request->query('page')) : null) ? ['id' => $page->id, 'title' => $page->title, 'kind' => $page->kind, 'html' => (string) $page->html, 'updated_by' => $page->updated_by, 'evidence' => $page->evidence ? $page->evidence + ['summary' => Evidence::summary($page->evidence)] : null] : null,
             'pendingApprovals' => ApprovalController::query($factory)->where('status', 'pending')->count(),
+            // Approvals agents are waiting on, shown above the message box so the person says yes or no where they are.
+            'approvals' => self::approvalsPayload($factory, true),
             // Questions agents are waiting on. The agent pane shows them where the person is looking.
             'decisions' => self::decisionsPayload($factory, true),
             'pendingDecisions' => $factory->decisions()->where('status', 'pending')->count(),
