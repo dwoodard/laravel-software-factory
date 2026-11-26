@@ -238,6 +238,35 @@ test('more of the team is brought into a conversation after it started: by addin
     expect(fn () => TeamRooms::for($factory)->invite(Actor::agent($docs), $room, ['api']))->toThrow(Exception::class, 'Only the lead or a person');
 });
 
+test('the lead archives, reopens and renames a team conversation with its tool, and a member is refused', function () {
+    $owner = User::factory()->create();
+    [$factory, $docs, , $mine] = roomTeam($owner);
+    $lead = $factory->lead();
+    FactoryAgent::fake(fn () => 'ok');
+    callTool('team_send', $lead, ['title' => 'Ping', 'to' => ['docs'], 'text' => 'Up?'], $mine, $owner);
+    $room = $factory->rooms()->firstOrFail();
+
+    // A new factory gives the tool to its lead only.
+    expect($lead->tools()->pluck('name')->all())->toContain('update_team_conversation')
+        ->and($docs->tools()->pluck('name')->all())->not->toContain('update_team_conversation');
+
+    expect(callTool('update_team_conversation', $lead, ['conversation' => 'C-1', 'status' => 'archived'], $mine, $owner))->toMatchArray(['conversation' => 'C-1', 'status' => 'archived'])
+        ->and($room->fresh()->status)->toBe('archived')
+        ->and($factory->events()->where('kind', 'team.conversation')->latest('id')->value('summary'))->toBe('C-1 is now archived');
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->has('rooms', 0));
+
+    callTool('update_team_conversation', $lead, ['conversation' => 'c-1', 'status' => 'open', 'title' => 'Team ping'], $mine, $owner);
+    expect($room->fresh()->only(['title', 'status']))->toBe(['title' => 'Team ping', 'status' => 'open']);
+
+    // Refusals: a member even when a person switched the tool on for it, an unknown conversation, an unknown status, nothing to change.
+    $docs->tools()->attach($lead->tools()->where('name', 'update_team_conversation')->value('factory_tools.id'), ['enabled' => true]);
+    expect(callTool('update_team_conversation', $docs, ['conversation' => 'C-1', 'status' => 'archived'], placeIn($room, $docs), $owner)['error'])->toContain('Only the lead or a person')
+        ->and(callTool('update_team_conversation', $lead, ['conversation' => 'C-9', 'status' => 'closed'], $mine, $owner)['error'])->toContain('No team conversation')
+        ->and(callTool('update_team_conversation', $lead, ['conversation' => 'C-1', 'status' => 'deleted'], $mine, $owner))->toHaveKey('error')
+        ->and(callTool('update_team_conversation', $lead, ['conversation' => 'C-1'], $mine, $owner)['error'])->toContain('Say what to change')
+        ->and($room->fresh()->status)->toBe('open');
+});
+
 test('a conversation is renamed, closed and archived by an owner, and a new message brings it back', function () {
     $owner = User::factory()->create();
     [$factory, $docs, , $mine] = roomTeam($owner);

@@ -291,6 +291,7 @@ final class MessagePresenter
             'list_team' => $plural($n('team'), 'agent').' on the team',
             'add_team_member' => 'added '.$s('handle'),
             'team_status' => $s('state').($s('text') !== '' ? ': '.$s('text') : ''),
+            'update_team_conversation' => $s('conversation').' is '.$s('status').($s('title') !== '' ? ', "'.$s('title').'"' : ''),
             'team_send' => 'sent in '.$s('conversation').' to '.implode(', ', (array) ($r['to'] ?? [])),
             'team_read' => isset($r['conversations']) ? $plural($n('conversations'), 'conversation') : $s('conversation').', '.$plural($n('messages'), 'message'),
             'update_team_member' => 'changed '.$s('member').': '.(implode(', ', [...(array) ($r['updated'] ?? []), ...array_map(fn ($t) => '+'.$t, (array) ($r['tools_on'] ?? [])), ...array_map(fn ($t) => '-'.$t, (array) ($r['tools_off'] ?? []))]) ?: 'nothing'),
