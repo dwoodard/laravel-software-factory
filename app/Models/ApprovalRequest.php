@@ -7,7 +7,9 @@ use Database\Factories\ApprovalRequestFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/** @property Carbon|null $decided_at */
 final class ApprovalRequest extends Model implements ProjectScoped
 {
     /** @use HasFactory<ApprovalRequestFactory> */

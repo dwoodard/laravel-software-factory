@@ -62,9 +62,10 @@ class ToolExecutor
         } catch (ApprovalRequired $e) {
             $this->finish($context, $name, 'approval_required', $input, null, $e->summary, $started, $call);
             // What was asked for and where, so the person sees the exact call and the agent can be told when it is decided.
+            // The step that asked ties the wait to its work item.
             ApprovalRequest::query()->whereKey($e->approvalId)->whereNull('requested_action')->update(['requested_action' => json_encode(array_filter([
                 'tool' => $name, 'arguments' => $input, 'asked_by' => $context->agent->name, 'conversation' => $context->conversation?->id,
-            ]))]);
+            ])), 'step_run_id' => $context->stepRun?->id]);
 
             return [
                 'approval_required' => true, 'approval_id' => $e->approvalId, 'summary' => $e->summary,

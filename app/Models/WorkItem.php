@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $spec_opened_at
  * @property Carbon|null $spec_approved_at
  * @property Carbon|null $spec_sent_back_at
+ * @property Carbon|null $outcome_at
  */
 final class WorkItem extends Model implements ProjectScoped
 {

@@ -5,8 +5,13 @@ namespace App\Models;
 use App\Models\Contracts\ProjectScoped;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
-/** A question an agent put to a person, with the options it offered and, once given, the person's answer. */
+/**
+ * A question an agent put to a person, with the options it offered and, once given, the person's answer.
+ *
+ * @property Carbon|null $answered_at
+ */
 final class Decision extends Model implements ProjectScoped
 {
     protected $table = 'factory_decisions';
