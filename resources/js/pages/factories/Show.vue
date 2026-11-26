@@ -22,6 +22,7 @@ import type { Command } from '@/lib/palette';
 import type {
     AgentSummary,
     ApprovalView,
+    DoneWithoutYouView,
     ContextInfo,
     Conversation,
     ConversationSummary,
@@ -66,6 +67,7 @@ const props = defineProps<{
     approvals: ApprovalView[];
     pendingDecisions: number;
     decisions: DecisionView[];
+    doneWithoutYou: DoneWithoutYouView[];
     context: ContextInfo | null;
     theme: string;
     active: boolean;
@@ -173,6 +175,7 @@ const liveProps = () => [
     'approvals',
     'pendingDecisions',
     'decisions',
+    'doneWithoutYou',
     'context',
     'theme',
     'active',
@@ -221,6 +224,21 @@ watch(waiting, (now, before) => {
         );
     }
 });
+// When an agent deletes or dismisses something on its own, say so and offer to go to it, where it can be undone.
+watch(
+    () => props.doneWithoutYou.length,
+    (now, before) => {
+        if (now > before) {
+            toast.info(
+                `${props.doneWithoutYou[0].actor}: ${props.doneWithoutYou[0].summary}`,
+                {
+                    duration: 20000,
+                    action: { label: 'Undo or keep', onClick: reviewWaiting },
+                },
+            );
+        }
+    },
+);
 watch(
     () => props.theme,
     (t) => (document.documentElement.dataset.theme = t),
@@ -632,6 +650,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :can-manage="can.manage"
                     :decisions="decisions"
                     :approvals="approvals"
+                    :done-without-you="doneWithoutYou"
                 />
             </div>
         </div>

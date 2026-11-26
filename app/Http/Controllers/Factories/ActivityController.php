@@ -28,4 +28,19 @@ class ActivityController extends Controller
 
         return back();
     }
+
+    /** Keep what agents did without the person, up to an entry: it leaves the main view. */
+    public function keep(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $data = $request->validate(['through' => ['required', 'integer', 'min:1']]);
+
+        try {
+            FactoryOperations::for($factory)->doneWithoutYouKeep(Actor::human($request->user()), (int) $data['through']);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['activity' => $e->getMessage()]);
+        }
+
+        return back();
+    }
 }

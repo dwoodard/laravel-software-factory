@@ -61,6 +61,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('commands', [ProjectCommandsController::class, 'update'])->name('factory.commands');
         Route::post('decisions/{decision}/answer', [DecisionController::class, 'answer'])->whereNumber('decision')->name('factory.decisions.answer');
         Route::post('activity/{event}/undo', [ActivityController::class, 'undo'])->whereNumber('event')->name('factory.activity.undo');
+        Route::post('activity/keep', [ActivityController::class, 'keep'])->name('factory.activity.keep');
         Route::post('decisions/{decision}/dismiss', [DecisionController::class, 'dismiss'])->whereNumber('decision')->name('factory.decisions.dismiss');
         Route::post('subagents/{subagent_run}/cancel', [SubagentController::class, 'cancel'])->name('factory.subagents.cancel');
         Route::post('cron', [CronController::class, 'store'])->name('factory.cron.store');

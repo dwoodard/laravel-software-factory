@@ -483,6 +483,14 @@ export type ActivityView = {
     undoable: boolean;
 };
 
+export type DoneWithoutYouView = {
+    id: number;
+    actor: string;
+    kind: string;
+    summary: string;
+    at: string | null;
+};
+
 export type CronView = {
     id: number;
     name: string;

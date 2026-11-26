@@ -228,6 +228,8 @@ class FactoryController extends Controller
             // Questions agents are waiting on. The agent pane shows them where the person is looking.
             'decisions' => self::decisionsPayload($factory, true),
             'pendingDecisions' => $factory->decisions()->where('status', 'pending')->count(),
+            // Deletes and dismissals agents made without the person, until the person undoes or keeps them.
+            'doneWithoutYou' => FactoryOperations::for($factory)->doneWithoutYou(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme($agent),
             'active' => $all->contains(fn (Conversation $c) => in_array($c->turn_status, ['thinking', 'stopping'], true))

@@ -10,6 +10,7 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -152,4 +153,59 @@ test('the activity log marks which entries can still be undone, and purge remove
 
     $factory->purge();
     expect(Page::withTrashed()->find($page->id))->toBeNull();
+});
+
+test('what an agent removed on its own shows in the main view until the person undoes or keeps it, and a person\'s own deletes do not', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $ops = FactoryOperations::for($factory);
+    $person = Actor::human($owner);
+    $mine = $ops->pageCreate($person, ['title' => 'Mine', 'kind' => 'page']);
+    $first = $ops->pageCreate($person, ['title' => 'First', 'kind' => 'page']);
+    $second = $ops->pageCreate($person, ['title' => 'Second', 'kind' => 'page']);
+    $item = WorkItem::factory()->for($factory, 'factoryInstance')->create(['status' => 'pending']);
+
+    $ops->pageDelete($person, $mine);
+    callTool('delete_page', $factory->lead(), ['id' => $first->id]);
+    callTool('delete_page', $factory->lead(), ['id' => $second->id]);
+    $ops->workItemDismiss(Actor::agent($factory->lead()), $item);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->has('doneWithoutYou', 3)->where('doneWithoutYou.0.kind', 'work-item.dismissed')->where('doneWithoutYou.0.actor', 'Lead')
+        ->where('doneWithoutYou.2.summary', 'Deleted "First"'));
+
+    // Undone: it leaves the list.
+    $ops->undo($person, $factory->events()->where('kind', 'page.deleted')->where('subject', "page:{$first->id}")->firstOrFail());
+    expect(collect($ops->doneWithoutYou())->pluck('summary')->all())->toBe(["Work item dismissed: {$item->title}", 'Deleted "Second"']);
+
+    // Kept: the list is empty, and the entries are still undoable from the activity log.
+    $newest = $ops->doneWithoutYou()[0]['id'];
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/activity/keep", ['through' => $newest])->assertSessionHasNoErrors();
+    expect(FactoryOperations::for($factory->refresh())->doneWithoutYou())->toBe([])
+        ->and(collect(FactoryController::activityPayload($factory))->firstWhere('id', $newest)['undoable'])->toBeTrue();
+
+    // Something new after keeping shows again.
+    $again = $ops->pageCreate($person, ['title' => 'Again', 'kind' => 'page']);
+    callTool('delete_page', $factory->lead(), ['id' => $again->id]);
+    expect(collect(FactoryOperations::for($factory->refresh())->doneWithoutYou())->pluck('summary')->all())->toBe(['Deleted "Again"']);
+});
+
+test('only a person who may delete pages keeps, and only up to an entry of this factory', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $page = FactoryOperations::for($factory)->pageCreate(Actor::human($owner), ['title' => 'Notes', 'kind' => 'page']);
+    callTool('delete_page', $factory->lead(), ['id' => $page->id]);
+    $entry = lastEvent($factory, 'page.deleted');
+
+    expect(fn () => FactoryOperations::for($factory)->doneWithoutYouKeep(Actor::agent($factory->lead()), $entry->id))->toThrow(OperationException::class, 'Only a person');
+
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $this->actingAs($member)->post("/factories/{$factory->uuid}/activity/keep", ['through' => $entry->id])->assertForbidden();
+
+    $other = teamFactory($owner);
+    FactoryOperations::for($other)->pageCreate(Actor::human($owner), ['title' => 'Elsewhere', 'kind' => 'page']);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/activity/keep", ['through' => $other->events()->latest('id')->value('id')])->assertSessionHasErrors('activity');
+
+    expect(FactoryOperations::for($factory->refresh())->doneWithoutYou())->toHaveCount(1);
 });

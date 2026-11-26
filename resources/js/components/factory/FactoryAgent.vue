@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import ApprovalCard from '@/components/factory/ApprovalCard.vue';
 import DecisionCard from '@/components/factory/DecisionCard.vue';
+import DoneWithoutYouCard from '@/components/factory/DoneWithoutYouCard.vue';
 import TeamNotes from '@/components/factory/TeamNotes.vue';
 import ConversationPicker from '@/components/factory/ConversationPicker.vue';
 import ClampedBlock from '@/components/factory/ClampedBlock.vue';
@@ -29,6 +30,7 @@ import type {
     Conversation,
     ConversationSummary,
     ApprovalView,
+    DoneWithoutYouView,
     DecisionView,
 } from '@/types/factory';
 
@@ -43,6 +45,7 @@ const props = defineProps<{
     /** Questions agents have put to the person and that wait for an answer. */
     decisions?: DecisionView[];
     approvals?: ApprovalView[];
+    doneWithoutYou?: DoneWithoutYouView[];
 }>();
 
 // While the agent is working, show a local model's load if that is what it is waiting for.
@@ -745,9 +748,10 @@ watch(
             </p>
         </div>
 
-        <!-- Approvals and questions the agents are waiting on, where the person is looking: not in Settings. -->
+        <!-- Approvals and questions the agents are waiting on, and what they removed without the person, where the person
+             is looking: not in Settings. -->
         <div
-            v-if="decisions?.length || approvals?.length"
+            v-if="decisions?.length || approvals?.length || doneWithoutYou?.length"
             class="max-h-[45%] space-y-2 overflow-y-auto border-t p-3"
             data-testid="waiting-questions"
         >
@@ -763,6 +767,12 @@ watch(
                 :key="d.id"
                 :base="base"
                 :decision="d"
+                :can-manage="canManage"
+            />
+            <DoneWithoutYouCard
+                v-if="doneWithoutYou?.length"
+                :base="base"
+                :entries="doneWithoutYou"
                 :can-manage="canManage"
             />
         </div>

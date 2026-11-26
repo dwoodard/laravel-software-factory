@@ -504,6 +504,38 @@ final class FactoryOperations
     }
 
     /**
+     * What agents removed without a person that can still be undone and has not been kept: deletes and dismissals, newest
+     * first. It stays in the main view until the person undoes it or keeps it, so nothing an agent did alone goes unseen.
+     *
+     * @return list<array{id: int, actor: string, kind: string, summary: string, at: string|null}>
+     */
+    public function doneWithoutYou(int $limit = 20): array
+    {
+        $events = $this->factory->events()->whereIn('kind', self::UNDOABLE)->where('actor', 'like', 'agent:%')
+            ->where('id', '>', (int) data_get($this->factory->settings, 'done_without_you_kept', 0))->orderByDesc('id')->limit($limit)->get();
+        $open = $this->undoable($events);
+
+        return array_values($events->filter(fn (FactoryEvent $e) => in_array($e->id, $open, true))->map(fn (FactoryEvent $e) => [
+            'id' => $e->id, 'actor' => Str::after($e->actor, 'agent:'), 'kind' => $e->kind, 'summary' => $e->summary, 'at' => $e->getAttribute('created_at')?->toIso8601String(),
+        ])->all());
+    }
+
+    /** A person keeps what agents did without them, up to an entry: it leaves the main view and stays undoable in the activity log. */
+    public function doneWithoutYouKeep(Actor $actor, int $through): void
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person keeps what agents did without them.');
+        }
+        if (! $this->factory->events()->whereKey($through)->exists()) {
+            throw new OperationException('not_found', 'No such entry in this factory.');
+        }
+
+        $kept = max($through, (int) data_get($this->factory->settings, 'done_without_you_kept', 0));
+        $this->factory->update(['settings' => ['done_without_you_kept' => $kept] + (array) $this->factory->settings]);
+        $this->record($actor, 'activity.kept', "Kept what agents did without you, up to entry {$kept}");
+    }
+
+    /**
      * Of the given entries, the ids of those that can still be undone: what they removed is still deleted or dismissed.
      *
      * @param  iterable<FactoryEvent>  $events
