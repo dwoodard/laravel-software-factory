@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { router } from "@inertiajs/vue3";
-import { computed, ref } from "vue";
-import { toast } from "vue-sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import MarkdownContent from "@/components/factory/MarkdownContent.vue";
-import type { ChangeSetView } from "@/types/factory";
+import { router } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { toast } from 'vue-sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import type { ChangeSetView } from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -14,22 +14,22 @@ const props = defineProps<{
     canManage?: boolean;
 }>();
 
-const mode = ref<"none" | "accept" | "reject" | "retry">("none");
-const text = ref("");
-const minutes = ref("");
-const category = ref("");
+const mode = ref<'none' | 'accept' | 'reject' | 'retry'>('none');
+const text = ref('');
+const minutes = ref('');
+const category = ref('');
 const CATEGORIES: [string, string][] = [
-    ["wrong-goal", "Wrong goal"],
-    ["wrong-approach", "Wrong approach"],
-    ["broken", "Broken"],
-    ["incomplete", "Incomplete"],
-    ["too-large", "Too large"],
-    ["other", "Other"],
+    ['wrong-goal', 'Wrong goal'],
+    ['wrong-approach', 'Wrong approach'],
+    ['broken', 'Broken'],
+    ['incomplete', 'Incomplete'],
+    ['too-large', 'Too large'],
+    ['other', 'Other'],
 ];
 const busy = ref(false);
 
 const failed = (e: Record<string, string>) =>
-    toast.error(String(Object.values(e)[0] ?? "That did not work."));
+    toast.error(String(Object.values(e)[0] ?? 'That did not work.'));
 
 const send = (path: string, data: Record<string, string>, done: string) => {
     busy.value = true;
@@ -39,8 +39,8 @@ const send = (path: string, data: Record<string, string>, done: string) => {
         {
             preserveScroll: true,
             onSuccess: () => {
-                mode.value = "none";
-                text.value = "";
+                mode.value = 'none';
+                text.value = '';
                 toast.success(done);
             },
             onError: failed,
@@ -51,52 +51,52 @@ const send = (path: string, data: Record<string, string>, done: string) => {
 
 const accept = () =>
     send(
-        "decide",
+        'decide',
         {
-            decision: "accept",
+            decision: 'accept',
             ...(minutes.value ? { minutes: minutes.value } : {}),
         },
-        "Accepted. Apply it with: factory pull " + props.itemId,
+        'Accepted. Apply it with: factory pull ' + props.itemId,
     );
 const reject = () =>
     send(
-        "decide",
-        { decision: "reject", category: category.value, reason: text.value },
-        "Rejected.",
+        'decide',
+        { decision: 'reject', category: category.value, reason: text.value },
+        'Rejected.',
     );
 const retry = () =>
-    send("retry", { note: text.value }, "Sent back. A new run has started.");
+    send('retry', { note: text.value }, 'Sent back. A new run has started.');
 
 const statusLabel = computed(
     () =>
         ({
-            pending_review: "Waiting for your review",
-            accepted: `Accepted${props.set.decided_by ? ` by ${props.set.decided_by}` : ""}`,
-            rejected: `Rejected${props.set.decided_by ? ` by ${props.set.decided_by}` : ""}`,
-            superseded: "Sent back for another run",
+            pending_review: 'Waiting for your review',
+            accepted: `Accepted${props.set.decided_by ? ` by ${props.set.decided_by}` : ''}`,
+            rejected: `Rejected${props.set.decided_by ? ` by ${props.set.decided_by}` : ''}`,
+            superseded: 'Sent back for another run',
         })[props.set.status] ?? props.set.status,
 );
 const badge = (status: string) =>
-    status === "pass"
-        ? "default"
-        : status === "fail"
-          ? "destructive"
-          : "secondary";
+    status === 'pass'
+        ? 'default'
+        : status === 'fail'
+          ? 'destructive'
+          : 'secondary';
 
 // One class per diff line, so additions and removals read at a glance.
 const lines = computed(() =>
-    (props.set.patch ?? "").split("\n").map((line) => ({
+    (props.set.patch ?? '').split('\n').map((line) => ({
         line,
         cls:
-            line.startsWith("+++") || line.startsWith("---")
-                ? "text-muted-foreground"
-                : line.startsWith("+")
-                  ? "bg-green-500/10 text-green-700 dark:text-green-400"
-                  : line.startsWith("-")
-                    ? "bg-red-500/10 text-red-700 dark:text-red-400"
-                    : line.startsWith("@@")
-                      ? "text-sky-700 dark:text-sky-400"
-                      : "",
+            line.startsWith('+++') || line.startsWith('---')
+                ? 'text-muted-foreground'
+                : line.startsWith('+')
+                  ? 'bg-green-500/10 text-green-700 dark:text-green-400'
+                  : line.startsWith('-')
+                    ? 'bg-red-500/10 text-red-700 dark:text-red-400'
+                    : line.startsWith('@@')
+                      ? 'text-sky-700 dark:text-sky-400'
+                      : '',
     })),
 );
 </script>
@@ -111,7 +111,7 @@ const lines = computed(() =>
                 }}</span>
             </h3>
             <span class="text-xs text-muted-foreground"
-                >Run {{ set.run_id }} · {{ set.run_status.replaceAll("_", " ")
+                >Run {{ set.run_id }} · {{ set.run_status.replaceAll('_', ' ')
                 }}<template v-if="set.seconds !== null">
                     · {{ set.seconds }}s</template
                 >
@@ -210,7 +210,7 @@ const lines = computed(() =>
                             (mode === 'reject' && !category)
                         "
                         >{{
-                            mode === "reject" ? "Reject" : "Start a new run"
+                            mode === 'reject' ? 'Reject' : 'Start a new run'
                         }}</Button
                     >
                     <Button

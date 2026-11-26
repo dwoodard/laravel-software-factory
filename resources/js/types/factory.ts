@@ -13,13 +13,13 @@ export type FactorySummary = {
 export type TeamMember = {
     handle: string;
     name: string;
-    role: "lead" | "member";
+    role: 'lead' | 'member';
     lane: string | null;
     model: string | null;
     working: boolean;
     /** What the agent last said about where it stands, with team_status. Null when it never said. */
     status: {
-        state: "idle" | "working" | "waiting" | "needs-person" | "done";
+        state: 'idle' | 'working' | 'waiting' | 'needs-person' | 'done';
         text: string | null;
         at: string | null;
     } | null;
@@ -49,12 +49,12 @@ export type RoomSummary = {
     /** The name it goes by, such as "C-1". */
     ref: string;
     title: string;
-    status: "open" | "closed" | "archived";
+    status: 'open' | 'closed' | 'archived';
     at: string | null;
     /** More than two agents in it. */
     group: boolean;
     count: number;
-    members: { handle: string; name: string; role: "lead" | "member" }[];
+    members: { handle: string; name: string; role: 'lead' | 'member' }[];
     /** A member is answering something from it now. */
     working: boolean;
     last: { author: string; text: string } | null;
@@ -76,7 +76,7 @@ export type RoomMessage = {
     id: number;
     author: string;
     handle: string | null;
-    role: "lead" | "member" | "person";
+    role: 'lead' | 'member' | 'person';
     /** Handles of the members it asks to respond. Empty means nobody was named. */
     to: string[];
     text: string;
@@ -89,7 +89,7 @@ export type RoomView = RoomSummary & { messages: RoomMessage[] };
 
 export type AgentSummary = {
     handle: string;
-    role: "lead" | "member";
+    role: 'lead' | 'member';
     lane: string | null;
     name: string;
     runtime: string;
@@ -104,13 +104,13 @@ export type AgentSummary = {
 export type ConversationSummary = {
     id: string;
     title: string;
-    turn_status: "idle" | "thinking" | "stopping" | "failed";
+    turn_status: 'idle' | 'thinking' | 'stopping' | 'failed';
     at: string | null;
 };
 
 export type ChatMessage = {
     id: string;
-    role: "user" | "assistant";
+    role: 'user' | 'assistant';
     content: string;
     author: string;
     /** An automatic message (a subagent's result or news from a team conversation), which the chat renders as markdown. */
@@ -121,7 +121,7 @@ export type ChatMessage = {
     notes: TeamNote[] | null;
     /** A person's answer to the agent's question, or decision on its request, sent to it as an automatic message. */
     reply: {
-        kind: "answered" | "dismissed" | "approved" | "denied";
+        kind: 'answered' | 'dismissed' | 'approved' | 'denied';
         title: string;
         asked: string;
         answer: string | null;
@@ -135,7 +135,7 @@ export type ChatMessage = {
 export type ToolActivity = {
     name: string;
     arguments: Record<string, unknown>;
-    status: "completed" | "failed";
+    status: 'completed' | 'failed';
     gist: string;
     summary: string;
 };
@@ -191,30 +191,30 @@ export type CriterionView = {
     id?: number;
     position?: number;
     text: string;
-    kind: "check" | "review" | "evidence";
+    kind: 'check' | 'review' | 'evidence';
     check_name: string | null;
     check_arg: string | null;
     files: string[] | null;
-    status?: "unknown" | "pass" | "fail";
+    status?: 'unknown' | 'pass' | 'fail';
     detail?: string | null;
 };
 
 export type SpecView = {
-    status: "none" | "draft" | "ready";
+    status: 'none' | 'draft' | 'ready';
     goal: string | null;
     scope: { in: string[]; out: string[] } | null;
     approved_by: string | null;
     source: string;
     criteria: CriterionView[];
     checks: string[];
-    drafted_by: "agent" | "person" | null;
+    drafted_by: 'agent' | 'person' | null;
     sent_back_at: string | null;
     feedback: SpecFeedbackView[];
 };
 
 export type SpecFeedbackView = {
     id: number;
-    kind: "edit" | "send_back";
+    kind: 'edit' | 'send_back';
     note: string | null;
     by: string | null;
     at: string | null;
@@ -229,7 +229,7 @@ export type ChangeSetView = {
     id: number;
     work_item_id: number;
     run_id: number;
-    status: "pending_review" | "accepted" | "rejected" | "superseded";
+    status: 'pending_review' | 'accepted' | 'rejected' | 'superseded';
     run_status: string;
     seconds: number | null;
     cost: number;
@@ -274,7 +274,7 @@ export type SelectedItem = {
 export type PageNode = {
     id: number;
     parent_id: number | null;
-    kind: "page" | "folder";
+    kind: 'page' | 'folder';
     title: string;
     updated_by: string;
     updated_at: string;
@@ -293,7 +293,7 @@ export type PageEvidence = {
 export type PageView = {
     id: number;
     title: string;
-    kind: "page" | "folder";
+    kind: 'page' | 'folder';
     html: string;
     updated_by: string;
     /** null when a person wrote the page, or it was written before this was recorded. */
@@ -308,7 +308,7 @@ export type ContextInfo = {
     pct: number;
     compact_at_pct: number;
     force_at_pct: number;
-    bar: "inline" | "full" | "hidden";
+    bar: 'inline' | 'full' | 'hidden';
     estimated: boolean;
     /** Whether older messages are summarized when the window fills. Off for a CLI runtime, which keeps its own memory. */
     compaction: boolean;
@@ -318,7 +318,7 @@ export type ContextInfo = {
 
 /** One part of what an agent is told before the conversation. */
 export type PromptSection = {
-    key: "custom" | "team" | "preferences" | "summary";
+    key: 'custom' | 'team' | 'preferences' | 'summary';
     title: string;
     source: string;
     text: string;
@@ -342,8 +342,8 @@ export type JobView = {
 export type AgentSettings = {
     name: string;
     handle: string;
-    role: "lead" | "member";
-    duty: "none" | "planner" | "developer" | "tester" | "reviewer";
+    role: 'lead' | 'member';
+    duty: 'none' | 'planner' | 'developer' | 'tester' | 'reviewer';
     lane: string | null;
     runtime: string;
     instructions: string | null;
@@ -356,7 +356,7 @@ export type AgentSettings = {
         window: number;
         compact_at_pct: number;
         force_at_pct: number;
-        bar: "inline" | "full" | "hidden";
+        bar: 'inline' | 'full' | 'hidden';
         compaction: boolean;
         chat_lines: number;
     };
@@ -380,7 +380,7 @@ export type SettingsPayload = {
 
 /** Where a local model's load has got to. percent is null when the provider does not report one. */
 export type ModelLoadState = {
-    status: "loading" | "loaded" | "failed";
+    status: 'loading' | 'loaded' | 'failed';
     percent: number | null;
     started_at: number;
     estimate: number | null;
@@ -401,7 +401,7 @@ export type ApprovalView = {
         | {
               command: string;
               says: string;
-              effect: "reads" | "changes" | "runs" | "network" | "unknown";
+              effect: 'reads' | 'changes' | 'runs' | 'network' | 'unknown';
           }[]
         | null;
 };

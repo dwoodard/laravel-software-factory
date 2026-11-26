@@ -12,17 +12,17 @@ import {
     Pencil,
     Terminal,
     X,
-} from "@lucide/vue";
-import { router } from "@inertiajs/vue3";
-import { computed, nextTick, ref } from "vue";
-import { toast } from "vue-sonner";
-import { Button } from "@/components/ui/button";
-import { ago } from "@/lib/time";
+} from '@lucide/vue';
+import { router } from '@inertiajs/vue3';
+import { computed, nextTick, ref } from 'vue';
+import { toast } from 'vue-sonner';
+import { Button } from '@/components/ui/button';
+import { ago } from '@/lib/time';
 import type {
     CriterionView,
     SpecFeedbackView,
     SpecView,
-} from "@/types/factory";
+} from '@/types/factory';
 
 const props = defineProps<{
     base: string;
@@ -33,8 +33,8 @@ const props = defineProps<{
 
 const url = computed(() => `${props.base}/work-items/${props.itemId}/spec`);
 const busy = ref(false);
-const isDraft = computed(() => props.spec.status === "draft");
-const fromLead = computed(() => props.spec.drafted_by === "agent");
+const isDraft = computed(() => props.spec.status === 'draft');
+const fromLead = computed(() => props.spec.drafted_by === 'agent');
 const sentBack = computed(() => isDraft.value && !!props.spec.sent_back_at);
 // What the person can do to a draft right now. A draft sent back waits for the lead's new one.
 const canDecide = computed(
@@ -43,7 +43,7 @@ const canDecide = computed(
 
 const failed = (e: Record<string, string>) =>
     toast.error(
-        String(e.spec ?? e.note ?? Object.values(e)[0] ?? "That did not work."),
+        String(e.spec ?? e.note ?? Object.values(e)[0] ?? 'That did not work.'),
     );
 
 // --- how each criterion is proven, in the order a person reads them ---------------------------------------
@@ -51,21 +51,21 @@ const groups = computed(() =>
     (
         [
             {
-                kind: "check",
-                title: "Commands that must pass",
-                hint: "Run in the change’s own copy of the project",
+                kind: 'check',
+                title: 'Commands that must pass',
+                hint: 'Run in the change’s own copy of the project',
                 icon: Terminal,
             },
             {
-                kind: "evidence",
-                title: "Files the change must touch",
-                hint: "Shown by the agents’ tool calls",
+                kind: 'evidence',
+                title: 'Files the change must touch',
+                hint: 'Shown by the agents’ tool calls',
                 icon: FileText,
             },
             {
-                kind: "review",
-                title: "Judged by the reviewer",
-                hint: "Read and decided, with a reason",
+                kind: 'review',
+                title: 'Judged by the reviewer',
+                hint: 'Read and decided, with a reason',
                 icon: Eye,
             },
         ] as const
@@ -78,24 +78,24 @@ const groups = computed(() =>
 );
 
 const ran = computed(() =>
-    props.spec.criteria.some((c) => c.status && c.status !== "unknown"),
+    props.spec.criteria.some((c) => c.status && c.status !== 'unknown'),
 );
 const opened = ref<number | null>(null);
 
 // --- remove one criterion, saying why ---------------------------------------------------------------------
 const removeReasons = [
-    "The pipeline already does this",
-    "Another criterion covers it",
-    "Says how, not what",
-    "Not needed for this change",
+    'The pipeline already does this',
+    'Another criterion covers it',
+    'Says how, not what',
+    'Not needed for this change',
 ];
 const removing = ref<number | null>(null);
-const removeWhy = ref("");
+const removeWhy = ref('');
 const removeInput = ref<HTMLInputElement | null>(null);
 
 const startRemove = async (c: CriterionView) => {
     removing.value = c.position ?? null;
-    removeWhy.value = "";
+    removeWhy.value = '';
     await nextTick();
     removeInput.value?.focus();
 };
@@ -103,9 +103,9 @@ const startRemove = async (c: CriterionView) => {
 const asPayload = (c: CriterionView) => ({
     text: c.text,
     kind: c.kind,
-    check_name: c.kind === "check" ? c.check_name : null,
-    check_arg: c.kind === "check" ? c.check_arg : null,
-    files: c.kind === "evidence" ? c.files : null,
+    check_name: c.kind === 'check' ? c.check_name : null,
+    check_arg: c.kind === 'check' ? c.check_arg : null,
+    files: c.kind === 'evidence' ? c.files : null,
 });
 
 const confirmRemove = (c: CriterionView) => {
@@ -124,7 +124,7 @@ const confirmRemove = (c: CriterionView) => {
             preserveScroll: true,
             onSuccess: () => {
                 removing.value = null;
-                toast.success("Criterion removed.");
+                toast.success('Criterion removed.');
             },
             onError: failed,
             onFinish: () => (busy.value = false),
@@ -134,13 +134,13 @@ const confirmRemove = (c: CriterionView) => {
 
 // --- send the whole draft back to the lead ----------------------------------------------------------------
 const sendBackHints = [
-    "Fewer criteria: keep only what proves the goal",
-    "Drop criteria the pipeline already runs (tests, lint, stan)",
-    "Don’t name tests, methods or files the change must create",
-    "The goal is not what I asked for",
+    'Fewer criteria: keep only what proves the goal',
+    'Drop criteria the pipeline already runs (tests, lint, stan)',
+    'Don’t name tests, methods or files the change must create',
+    'The goal is not what I asked for',
 ];
 const sending = ref(false);
-const note = ref("");
+const note = ref('');
 const noteInput = ref<HTMLTextAreaElement | null>(null);
 
 const openSendBack = async () => {
@@ -161,8 +161,8 @@ const sendBack = () => {
             preserveScroll: true,
             onSuccess: () => {
                 sending.value = false;
-                note.value = "";
-                toast.success("Sent back. The lead is redrafting it.");
+                note.value = '';
+                toast.success('Sent back. The lead is redrafting it.');
             },
             onError: failed,
             onFinish: () => (busy.value = false),
@@ -170,7 +170,7 @@ const sendBack = () => {
     );
 };
 
-const post = (action: "approve" | "reopen", done: string) => {
+const post = (action: 'approve' | 'reopen', done: string) => {
     busy.value = true;
     router.post(
         `${url.value}/${action}`,
@@ -188,7 +188,7 @@ const post = (action: "approve" | "reopen", done: string) => {
 const editing = ref(false);
 type Row = {
     text: string;
-    kind: CriterionView["kind"];
+    kind: CriterionView['kind'];
     check_name: string;
     check_arg: string;
     files: string;
@@ -199,7 +199,7 @@ const form = ref<{
     scopeOut: string;
     rows: Row[];
     reason: string;
-}>({ goal: "", scopeIn: "", scopeOut: "", rows: [], reason: "" });
+}>({ goal: '', scopeIn: '', scopeOut: '', rows: [], reason: '' });
 
 const list = (text: string) =>
     text
@@ -208,28 +208,28 @@ const list = (text: string) =>
         .filter(Boolean);
 
 const blankRow = (): Row => ({
-    text: "",
-    kind: props.spec.checks.length ? "check" : "review",
-    check_name: props.spec.checks[0] ?? "",
-    check_arg: "",
-    files: "",
+    text: '',
+    kind: props.spec.checks.length ? 'check' : 'review',
+    check_name: props.spec.checks[0] ?? '',
+    check_arg: '',
+    files: '',
 });
 
 const startEditing = () => {
     form.value = {
-        goal: props.spec.goal ?? "",
-        scopeIn: (props.spec.scope?.in ?? []).join("\n"),
-        scopeOut: (props.spec.scope?.out ?? []).join("\n"),
+        goal: props.spec.goal ?? '',
+        scopeIn: (props.spec.scope?.in ?? []).join('\n'),
+        scopeOut: (props.spec.scope?.out ?? []).join('\n'),
         rows: props.spec.criteria.length
             ? props.spec.criteria.map((c) => ({
                   text: c.text,
                   kind: c.kind,
-                  check_name: c.check_name ?? props.spec.checks[0] ?? "",
-                  check_arg: c.check_arg ?? "",
-                  files: (c.files ?? []).join(", "),
+                  check_name: c.check_name ?? props.spec.checks[0] ?? '',
+                  check_arg: c.check_arg ?? '',
+                  files: (c.files ?? []).join(', '),
               }))
             : [blankRow()],
-        reason: "",
+        reason: '',
     };
     sending.value = false;
     removing.value = null;
@@ -237,9 +237,9 @@ const startEditing = () => {
 };
 
 const kinds = [
-    { value: "check", label: "Command", icon: Terminal },
-    { value: "evidence", label: "Files", icon: FileText },
-    { value: "review", label: "Reviewer", icon: Eye },
+    { value: 'check', label: 'Command', icon: Terminal },
+    { value: 'evidence', label: 'Files', icon: FileText },
+    { value: 'review', label: 'Reviewer', icon: Eye },
 ] as const;
 
 // Saving makes the spec a draft again: a changed spec is approved again before it runs.
@@ -256,10 +256,10 @@ const save = () => {
             criteria: form.value.rows.map((r) => ({
                 text: r.text,
                 kind: r.kind,
-                check_name: r.kind === "check" ? r.check_name : null,
+                check_name: r.kind === 'check' ? r.check_name : null,
                 check_arg:
-                    r.kind === "check" && r.check_arg ? r.check_arg : null,
-                files: r.kind === "evidence" ? list(r.files) : null,
+                    r.kind === 'check' && r.check_arg ? r.check_arg : null,
+                files: r.kind === 'evidence' ? list(r.files) : null,
             })),
             reason: form.value.reason.trim() || null,
         },
@@ -267,7 +267,7 @@ const save = () => {
             preserveScroll: true,
             onSuccess: () => {
                 editing.value = false;
-                toast.success("Spec saved as a draft.");
+                toast.success('Spec saved as a draft.');
             },
             onError: failed,
             onFinish: () => (busy.value = false),
@@ -277,20 +277,20 @@ const save = () => {
 
 // --- history ----------------------------------------------------------------------------------------------
 const showHistory = ref(false);
-const quote = (items: string[]) => items.map((t) => `“${t}”`).join(", ");
+const quote = (items: string[]) => items.map((t) => `“${t}”`).join(', ');
 const describe = (f: SpecFeedbackView) =>
-    f.kind === "send_back"
-        ? "sent the draft back"
+    f.kind === 'send_back'
+        ? 'sent the draft back'
         : [
               f.removed.length && `removed ${quote(f.removed)}`,
               f.added.length && `added ${quote(f.added)}`,
               f.changed.length &&
-                  `changed how ${f.changed.length === 1 ? "one criterion is" : `${f.changed.length} criteria are`} proven`,
-              f.goal_changed && "rewrote the goal",
-              f.scope_changed && "changed the scope",
+                  `changed how ${f.changed.length === 1 ? 'one criterion is' : `${f.changed.length} criteria are`} proven`,
+              f.goal_changed && 'rewrote the goal',
+              f.scope_changed && 'changed the scope',
           ]
               .filter(Boolean)
-              .join("; ") || "edited the draft";
+              .join('; ') || 'edited the draft';
 </script>
 
 <template>
@@ -303,7 +303,7 @@ const describe = (f: SpecFeedbackView) =>
                 class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
             >
                 <Check class="size-3" />Approved{{
-                    spec.approved_by ? ` by ${spec.approved_by}` : ""
+                    spec.approved_by ? ` by ${spec.approved_by}` : ''
                 }}
             </span>
             <span
@@ -324,7 +324,7 @@ const describe = (f: SpecFeedbackView) =>
                 v-if="spec.status !== 'none'"
                 class="text-xs text-muted-foreground"
                 >{{
-                    fromLead ? "Drafted by the lead" : "Written by a person"
+                    fromLead ? 'Drafted by the lead' : 'Written by a person'
                 }}</span
             >
             <span class="flex-1" />
@@ -335,7 +335,7 @@ const describe = (f: SpecFeedbackView) =>
                 @click="startEditing"
             >
                 <Pencil class="size-3.5" />{{
-                    spec.status === "none" ? "Write spec" : "Edit"
+                    spec.status === 'none' ? 'Write spec' : 'Edit'
                 }}
             </Button>
             <Button
@@ -638,9 +638,9 @@ const describe = (f: SpecFeedbackView) =>
                                         v-if="c.status === 'pass'"
                                         class="size-3"
                                     /><CircleX v-else class="size-3" />{{
-                                        c.status === "pass"
-                                            ? "Passed"
-                                            : "Failed"
+                                        c.status === 'pass'
+                                            ? 'Passed'
+                                            : 'Failed'
                                     }}
                                 </button>
                                 <span
@@ -828,7 +828,7 @@ const describe = (f: SpecFeedbackView) =>
                     <li v-for="f in spec.feedback" :key="f.id" class="text-xs">
                         <p>
                             <span class="font-medium">{{
-                                f.by ?? "Someone"
+                                f.by ?? 'Someone'
                             }}</span>
                             {{ describe(f) }}
                             <span class="text-muted-foreground"
