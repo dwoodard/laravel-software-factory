@@ -181,3 +181,36 @@ test('the catch-up job can be switched off in the configuration', function () {
 
     expect($factory->cronJobs()->count())->toBe(0);
 });
+
+test('an agent that needs the person stops saying so once the person answers it, and nobody else\'s status changes', function () {
+    Queue::fake([ReplyToConversation::class, TellDecisionAsker::class]);
+    [$owner, $factory] = decisionFactory();
+    $lead = $factory->lead();
+    $other = $factory->agents()->create(['name' => 'Docs', 'handle' => 'docs', 'status_state' => 'needs-person', 'status_text' => 'Which page?']);
+    $ops = FactoryOperations::for($factory);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+    $needsPerson = fn () => $ops->teamStatus(Actor::agent($lead->fresh()), 'needs-person', 'Asking which task is next');
+
+    // A message that is refused because the agent is still answering does not count as an answer.
+    $needsPerson();
+    $conversation->update(['turn_status' => 'thinking']);
+    expect(fn () => $ops->conversationSend(Actor::human($owner), $conversation, 'C-2'))->toThrow(OperationException::class)
+        ->and($lead->fresh()->status_state)->toBe('needs-person');
+
+    // The person replies in the chat.
+    $conversation->update(['turn_status' => 'idle']);
+    $ops->conversationSend(Actor::human($owner), $conversation, 'C-2');
+    expect($lead->fresh()->status())->toBeNull()->and($other->fresh()->status_state)->toBe('needs-person');
+
+    // The person answers the question the agent asked, with nowhere left to tell it.
+    $needsPerson();
+    askPerson($factory, $lead->fresh(), ['question' => 'Which task next?']);
+    $ops->decisionAnswer(Actor::human($owner), $factory->decisions()->first(), 'C-2');
+    expect($lead->fresh()->status())->toBeNull()->and($other->fresh()->status_state)->toBe('needs-person');
+
+    // A status the agent set that is not waiting on the person is left as it is.
+    $ops->teamStatus(Actor::agent($lead->fresh()), 'working', 'On C-2');
+    $conversation->fresh()->update(['turn_status' => 'idle']);
+    $ops->conversationSend(Actor::human($owner), $conversation, 'How is it going?');
+    expect($lead->fresh()->status_state)->toBe('working');
+});
