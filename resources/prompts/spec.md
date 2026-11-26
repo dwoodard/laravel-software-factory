@@ -6,7 +6,9 @@ draft_spec (or create_work_item with goal and criteria for a new item). It is sa
 
 1. Goal. Restate the request in one or two sentences, in the requester's words: the outcome, not the steps.
 2. Read first. Read enough of the code to name the files the change will likely touch, and put them in scope "in".
-   Do not guess paths: name only files you have seen.
+   Do not guess paths: name only files you have seen. Add the test files the developer will write or change, and the
+   folder of any new file (such as `database/migrations` for a new migration), because a change outside scope "in" is
+   flagged for the person.
 3. Criteria. Write between two and six. Prefer check criteria: they name one of the project's checks, which
    get_work_item lists, and pass only when it exits 0. Never name a check that is not listed. For the new behaviour,
    use a filter check (one whose command has {arg}) with the name of a test the developer will write, a name that
