@@ -163,13 +163,19 @@ test('the agent pane shows tool activity from structured steps, hides leaked pro
     $add('user', 'We need to inspect.<|channel|>analysis to=container.exec code<|message|>{"cmd":["ls"]}');
     $add('assistant', 'Looking now.<|channel|>commentary to=functions.read_file<|message|>{"path":"x"}');
     $add('assistant', '<|channel|>analysis<|message|>only a leak');
+    // A server that took the markers off leaves the call's header, alone or after the text. A person's own words keep it.
+    $add('assistant', 'to=functions.read_file?commentary');
+    $add('assistant', 'Checking the routes. to=functions.search_files json{"q":"Route"}');
+    $add('user', 'Why does it write to=functions.read_file?');
 
     $payload = FactoryController::conversationPayload($conversation->fresh());
     $messages = collect($payload['messages']);
 
-    expect($messages)->toHaveCount(3)
+    expect($messages)->toHaveCount(5)
         ->and($messages[0]['content'])->toBe('What does Greeter do?')
-        ->and($messages[2]['content'])->toBe('Looking now.');
+        ->and($messages[2]['content'])->toBe('Looking now.')
+        ->and($messages[3]['content'])->toBe('Checking the routes.')
+        ->and($messages[4]['content'])->toBe('Why does it write to=functions.read_file?');
 
     $answer = $messages[1];
     expect($answer['tools'])->toHaveCount(2)->and($answer['tools'][0]['status'])->toBe('completed')->and($answer['tools'][0]['name'])->toBe('read_file')
@@ -179,7 +185,7 @@ test('the agent pane shows tool activity from structured steps, hides leaked pro
         ['path' => 'app/Greeter.php', 'start' => 6, 'end' => 8],
     ]);
 
-    expect(json_encode($payload))->not->toContain('SECRET-REASONING')->not->toContain('<|channel|>');
+    expect(json_encode($payload))->not->toContain('SECRET-REASONING')->not->toContain('<|channel|>')->not->toContain('?commentary');
 });
 
 test('work item titles are plain text however they were written', function () {

@@ -21,6 +21,9 @@ final class MessagePresenter
     /** Transport markers some local models leak into their text, such as <|channel|>. Hidden from display only. */
     private const LEAK = '/<\|[a-z_]+\|>/i';
 
+    /** The same markers after a server took the <|...|> off, which leaves a call's header such as "to=functions.read_file?commentary". */
+    private const BARE_LEAK = '/(?:^|\s)(?:(?:analysis|commentary|final)\s+)?to=(?:functions|container|browser)\.[A-Za-z_][\w.]*.*$/s';
+
     private const CITATION = '/(?<![\w\/.\-])((?:[\w.\-]+\/)*[\w.\-]*\w\.[A-Za-z0-9]{1,8})(?::(\d+)(?:[-–‑](\d+))?|\s*\((?:lines?\s*)?(\d+)\s*[-–‑]\s*(\d+)\))?/u';
 
     private ?Workspace $workspace;
@@ -43,7 +46,9 @@ final class MessagePresenter
     /** The text without anything from the first leaked transport marker on. */
     public static function stripLeak(string $text): string
     {
-        return preg_match(self::LEAK, $text) ? trim((string) preg_replace('/<\|.*$/s', '', $text)) : $text;
+        $text = preg_match(self::LEAK, $text) ? trim((string) preg_replace('/<\|.*$/s', '', $text)) : $text;
+
+        return preg_match(self::BARE_LEAK, $text) ? trim((string) preg_replace(self::BARE_LEAK, '', $text)) : $text;
     }
 
     /**
@@ -58,6 +63,9 @@ final class MessagePresenter
             if ($message->role === 'user') {
                 return null;
             }
+            $content = self::stripLeak($content);
+        }
+        if ($message->role === 'assistant') {
             $content = self::stripLeak($content);
         }
 
