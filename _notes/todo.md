@@ -3,6 +3,26 @@
 Reference client (unfinished example, not the build order): `/Users/dustin/projects/software-factory/apps/client`
 What we have learned, and what broke and why: [findings.md](findings.md)
 
+## Where things stand (2026-11-25, for a handoff)
+
+Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a status note, `[ ]` open), then
+[findings.md](findings.md) (lessons L1 to L18), then this file.
+
+- **Phases 0, 1 and 2 are done, and their gates passed.** On `main` and `origin/main`.
+- **Phase 3 is built, not started.** Branch `feature/phase-3-trial` (not merged, on Dustin's word): trial measures,
+  `factory:trial-report`, the nightly triage job, the $20 daily budget, `factory:trial-start`. It also holds client
+  work Dustin asked for: approvals above the message box with Yes and No, plain-English command explanations
+  (`App\Support\CommandExplainer`) with the agent's own `purpose`, and team news as one card per message.
+- **Day 0 waits on three things:** a dev-team factory on the `laravel-software-factory` project (factory 46, the trial
+  factory, was deleted, with the five Phase 2 change sets; the project and its five checks remain), a notification
+  channel on Dustin's profile, then `php artisan factory:trial-start <factory id>`.
+- **Decisions taken:** D1 owners only, D2 `factory pull` only, D4 this repository, D5 $5 per accepted item and $20 a
+  day, D7 ntfy. Open: D3 (where checks and commands run), D6 (after the trial).
+- **Risks to keep in mind:** an approved `bash` command can reach any path (L18), so read the approval card's warning;
+  `just dev` restarts Horizon on any file change and kills a pipeline step in flight (L16).
+- **Not built yet:** email and Slack channels, a Settings screen for a scheduled job's spec template, cost on the
+  Review view, logging budget changes, pruning that spares pending change sets, Phases 4 and 5.
+
 ## Goal
 
 Open any project, run `factory`, connect to a persistent factory, give it work, close the editor, and come back later to find the work and its history intact.

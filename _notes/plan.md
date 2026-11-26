@@ -240,27 +240,27 @@ Read in this order before changing any code:
     Phase 0: Verify and stabilize
     Phase 0 makes the existing system trustworthy enough to build on: a green suite on the real database, a stack that starts with one command, and the known security findings closed. Budget: 1 to 2 days. No new features.
     0.1 Bring the stack up and record it
-    [ ] Run just install, just env, just fresh, then just dev. Confirm with just status that Redis (6379), MySQL (3306), Reverb (8081) and Horizon are up.
-    [ ] Write every step that was not in the justfile, and every error hit, into a new docs/setup.md. Update or delete setup.sh (todo says it still uses old names).
-    [ ] Add a just doctor recipe that checks: PHP version, extensions, Redis, MySQL, Horizon running, scheduler running (a factory:cron heartbeat row newer than 2 minutes), Reverb, and each configured runtime's available(). Exit non-zero on any failure.
+    [~] Run just install, just env, just fresh, then just dev. Confirm with just status that Redis (6379), MySQL (3306), Reverb (8081) and Horizon are up. _Status: Stack checked with `just doctor` and `just status`; `just fresh` not run because it wipes local data._
+    [x] Write every step that was not in the justfile, and every error hit, into a new docs/setup.md. Update or delete setup.sh (todo says it still uses old names).
+    [x] Add a just doctor recipe that checks: PHP version, extensions, Redis, MySQL, Horizon running, scheduler running (a factory:cron heartbeat row newer than 2 minutes), Reverb, and each configured runtime's available(). Exit non-zero on any failure.
     0.2 Make the test suite honest
-    [ ] Run just test and record the real count and failures. Fix failures before anything else.
-    [ ] Add a CI job that runs the Feature suite against MySQL 8, not only SQLite. Lesson L10 (cascade limit 6575) was invisible on SQLite. Keep SQLite for the fast local default.
-    [ ] Make every test file pass when run alone (L8). Move shared helpers into tests/Pest.php or a tests/Support trait.
-    [ ] Add a guard test that fails if any test makes a real HTTP call to LM Studio, Ollama or a hosted provider (Http::preventStrayRequests() in the base test case).
+    [x] Run just test and record the real count and failures. Fix failures before anything else.
+    [x] Add a CI job that runs the Feature suite against MySQL 8, not only SQLite. Lesson L10 (cascade limit 6575) was invisible on SQLite. Keep SQLite for the fast local default.
+    [x] Make every test file pass when run alone (L8). Move shared helpers into tests/Pest.php or a tests/Support trait.
+    [x] Add a guard test that fails if any test makes a real HTTP call to LM Studio, Ollama or a hosted provider (Http::preventStrayRequests() in the base test case).
     0.3 Close the review findings
     From findings.md, first codebase review. These are small and must be done before unattended runs exist.
-    [ ] F1: ApprovalController authorizes view; change to update (owner). Add tests: member gets 403 and the approval stays pending; non-member gets 404; owner succeeds. Hide Approve and Deny in SettingsDialog.vue unless canManage. This is decision D1; build the owner-only version unless Dustin says otherwise.
-    [ ] F2: ToolRegistry::sync sets approved = true on every sync. Only set it on insert. Update the test at ToolFrameworkTest.php:52-55 to assert a revoked tool stays revoked.
-    [ ] F3: Cron-started runs have no human gate. Leave cron as is, but Phase 2 guarantees nothing leaves the working copy without a person, which is the real gate. Add a test that a cron-started run cannot call any tool outside the agent's enabled set.
-    [ ] F4: Remove or wire require_approval_for, allow_generated_tools and workflow_engine_enabled. Recommended: delete all three now; Phase 2 adds the one real gate (accepting a change). Make ApprovalRequestController accept only approved and denied, and refuse status on store.
-    [ ] F5: Leave the dual-purpose ApprovalRequest table; note it in findings.md as a known wart.
+    [x] F1: ApprovalController authorizes view; change to update (owner). Add tests: member gets 403 and the approval stays pending; non-member gets 404; owner succeeds. Hide Approve and Deny in SettingsDialog.vue unless canManage. This is decision D1; build the owner-only version unless Dustin says otherwise.
+    [x] F2: ToolRegistry::sync sets approved = true on every sync. Only set it on insert. Update the test at ToolFrameworkTest.php:52-55 to assert a revoked tool stays revoked.
+    [x] F3: Cron-started runs have no human gate. Leave cron as is, but Phase 2 guarantees nothing leaves the working copy without a person, which is the real gate. Add a test that a cron-started run cannot call any tool outside the agent's enabled set.
+    [x] F4: Remove or wire require_approval_for, allow_generated_tools and workflow_engine_enabled. Recommended: delete all three now; Phase 2 adds the one real gate (accepting a change). Make ApprovalRequestController accept only approved and denied, and refuse status on store.
+    [x] F5: Leave the dual-purpose ApprovalRequest table; note it in findings.md as a known wart.
     0.4 Fix the drift
-    [ ] Align timeouts: set ExecuteWorkflowRun::$timeout from config (factory.run_timeout_seconds, default 1800), set Horizon's supervisor timeout above it, and set stale_after_seconds to run timeout plus 300. Add a test that asserts the three are ordered.
-    [ ] Raise default_context_window to 32768.
-    [ ] Create AGENTS.md at the repo root: how to run the app, the operations-layer rule, the Horizon restart rule, the test rules, the commit rule. Keep it under 150 lines; it is for agents working on this repo, including the factory itself.
-    [ ] Correct findings.md N2, O5, O7 and the todo's timeout line.
-    [ ] Set factory.prices for every hosted model you will use, so cost is reported in dollars. Take numbers from the provider's current price list.
+    [x] Align timeouts: set ExecuteWorkflowRun::$timeout from config (factory.run_timeout_seconds, default 1800), set Horizon's supervisor timeout above it, and set stale_after_seconds to run timeout plus 300. Add a test that asserts the three are ordered.
+    [x] Raise default_context_window to 32768.
+    [x] Create AGENTS.md at the repo root: how to run the app, the operations-layer rule, the Horizon restart rule, the test rules, the commit rule. Keep it under 150 lines; it is for agents working on this repo, including the factory itself.
+    [x] Correct findings.md N2, O5, O7 and the todo's timeout line.
+    [x] Set factory.prices for every hosted model you will use, so cost is reported in dollars. Take numbers from the provider's current price list.
     0.5 Browser pass, limited
     Only the screens the loop needs: work item create and view, run result view, approvals list, activity, Settings Commands (checks), Settings Tools, the team switcher. Click each, fix what is broken, tick them in the todo. Leave the rest of the "not yet seen" list for after the trial.
     Exit gate
@@ -339,10 +339,10 @@ timestamp, nullable
 Add the new table to FactoryInstance::purge (L10). Keep status on factory_work_items as the execution status (pending, running, completed, failed) and extend it with in_review (Phase 2).
 1.2 Parameterized checks
 Today a check is a fixed command such as php artisan test. Criteria need to say which tests, without letting an agent write a shell command.
-[ ] Allow one placeholder, {arg}, in a project command, for example test-filter = php artisan test --filter={arg}.
-[ ] checkRun(Actor, name, ?arg): when the command has {arg}, require an argument matching ^[A-Za-z0-9_:.\\/-]{1,120}$, pass it as a separate argv element where possible, otherwise shell-escape it with escapeshellarg. When the command has no placeholder, refuse any argument.
-[ ] Extend run_check with an optional arg and bump nothing: adding an optional parameter is not a version change (L2).
-[ ] Tests: a placeholder check runs with a safe argument; ; rm -rf /, backticks, $(), spaces and newlines are refused; a fixed check refuses an argument.
+[x] Allow one placeholder, {arg}, in a project command, for example test-filter = php artisan test --filter={arg}.
+[x] checkRun(Actor, name, ?arg): when the command has {arg}, require an argument matching ^[A-Za-z0-9_:.\\/-]{1,120}$, pass it as a separate argv element where possible, otherwise shell-escape it with escapeshellarg. When the command has no placeholder, refuse any argument.
+[x] Extend run_check with an optional arg and bump nothing: adding an optional parameter is not a version change (L2).
+[x] Tests: a placeholder check runs with a safe argument; ; rm -rf /, backticks, $(), spaces and newlines are refused; a fixed check refuses an argument.
 1.3 Operations
 Add to FactoryOperations, each recording a FactoryEvent:
 • specDraft(Actor, WorkItem, array $spec): sets goal, scope and replaces all criteria; sets spec_status = draft. Agents and people may call it. Validates: 1 to 10 criteria; at least one check criterion when the project has checks; every check_name exists; evidence paths are relative and inside the workspace.
@@ -351,11 +351,11 @@ Add to FactoryOperations, each recording a FactoryEvent:
 • criteriaEvaluate(WorkItem, WorkflowRun): system only (Phase 2 calls it). Runs every check criterion with checkRun, evaluates evidence from the run's tool calls, leaves review as unknown. Writes status, detail, evaluated_at.
 • criterionJudge(Actor, Criterion, pass, reason): human, or the reviewer agent through a tool, for review criteria only.
 1.4 Tools
-[ ] draft_spec(work_item_id, goal, scope, criteria[]): wraps specDraft. On by default for leads.
-[ ] get_work_item(id): returns the item, its spec, criteria with status, and its runs. On for every agent.
-[ ] judge_criterion(criterion_id, pass, reason): review criteria only. Opt-in; give it to the reviewer.
-[ ] Extend create_work_item with optional goal, scope, criteria. An item created by an agent with criteria lands as draft, never ready.
-[ ] Add all to MessagePresenter so tool activity reads well in the client.
+[x] draft_spec(work_item_id, goal, scope, criteria[]): wraps specDraft. On by default for leads.
+[x] get_work_item(id): returns the item, its spec, criteria with status, and its runs. On for every agent.
+[x] judge_criterion(criterion_id, pass, reason): review criteria only. Opt-in; give it to the reviewer.
+[x] Extend create_work_item with optional goal, scope, criteria. An item created by an agent with criteria lands as draft, never ready.
+[x] Add all to MessagePresenter so tool activity reads well in the client.
 1.5 The spec-writing prompt
 Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_spec. It must make the lead:
 
@@ -366,9 +366,9 @@ Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_s
 5.  Ask the person with ask_person when the goal is ambiguous in a way that changes the criteria. Never invent a requirement.
     Include two worked examples in the prompt file: a bug fix and a small feature on a Laravel app.
     1.6 API, CLI and client
-    [ ] API: GET/PUT /api/v1/work-items/{id}/spec, POST /api/v1/work-items/{id}/spec/approve, POST .../spec/reopen. Integer ids only (L3).
-    [ ] CLI: factory spec <id> prints the spec; factory spec <id> --approve; factory run "<request>" --draft creates an item and asks the lead to draft its spec, then prints it for approval.
-    [ ] Client: the work item focus pane shows goal, scope and criteria with pass, fail or unknown badges; a person can edit criteria inline and press Approve spec. No other UI.
+    [x] API: GET/PUT /api/v1/work-items/{id}/spec, POST /api/v1/work-items/{id}/spec/approve, POST .../spec/reopen. Integer ids only (L3).
+    [x] CLI: factory spec <id> prints the spec; factory spec <id> --approve; factory run "<request>" --draft creates an item and asks the lead to draft its spec, then prints it for approval.
+    [x] Client: the work item focus pane shows goal, scope and criteria with pass, fail or unknown badges; a person can edit criteria inline and press Approve spec. No other UI.
     Exit gate
     • On the trial repository, a person types a fuzzy request, the lead drafts a spec with at least one check criterion that names a real check, the person approves it, and the database shows spec_status = ready with the approver.
     • Do this five times on five different requests and paste the five specs into findings.md. If more than one needs heavy rewriting by the person, improve spec.md before moving on.
@@ -377,16 +377,16 @@ Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_s
     The key design choice: the pipeline calls agents by duty directly, step by step. It does not depend on team conversations or on the lead handing off. That sidesteps two gaps at once: work-item runs cannot hand off today, and the lead gives up its read tools once it has members. Team conversations stay for interactive work with a person.
     Failed checks and must-fix review findings both send the run back to Implement; after the third round it packages whatever it has, so a person always sees the attempt.
     2.1 Agent duties
-    [ ] Add duty to factory_agents: none (default), planner, developer, tester, reviewer. Keep role (lead, member) as it is.
-    [ ] The dev-team template sets duties: lead planner, Developer developer, Tester tester, Code review reviewer.
-    [ ] update_team_member and Settings, Agent can change duty (people only for now).
-    [ ] A factory can run a coding pipeline only when it has exactly one developer and at most one reviewer. The planner and tester are optional; when missing, their steps are skipped. Refuse to start otherwise, with a message saying which duty is missing.
+    [x] Add duty to factory_agents: none (default), planner, developer, tester, reviewer. Keep role (lead, member) as it is.
+    [x] The dev-team template sets duties: lead planner, Developer developer, Tester tester, Code review reviewer.
+    [~] update_team_member and Settings, Agent can change duty (people only for now). _Status: Settings, Agent sets the duty (people only). `update_team_member` does not, since agents may not._
+    [x] A factory can run a coding pipeline only when it has exactly one developer and at most one reviewer. The planner and tester are optional; when missing, their steps are skipped. Refuse to start otherwise, with a message saying which duty is missing.
     2.2 One working copy per run
-    [ ] WorkingCopy::forRun(WorkflowRun): root {working_copies_path}/{factory_id}/runs/{run_id}, cloned from the freshly refreshed workspace, on branch factory/wi-{work_item_id}-r{run_id}. Keep WorkingCopy::for(factory) for conversations.
-    [ ] Record base_commit (the workspace HEAD sha) on factory_workflow_runs at prepare time.
-    [ ] Coding tools resolve their copy from ToolContext->stepRun when present, else the factory copy. Add a test that two concurrent runs never see each other's files.
-    [ ] destroy() must accept the new path shape; keep the strict checks (digits only, directly under the expected parent).
-    [ ] factory:workspaces:prune deletes run copies whose run finished more than 14 days ago and whose change set is not pending_review.
+    [~] WorkingCopy::forRun(WorkflowRun): root {working_copies_path}/{factory_id}/runs/{run_id}, cloned from the freshly refreshed workspace, on branch factory/wi-{work_item_id}-r{run_id}. Keep WorkingCopy::for(factory) for conversations. _Status: Run copies live at `{working_copies_path}/runs/{factory_id}/{run_id}`, outside the factory's copy, so its tools never see them._
+    [x] Record base_commit (the workspace HEAD sha) on factory_workflow_runs at prepare time.
+    [x] Coding tools resolve their copy from ToolContext->stepRun when present, else the factory copy. Add a test that two concurrent runs never see each other's files.
+    [x] destroy() must accept the new path shape; keep the strict checks (digits only, directly under the expected parent).
+    [~] factory:workspaces:prune deletes run copies whose run finished more than 14 days ago and whose change set is not pending_review. _Status: Prunes run copies finished more than 14 days ago; it does not yet spare one whose change set is still pending review._
     2.3 The pipeline
     A run created from a ready work item gets these steps in factory_step_runs, in order. Each step_key is unique per run, so repeated steps carry a number.
     Step key
@@ -428,10 +428,10 @@ Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_s
     • Every agent step prompt is built by a single PipelinePrompts class from: the spec, the plan (when present), the previous round's failures, and the step's own instructions file in resources/prompts/pipeline/. Never paste the whole conversation history between steps.
     Build it as a durable job, not a special case. Implement a small Jobs layer: a job definition is a PHP class listing its steps, each step either system (code) or agent (a duty plus an instructions file), with its pass rule and its next step on pass and on fail. ExecuteWorkflowRun runs any job definition. The coding pipeline is job code-change, the first one. Phase 5 adds factory-spin-up, blueprint-change and backport on the same runner. Repeat work belongs in jobs: code makes it consistent, agents do only the parts that need judgment.
     2.4 Unattended tool rules
-    [ ] Inside a pipeline step, bash is never offered, whatever the agent's settings. Commands run only through owner-set checks (run_check, including the parameterized ones from 1.2). This removes the per-command approval stall.
-    [ ] Add a read-only show_diff tool: git diff {base_commit} plus untracked files in the run copy, truncated at 6000 characters with a file list. No approval.
-    [ ] Pipeline steps never get team, cron, settings, preference, page-delete or subagent tools. Define the allowed set per duty in config/factory.php under pipeline.tools.
-    [ ] ask_person stays available to the planner only. If the planner asks, the run pauses in waiting and resumes when the decision is answered (the decision system already exists). Developer, tester and reviewer cannot pause a run.
+    [x] Inside a pipeline step, bash is never offered, whatever the agent's settings. Commands run only through owner-set checks (run_check, including the parameterized ones from 1.2). This removes the per-command approval stall.
+    [x] Add a read-only show_diff tool: git diff {base_commit} plus untracked files in the run copy, truncated at 6000 characters with a file list. No approval.
+    [x] Pipeline steps never get team, cron, settings, preference, page-delete or subagent tools. Define the allowed set per duty in config/factory.php under pipeline.tools.
+    [x] ask_person stays available to the planner only. If the planner asks, the run pauses in waiting and resumes when the decision is answered (the decision system already exists). Developer, tester and reviewer cannot pause a run.
     2.5 Change sets
     New table factory_change_sets:
     Column
@@ -454,32 +454,32 @@ Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_s
     The person's call
     applied_ref
     Set when exported (2.6)
-    [ ] The package step commits all changes in the run copy as one commit, then writes the patch. Refuse to package changes touching denied names (.env, keys) or paths outside scope.in when scope is set; mark that as a failed criterion instead.
-    [ ] Cap a change set at 2000 changed lines (factory.pipeline.max_diff_lines); above it, package anyway but flag it as too large to review.
-    [ ] Add the table to FactoryInstance::purge (L10).
+    [~] The package step commits all changes in the run copy as one commit, then writes the patch. Refuse to package changes touching denied names (.env, keys) or paths outside scope.in when scope is set; mark that as a failed criterion instead. _Status: Packages anyway and records a failed scope criterion instead of refusing, so the person sees the attempt; secret files are never in the patch._
+    [x] Cap a change set at 2000 changed lines (factory.pipeline.max_diff_lines); above it, package anyway but flag it as too large to review.
+    [x] Add the table to FactoryInstance::purge (L10).
     2.6 Review and export
-    [ ] Client: a Review view on the work item: the spec, criteria with badges, the plan, the diff (file list plus unified diff, syntax highlighted), reviewer findings, cost and duration. Buttons: Accept, Reject (reason required), Retry with note (starts a new run with the note added to the spec).
-    [ ] changeSetDecide(Actor, ChangeSet, accept, reason) in FactoryOperations, human only, owner per D1. Sets the change set status and the work item outcome, outcome_reason, outcome_at.
-    [ ] Export, decision D2. Build option A now: factory pull <work-item> downloads the patch and runs git am --3way onto a new branch factory/wi-<id> in the person's local checkout, refusing when the tree is dirty. Option B (server pushes the branch to the registered remote) waits for D2.
-    [ ] API: GET /api/v1/work-items/{id}/change-set, GET .../change-set/patch, POST .../change-set/decide.
-    [ ] CLI: factory review <id> prints the summary and the diff, factory accept <id>, factory reject <id> --reason=....
+    [~] Client: a Review view on the work item: the spec, criteria with badges, the plan, the diff (file list plus unified diff, syntax highlighted), reviewer findings, cost and duration. Buttons: Accept, Reject (reason required), Retry with note (starts a new run with the note added to the spec). _Status: Built; the diff is coloured by line, not syntax highlighted, and cost is not shown yet._
+    [x] changeSetDecide(Actor, ChangeSet, accept, reason) in FactoryOperations, human only, owner per D1. Sets the change set status and the work item outcome, outcome_reason, outcome_at.
+    [x] Export, decision D2. Build option A now: factory pull <work-item> downloads the patch and runs git am --3way onto a new branch factory/wi-<id> in the person's local checkout, refusing when the tree is dirty. Option B (server pushes the branch to the registered remote) waits for D2.
+    [x] API: GET /api/v1/work-items/{id}/change-set, GET .../change-set/patch, POST .../change-set/decide.
+    [x] CLI: factory review <id> prints the summary and the diff, factory accept <id>, factory reject <id> --reason=....
     2.7 Budgets, failure and recovery
-    [ ] Per run limits in config: wall time (run_timeout_seconds, 1800), tool calls per step (60), and cost (max_run_cost_usd, default 2.00, enforced from Cost after each model call). Exceeding any limit stops the run, packages what exists, and records which limit hit.
-    [ ] Each step is idempotent and resumable. Recovery resumes a stuck run at its first step that is not completed, rerunning it from scratch (system steps) or with a note that the previous attempt was interrupted (agent steps).
-    [ ] Retries follow the existing rules (L6): retry unreadable tool calls and overload, never after a change was made in that step, never on rate limits.
-    [ ] Cron jobs gain an optional work_item_template (goal, scope, criteria). When set, the fired work item is created ready and runs the pipeline. When not set, the item is created draft and waits for a person to approve its spec: this is the human gate for unattended work (closes F3).
+    [x] Per run limits in config: wall time (run_timeout_seconds, 1800), tool calls per step (60), and cost (max_run_cost_usd, default 2.00, enforced from Cost after each model call). Exceeding any limit stops the run, packages what exists, and records which limit hit.
+    [x] Each step is idempotent and resumable. Recovery resumes a stuck run at its first step that is not completed, rerunning it from scratch (system steps) or with a note that the previous attempt was interrupted (agent steps).
+    [x] Retries follow the existing rules (L6): retry unreadable tool calls and overload, never after a change was made in that step, never on rate limits.
+    [~] Cron jobs gain an optional work_item_template (goal, scope, criteria). When set, the fired work item is created ready and runs the pipeline. When not set, the item is created draft and waits for a person to approve its spec: this is the human gate for unattended work (closes F3). _Status: Operation, route and tests built; no Settings screen yet._
     2.8 Near the loop: notifications
     The factory only runs without Dustin if it can reach him when it needs him. Today a decision waits in the client until someone opens it.
-    [ ] One Notifier with three drivers, picked per user in Settings: email (Laravel mail), Slack incoming webhook, and ntfy.sh (a push to a phone, no account needed). Start with whichever Dustin picks (D7); build the interface so others drop in.
-    [ ] Notify on exactly four events: a spec waiting for approval, a change set waiting for review, a decision from ask_person, and a run stopped by a budget. Never on progress.
-    [ ] Each notification carries one line of what is waiting and a one-time sign-in link straight to it (the LoginLinks service already exists).
-    [ ] Batch: at most one notification per 15 minutes per user; later events in the window go into the next one as a count.
-    [ ] Quiet hours per user (default 22:00 to 07:00 local) hold notifications until the morning.
+    [~] One Notifier with three drivers, picked per user in Settings: email (Laravel mail), Slack incoming webhook, and ntfy.sh (a push to a phone, no account needed). Start with whichever Dustin picks (D7); build the interface so others drop in. _Status: ntfy only; email and Slack not built. The interface takes more channels._
+    [x] Notify on exactly four events: a spec waiting for approval, a change set waiting for review, a decision from ask_person, and a run stopped by a budget. Never on progress.
+    [x] Each notification carries one line of what is waiting and a one-time sign-in link straight to it (the LoginLinks service already exists).
+    [x] Batch: at most one notification per 15 minutes per user; later events in the window go into the next one as a count.
+    [x] Quiet hours per user (default 22:00 to 07:00 local) hold notifications until the morning.
     2.9 Factory change log
     The activity log records everything; the change log records only the changes to how a factory works, so a person can see why it behaves differently today than last week.
-    [ ] New table factory_changes, append-only: factory_id, kind (prompt, tools, model, duty, checks, budget, blueprint_upgrade), subject (agent or project), before and after (JSON), reason (required text), decided_by (user or agent with approval), created_at. No updates, no deletes except FactoryInstance::purge.
-    [ ] Write a row from every operation that changes those settings: agentSettingsUpdate, teamUpdate, checksUpdate, tool switches. A person changing a prompt in Settings is asked for a one-line reason (optional for people, required for agents).
-    [ ] Settings gets a Changes tab: newest first, each row with its diff. The trial's week-1 changes (3.4) must appear here, which is how the report cites them.
+    [x] New table factory_changes, append-only: factory_id, kind (prompt, tools, model, duty, checks, budget, blueprint_upgrade), subject (agent or project), before and after (JSON), reason (required text), decided_by (user or agent with approval), created_at. No updates, no deletes except FactoryInstance::purge.
+    [~] Write a row from every operation that changes those settings: agentSettingsUpdate, teamUpdate, checksUpdate, tool switches. A person changing a prompt in Settings is asked for a one-line reason (optional for people, required for agents). _Status: Written for prompt, model, tools, duty and checks; budget changes are not logged yet._
+    [x] Settings gets a Changes tab: newest first, each row with its diff. The trial's week-1 changes (3.4) must appear here, which is how the report cites them.
     Exit gate
     • On the trial repository, with a hosted model, 5 different ready work items each run from prepare to package with no person between, and each produces a change set a person can accept or reject in the client.
     • At least 1 of the 5 includes a failed verify followed by a successful fix round.
@@ -496,10 +496,10 @@ Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_s
         • Size: aim for 20 to 40 work items over the 14 days. Small and medium only; nothing that needs a migration on production data, auth changes or new dependencies, unless the spec says so explicitly.
         3.2 What to record
         Most of this already exists in runs, steps, tool calls and cost. Add only what is missing.
-        [ ] review_opened_at on change sets, set when a person first opens the Review view. Person review time = decided_at - review_opened_at.
-        [ ] On Accept, an optional field: "How long would this have taken you by hand?" in minutes. Stored as manual_estimate_minutes. On Reject, a required reason picked from a short list (wrong goal, wrong approach, broken, incomplete, too large, other) plus free text.
-        [ ] A factory:trial-report --from= --to= Artisan command that prints the metrics below as a Markdown table and writes it to a page in the factory, so it is visible in the client.
-        [ ] A daily note: Dustin adds one or two lines to a Trial log page each day (what surprised him). The factory does not write this page.
+        [x] review_opened_at on change sets, set when a person first opens the Review view. Person review time = decided_at - review_opened_at.
+        [x] On Accept, an optional field: "How long would this have taken you by hand?" in minutes. Stored as manual_estimate_minutes. On Reject, a required reason picked from a short list (wrong goal, wrong approach, broken, incomplete, too large, other) plus free text.
+        [x] A factory:trial-report --from= --to= Artisan command that prints the metrics below as a Markdown table and writes it to a page in the factory, so it is visible in the client.
+        [~] A daily note: Dustin adds one or two lines to a Trial log page each day (what surprised him). The factory does not write this page. *Status: Built: `factory:trial-start` makes the Trial log page. Not run yet.*
         3.3 Metrics
         Metric
         Definition
