@@ -18,11 +18,14 @@ use Illuminate\Support\Facades\Storage;
 /** A work item's latest change set, for the CLI. Members read it; only the project's owner decides it (D1). */
 class WorkItemChangeSetController extends Controller
 {
-    public function show(WorkItem $workItem): JsonResponse
+    public function show(Request $request, WorkItem $workItem): JsonResponse
     {
         Gate::authorize('view', $workItem);
+        $set = $this->latest($workItem);
+        // The owner reading it is the start of their review.
+        Gate::allows('update', $workItem) && FactoryOperations::for($workItem->factoryInstance)->changeSetOpened(Actor::human($request->user()), $set);
 
-        return response()->json(['data' => self::present($this->latest($workItem))]);
+        return response()->json(['data' => self::present($set->refresh())]);
     }
 
     public function patch(WorkItem $workItem): Response
@@ -37,10 +40,10 @@ class WorkItemChangeSetController extends Controller
     public function decide(Request $request, WorkItem $workItem): JsonResponse
     {
         Gate::authorize('update', $workItem);
-        $data = $request->validate(['decision' => 'required|in:accept,reject', 'reason' => 'nullable|string|max:2000']);
+        $data = $request->validate(['decision' => 'required|in:accept,reject', 'reason' => 'nullable|string|max:2000', 'category' => 'nullable|string', 'minutes' => 'nullable|integer']);
 
         try {
-            $set = FactoryOperations::for($workItem->factoryInstance)->changeSetDecide(Actor::human($request->user()), $this->latest($workItem), $data['decision'] === 'accept', $data['reason'] ?? null);
+            $set = FactoryOperations::for($workItem->factoryInstance)->changeSetDecide(Actor::human($request->user()), $this->latest($workItem), $data['decision'] === 'accept', $data['reason'] ?? null, $data['category'] ?? null, isset($data['minutes']) ? (int) $data['minutes'] : null);
         } catch (OperationException $e) {
             return response()->json(['message' => $e->getMessage(), 'errors' => ['decision' => [$e->getMessage()]]], 422);
         }
@@ -81,6 +84,7 @@ class WorkItemChangeSetController extends Controller
             'files' => $set->files ?? [], 'criteria' => $set->criteria_summary ?? [], 'review_findings' => $set->review_findings,
             'plan' => data_get($run->steps()->where('step_key', 'plan')->first()?->output, 'text'),
             'decided_by' => $set->decidedBy?->name, 'decided_at' => $set->decided_at?->toIso8601String(), 'decision_reason' => $set->decision_reason,
+            'reject_category' => $set->reject_category, 'manual_estimate_minutes' => $set->manual_estimate_minutes, 'review_opened_at' => $set->review_opened_at?->toIso8601String(),
         ];
     }
 }

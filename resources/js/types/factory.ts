@@ -213,6 +213,9 @@ export type ChangeSetView = {
     decided_by: string | null;
     decided_at: string | null;
     decision_reason: string | null;
+    reject_category: string | null;
+    manual_estimate_minutes: number | null;
+    review_opened_at: string | null;
     patch: string | null;
 };
 

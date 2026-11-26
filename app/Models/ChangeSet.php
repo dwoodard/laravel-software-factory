@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
  * A run's change, packaged as one commit's patch for a person to accept or reject.
  *
  * @property Carbon|null $decided_at
+ * @property Carbon|null $review_opened_at
  */
 final class ChangeSet extends Model implements ProjectScoped
 {
@@ -28,6 +29,7 @@ final class ChangeSet extends Model implements ProjectScoped
             'criteria_summary' => 'array',
             'too_large' => 'boolean',
             'decided_at' => 'datetime',
+            'review_opened_at' => 'datetime',
         ];
     }
 

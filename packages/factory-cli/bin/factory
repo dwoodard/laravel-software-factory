@@ -795,16 +795,19 @@ if ($command === 'login') {
         [, $set] = api('GET', "work-items/{$id}/change-set");
         printChangeSet($set['data']);
         $set['data']['commit'] && print("\n".apiText("work-items/{$id}/change-set/patch"));
-        $set['data']['status'] === 'pending_review' && print("\nAccept with: factory accept {$id}   Reject with: factory reject {$id} --reason=\"...\"\n");
+        $set['data']['status'] === 'pending_review' && print("\nAccept with: factory accept {$id} [--minutes=<how long by hand>]   Reject with: factory reject {$id} --category=<what was wrong> --reason=\"...\"\n");
         exit(0);
     }
     if ($command === 'accept' || $command === 'reject') {
-        $reason = null;
+        $reason = $category = $minutes = null;
         foreach ($argv as $a) {
             str_starts_with($a, '--reason=') && $reason = substr($a, 9);
+            str_starts_with($a, '--category=') && $category = substr($a, 11);
+            str_starts_with($a, '--minutes=') && $minutes = (int) substr($a, 10);
         }
-        $command === 'reject' && trim((string) $reason) === '' && fail('Say why: factory reject '.$id.' --reason="..."');
-        [, $set] = api('POST', "work-items/{$id}/change-set/decide", ['decision' => $command, 'reason' => $reason]);
+        $categories = 'wrong-goal, wrong-approach, broken, incomplete, too-large or other';
+        $command === 'reject' && (trim((string) $reason) === '' || ! $category) && fail("Say what was wrong and why: factory reject {$id} --category=<{$categories}> --reason=\"...\"");
+        [, $set] = api('POST', "work-items/{$id}/change-set/decide", ['decision' => $command, 'reason' => $reason, 'category' => $category, 'minutes' => $minutes]);
         printChangeSet($set['data']);
         $command === 'accept' && print("\nApply it to a branch here with: factory pull {$id}\n");
         exit(0);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Factories;
 use App\Http\Controllers\Api\WorkItemChangeSetController;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
+use App\Models\ChangeSet;
 use App\Models\Conversation;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
@@ -302,6 +303,15 @@ class FactoryController extends Controller
         ];
     }
 
+    /** The owner opening a work item whose change waits for them starts their review. */
+    private static function opened(ChangeSet $set): ChangeSet
+    {
+        $user = request()->user();
+        $user && Gate::forUser($user)->allows('update', $set->factoryInstance) && FactoryOperations::for($set->factoryInstance)->changeSetOpened(Actor::human($user), $set);
+
+        return $set->refresh();
+    }
+
     /** @return array<string, mixed> */
     private function itemPayload(WorkItem $item): array
     {
@@ -319,7 +329,7 @@ class FactoryController extends Controller
                 'criteria' => $item->criteria()->get(['id', 'position', 'text', 'kind', 'check_name', 'check_arg', 'files', 'status', 'detail'])->toArray(),
                 'checks' => array_keys(FactoryOperations::for($item->factoryInstance)->checks()),
             ],
-            'changeSet' => ($set = $item->changeSets()->latest('id')->first()) ? WorkItemChangeSetController::present($set) + [
+            'changeSet' => ($set = $item->changeSets()->latest('id')->first()) ? WorkItemChangeSetController::present(self::opened($set)) + [
                 'patch' => $set->patch_path && Storage::disk('local')->exists($set->patch_path) ? Str::limit((string) Storage::disk('local')->get($set->patch_path), 200_000, "\n[patch cut]") : null,
             ] : null,
             'runs' => $item->runs->map(fn ($r) => [

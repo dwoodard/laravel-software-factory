@@ -14,8 +14,18 @@ const props = defineProps<{
     canManage?: boolean;
 }>();
 
-const mode = ref<'none' | 'reject' | 'retry'>('none');
+const mode = ref<'none' | 'accept' | 'reject' | 'retry'>('none');
 const text = ref('');
+const minutes = ref('');
+const category = ref('');
+const CATEGORIES: [string, string][] = [
+    ['wrong-goal', 'Wrong goal'],
+    ['wrong-approach', 'Wrong approach'],
+    ['broken', 'Broken'],
+    ['incomplete', 'Incomplete'],
+    ['too-large', 'Too large'],
+    ['other', 'Other'],
+];
 const busy = ref(false);
 
 const failed = (e: Record<string, string>) =>
@@ -42,11 +52,18 @@ const send = (path: string, data: Record<string, string>, done: string) => {
 const accept = () =>
     send(
         'decide',
-        { decision: 'accept' },
+        {
+            decision: 'accept',
+            ...(minutes.value ? { minutes: minutes.value } : {}),
+        },
         'Accepted. Apply it with: factory pull ' + props.itemId,
     );
 const reject = () =>
-    send('decide', { decision: 'reject', reason: text.value }, 'Rejected.');
+    send(
+        'decide',
+        { decision: 'reject', category: category.value, reason: text.value },
+        'Rejected.',
+    );
 const retry = () =>
     send('retry', { note: text.value }, 'Sent back. A new run has started.');
 
@@ -111,7 +128,7 @@ const lines = computed(() =>
             class="space-y-2"
         >
             <div v-if="mode === 'none'" class="flex gap-2">
-                <Button size="sm" :disabled="busy" @click="accept"
+                <Button size="sm" :disabled="busy" @click="mode = 'accept'"
                     >Accept</Button
                 >
                 <Button size="sm" variant="outline" @click="mode = 'reject'"
@@ -122,10 +139,50 @@ const lines = computed(() =>
                 >
             </div>
             <form
+                v-else-if="mode === 'accept'"
+                class="flex items-end gap-2"
+                @submit.prevent="accept"
+            >
+                <label class="flex-1 text-xs text-muted-foreground"
+                    >How long would this have taken you by hand? (minutes,
+                    optional)
+                    <input
+                        v-model="minutes"
+                        type="number"
+                        min="1"
+                        max="10000"
+                        class="mt-1 block w-32 rounded-md border bg-transparent px-2 py-1 text-sm text-foreground"
+                    />
+                </label>
+                <Button type="submit" size="sm" :disabled="busy">Accept</Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    @click="mode = 'none'"
+                    >Cancel</Button
+                >
+            </form>
+            <form
                 v-else
                 class="space-y-2"
                 @submit.prevent="mode === 'reject' ? reject() : retry()"
             >
+                <select
+                    v-if="mode === 'reject'"
+                    v-model="category"
+                    aria-label="What was wrong"
+                    class="rounded-md border bg-transparent px-2 py-1"
+                >
+                    <option value="" disabled>What was wrong?</option>
+                    <option
+                        v-for="[value, label] in CATEGORIES"
+                        :key="value"
+                        :value="value"
+                    >
+                        {{ label }}
+                    </option>
+                </select>
                 <textarea
                     v-model="text"
                     rows="2"
@@ -146,7 +203,11 @@ const lines = computed(() =>
                     <Button
                         type="submit"
                         size="sm"
-                        :disabled="busy || !text.trim()"
+                        :disabled="
+                            busy ||
+                            !text.trim() ||
+                            (mode === 'reject' && !category)
+                        "
                         >{{
                             mode === 'reject' ? 'Reject' : 'Start a new run'
                         }}</Button

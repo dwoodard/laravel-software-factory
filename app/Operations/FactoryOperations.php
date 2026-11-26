@@ -249,6 +249,7 @@ final class FactoryOperations
         }
 
         $this->record($actor, "decision.{$status}", "Question {$decision->id} {$status}", "decision:{$decision->id}");
+        $this->clearNeedsPerson($decision->agent_id);
         if (! $this->tellDecisionAsker($actor, $decision->refresh()) && $actor->user) {
             TellDecisionAsker::dispatch($decision->id, $actor->user->id)->delay(15);
         }
@@ -581,6 +582,17 @@ final class FactoryOperations
 
         ReplyToConversation::dispatch($conversation->id, $user->id, $message, $images);
         $this->record($actor, 'conversation.message', 'Message sent: '.Str::limit($message, 80).($images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : ''), "conversation:{$conversation->id}");
+        $this->clearNeedsPerson($conversation->agent_id);
+    }
+
+    /**
+     * An agent that said only the person can unblock it is unblocked once the person answers it: its needs-person status is
+     * cleared, so the status line stops asking for the person. The agent sets a new status itself when it has one.
+     */
+    private function clearNeedsPerson(?int $agentId): void
+    {
+        $agentId && Agent::query()->whereKey($agentId)->where('factory_id', $this->factory->id)->where('status_state', 'needs-person')
+            ->update(['status_state' => null, 'status_text' => null, 'status_at' => now()]);
     }
 
     /**
@@ -1298,8 +1310,12 @@ final class FactoryOperations
         $scope = $this->specScope($spec['scope'] ?? null);
         $criteria = $this->specCriteria($spec['criteria'] ?? []);
 
-        DB::transaction(function () use ($item, $goal, $scope, $criteria) {
-            $item->update(['goal' => $goal, 'scope' => $scope, 'spec_status' => 'draft', 'spec_approved_by_user_id' => null]);
+        // A person rewriting an agent's draft is what the trial counts as an edited spec.
+        $by = $actor->isAgent() ? 'agent' : 'person';
+        $edited = $item->spec_edited || ($item->spec_drafted_by === 'agent' && $by === 'person');
+        DB::transaction(function () use ($item, $goal, $scope, $criteria, $by, $edited) {
+            $item->update(['goal' => $goal, 'scope' => $scope, 'spec_status' => 'draft', 'spec_approved_by_user_id' => null, 'spec_approved_at' => null,
+                'spec_drafted_by' => $item->spec_drafted_by === 'agent' ? 'agent' : $by, 'spec_drafted_at' => $item->spec_drafted_at ?? now(), 'spec_edited' => $edited]);
             $item->criteria()->delete();
             foreach ($criteria as $i => $criterion) {
                 $item->criteria()->create(['position' => $i + 1] + $criterion);
@@ -1323,7 +1339,7 @@ final class FactoryOperations
             throw new OperationException('invalid', $item->spec_status === 'ready' ? 'This spec is already approved.' : 'This work item has no spec to approve yet.');
         }
 
-        $item->update(['spec_status' => 'ready', 'spec_approved_by_user_id' => $actor->user?->id]);
+        $item->update(['spec_status' => 'ready', 'spec_approved_by_user_id' => $actor->user?->id, 'spec_approved_at' => now()]);
         $this->record($actor, 'spec.approved', "Spec approved for \"{$item->title}\"", "work-item:{$item->id}");
 
         return $item;
@@ -1341,7 +1357,7 @@ final class FactoryOperations
         }
 
         DB::transaction(function () use ($item) {
-            $item->update(['spec_status' => 'draft', 'spec_approved_by_user_id' => null]);
+            $item->update(['spec_status' => 'draft', 'spec_approved_by_user_id' => null, 'spec_approved_at' => null]);
             $item->criteria()->update(['status' => 'unknown', 'detail' => null, 'evaluated_at' => null]);
         });
         $this->record($actor, 'spec.reopened', "Spec reopened for \"{$item->title}\"", "work-item:{$item->id}");
@@ -1589,7 +1605,9 @@ final class FactoryOperations
      * A person accepts or rejects a change set. A rejection needs the reason. The work item records the outcome, which is
      * how the trial counts what was accepted. Only a pending change set can be decided, once.
      */
-    public function changeSetDecide(Actor $actor, ChangeSet $set, bool $accept, ?string $reason = null): ChangeSet
+    public const REJECT_CATEGORIES = ['wrong-goal', 'wrong-approach', 'broken', 'incomplete', 'too-large', 'other'];
+
+    public function changeSetDecide(Actor $actor, ChangeSet $set, bool $accept, ?string $reason = null, ?string $category = null, ?int $estimateMinutes = null): ChangeSet
     {
         $item = $set->workItem;
         $this->ownItem($item);
@@ -1600,14 +1618,21 @@ final class FactoryOperations
         if (! $accept && $reason === '') {
             throw new OperationException('invalid', 'Say why the change is rejected.');
         }
+        if (! $accept && ! in_array($category, self::REJECT_CATEGORIES, true)) {
+            throw new OperationException('invalid', 'Pick what was wrong: '.implode(', ', self::REJECT_CATEGORIES).'.');
+        }
+        if ($accept && $estimateMinutes !== null && ($estimateMinutes < 1 || $estimateMinutes > 10000)) {
+            throw new OperationException('invalid', 'Give the minutes it would have taken by hand, from 1 to 10000.');
+        }
         if (mb_strlen($reason) > 2000) {
             throw new OperationException('invalid', 'Keep the reason under 2000 characters.');
         }
 
         $status = $accept ? 'accepted' : 'rejected';
-        $claimed = DB::transaction(function () use ($actor, $set, $item, $status, $reason) {
+        $claimed = DB::transaction(function () use ($actor, $set, $item, $status, $reason, $accept, $category, $estimateMinutes) {
             $claimed = ChangeSet::query()->whereKey($set->id)->where('status', 'pending_review')
-                ->update(['status' => $status, 'decided_by_user_id' => $actor->user?->id, 'decided_at' => now(), 'decision_reason' => $reason ?: null]);
+                ->update(['status' => $status, 'decided_by_user_id' => $actor->user?->id, 'decided_at' => now(), 'decision_reason' => $reason ?: null,
+                    'reject_category' => $accept ? null : $category, 'manual_estimate_minutes' => $accept ? $estimateMinutes : null, 'review_opened_at' => DB::raw('COALESCE(review_opened_at, CURRENT_TIMESTAMP)')]);
             $claimed === 1 && $item->update(['status' => 'completed', 'outcome' => $status, 'outcome_reason' => $reason ?: null, 'outcome_at' => now()]);
 
             return $claimed;
@@ -1619,6 +1644,12 @@ final class FactoryOperations
         $this->record($actor, 'change-set.'.$status, "Change for \"{$item->title}\" {$status}".($reason ? ": {$reason}" : ''), "work-item:{$item->id}");
 
         return $set->refresh();
+    }
+
+    /** A person first looks at a change waiting for them. The trial measures review time from here to the decision. */
+    public function changeSetOpened(Actor $actor, ChangeSet $set): void
+    {
+        $actor->isHuman() && $set->status === 'pending_review' && ChangeSet::query()->whereKey($set->id)->whereNull('review_opened_at')->update(['review_opened_at' => now()]);
     }
 
     /**

@@ -417,7 +417,7 @@ test('the work item pane shows the change with its patch, and rejecting records 
         ->where('selectedItem.changeSet.status', 'pending_review')->where('selectedItem.changeSet.plan', 'Plan.')
         ->where('selectedItem.changeSet.patch', fn (string $patch) => str_contains($patch, "+        return 'hello there';")));
 
-    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/change-set/decide", ['decision' => 'reject', 'reason' => 'Wrong greeting.'])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/change-set/decide", ['decision' => 'reject', 'category' => 'wrong-goal', 'reason' => 'Wrong greeting.'])->assertSessionHasNoErrors();
     expect($item->refresh())->outcome->toBe('rejected')->outcome_reason->toBe('Wrong greeting.');
 });
 
@@ -630,4 +630,39 @@ test('a run that spends more than its budget on models is packaged as it stands'
     expect(PipelineRunner::cost($run))->toBeGreaterThan(2.0)
         ->and(data_get($run->definition, 'limit'))->toBe('cost')->and($run->status)->toBe('completed_with_failures')
         ->and($run->steps()->orderBy('id')->pluck('step_key')->last())->toBe('package');
+});
+
+test('the trial records review time, the manual estimate, why a change was rejected, and whether the spec was edited', function () {
+    [$owner, $factory] = devTeam();
+    $item = packaged($owner, $factory);
+    $set = $item->changeSets()->first();
+    expect($set->review_opened_at)->toBeNull();
+
+    // A member looking does not start the owner's review; the owner opening the item does.
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $this->actingAs($member)->get("/factories/{$factory->uuid}?item={$item->id}")->assertOk();
+    expect($set->refresh()->review_opened_at)->toBeNull();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$item->id}")->assertOk();
+    expect($set->refresh()->review_opened_at)->not->toBeNull();
+
+    $this->travel(4)->minutes();
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/change-set/decide", ['decision' => 'accept', 'minutes' => 45])->assertSessionHasNoErrors();
+    expect($set->refresh())->manual_estimate_minutes->toBe(45)->reject_category->toBeNull()
+        ->and((int) $set->review_opened_at->diffInMinutes($set->decided_at))->toBe(4);
+
+    // A rejection needs what was wrong as well as why.
+    $other = packaged($owner, $factory);
+    $ops = FactoryOperations::for($factory);
+    expect(fn () => $ops->changeSetDecide(Actor::human($owner), $other->changeSets()->first(), false, 'No.'))->toThrow(OperationException::class, 'Pick what was wrong');
+    $ops->changeSetDecide(Actor::human($owner), $other->changeSets()->first(), false, 'It broke the tests.', 'broken');
+    expect($other->changeSets()->first())->reject_category->toBe('broken')->review_opened_at->not->toBeNull();
+
+    // The spec was drafted by a person in readyItem; an agent's draft that a person rewrites counts as edited.
+    $drafted = $factory->workItems()->create(['title' => 'Edited']);
+    $ops->specDraft(Actor::agent($factory->lead()), $drafted, ['goal' => 'G.', 'criteria' => [['text' => 'x', 'kind' => 'check', 'check_name' => 'test']]]);
+    expect($drafted->refresh())->spec_drafted_by->toBe('agent')->spec_edited->toBeFalse();
+    $ops->specDraft(Actor::human($owner), $drafted, ['goal' => 'Better.', 'criteria' => [['text' => 'x', 'kind' => 'check', 'check_name' => 'test']]]);
+    $ops->specApprove(Actor::human($owner), $drafted);
+    expect($drafted->refresh())->spec_edited->toBeTrue()->spec_drafted_by->toBe('agent')->spec_approved_at->not->toBeNull()->spec_drafted_at->not->toBeNull();
 });

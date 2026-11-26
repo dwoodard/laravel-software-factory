@@ -21,10 +21,10 @@ class ChangeSetController extends Controller
     public function decide(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse
     {
         Gate::authorize('update', $factory);
-        $data = $request->validate(['decision' => 'required|in:accept,reject', 'reason' => 'nullable|string|max:2000']);
+        $data = $request->validate(['decision' => 'required|in:accept,reject', 'reason' => 'nullable|string|max:2000', 'category' => 'nullable|string', 'minutes' => 'nullable|integer']);
 
         try {
-            FactoryOperations::for($factory)->changeSetDecide(Actor::human($request->user()), $this->latest($workItem), $data['decision'] === 'accept', $data['reason'] ?? null);
+            FactoryOperations::for($factory)->changeSetDecide(Actor::human($request->user()), $this->latest($workItem), $data['decision'] === 'accept', $data['reason'] ?? null, $data['category'] ?? null, isset($data['minutes']) ? (int) $data['minutes'] : null);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['decision' => $e->getMessage()]);
         }

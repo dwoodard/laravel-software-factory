@@ -27,6 +27,9 @@ final class WorkItem extends Model implements ProjectScoped
         return [
             'scope' => 'array',
             'outcome_at' => 'datetime',
+            'spec_edited' => 'boolean',
+            'spec_drafted_at' => 'datetime',
+            'spec_approved_at' => 'datetime',
         ];
     }
 
