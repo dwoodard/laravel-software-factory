@@ -23,6 +23,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia;
+use Laravel\Sanctum\Sanctum;
 use Tests\Support\ScriptedRuntime;
 use Tests\TestCase;
 
@@ -364,4 +366,71 @@ test('a ready item in a factory without a developer is refused with the reason',
     expect(fn () => app(StartWorkItemRun::class)->handle($item, $owner))->toThrow(OperationException::class, 'no developer');
     $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/run")->assertSessionHasErrors('run');
     expect($item->runs()->count())->toBe(0);
+});
+
+/** A ready item run straight through to a change set waiting for review. */
+function packaged(User $owner, FactoryInstance $factory): WorkItem
+{
+    $item = readyItem($owner, $factory);
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+    app(StartWorkItemRun::class)->handle($item, $owner);
+
+    return $item->refresh();
+}
+
+test('the owner accepts a change through the API, which records the outcome, and a member cannot', function () {
+    [$owner, $factory] = devTeam();
+    $item = packaged($owner, $factory);
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $url = "/api/v1/work-items/{$item->id}/change-set";
+
+    Sanctum::actingAs($member);
+    $this->getJson($url)->assertOk()->assertJsonPath('data.status', 'pending_review')->assertJsonPath('data.files.0.path', 'app/Greeter.php');
+    expect($this->get("{$url}/patch")->assertOk()->getContent())->toContain("+        return 'hello there';");
+    $this->postJson("{$url}/decide", ['decision' => 'accept'])->assertForbidden();
+
+    Sanctum::actingAs($owner);
+    $this->postJson("{$url}/decide", ['decision' => 'reject'])->assertUnprocessable()->assertJsonValidationErrors('decision');
+    $this->postJson("{$url}/decide", ['decision' => 'accept'])->assertOk()->assertJsonPath('data.status', 'accepted')->assertJsonPath('data.decided_by', $owner->name);
+    $this->postJson("{$url}/decide", ['decision' => 'reject', 'reason' => 'late'])->assertUnprocessable();
+
+    expect($item->refresh())->outcome->toBe('accepted')->status->toBe('completed')->outcome_at->not->toBeNull()
+        ->and(fn () => FactoryOperations::for($factory)->changeSetDecide(Actor::agent($factory->lead()), $item->changeSets()->first(), true))->toThrow(OperationException::class, 'Only a person');
+});
+
+test('the work item pane shows the change with its patch, and rejecting records the reason', function () {
+    [$owner, $factory] = devTeam();
+    $item = packaged($owner, $factory);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$item->id}")->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('selectedItem.changeSet.status', 'pending_review')->where('selectedItem.changeSet.plan', 'Plan.')
+        ->where('selectedItem.changeSet.patch', fn (string $patch) => str_contains($patch, "+        return 'hello there';")));
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/change-set/decide", ['decision' => 'reject', 'reason' => 'Wrong greeting.'])->assertSessionHasNoErrors();
+    expect($item->refresh())->outcome->toBe('rejected')->outcome_reason->toBe('Wrong greeting.');
+});
+
+test('retry with a note sets the change aside and starts a new run that sees the note', function () {
+    [$owner, $factory] = devTeam();
+    $item = packaged($owner, $factory);
+    $first = $item->changeSets()->first();
+    $runtime = scripted([
+        'plan' => ['text' => 'Plan again.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/change-set/retry", ['note' => 'Also greet by name.'])->assertSessionHasNoErrors();
+
+    expect($first->refresh()->status)->toBe('superseded')
+        ->and($item->refresh()->runs()->count())->toBe(2)
+        ->and($item->changeSets()->latest('id')->first()->status)->toBe('pending_review')
+        ->and($runtime->prompts['plan'])->toContain('Also greet by name.');
 });

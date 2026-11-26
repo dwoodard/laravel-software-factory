@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\SubagentRunController;
 use App\Http\Controllers\Api\ToolDefinitionController;
 use App\Http\Controllers\Api\WorkflowRunController;
 use App\Http\Controllers\Api\WorkflowRunResultController;
+use App\Http\Controllers\Api\WorkItemChangeSetController;
 use App\Http\Controllers\Api\WorkItemController;
 use App\Http\Controllers\Api\WorkItemExecutionController;
 use App\Http\Controllers\Api\WorkItemSpecController;
@@ -54,6 +55,10 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::put('work-items/{work_item}/spec', [WorkItemSpecController::class, 'update']);
     Route::post('work-items/{work_item}/spec/approve', [WorkItemSpecController::class, 'approve']);
     Route::post('work-items/{work_item}/spec/reopen', [WorkItemSpecController::class, 'reopen']);
+    Route::get('work-items/{work_item}/change-set', [WorkItemChangeSetController::class, 'show']);
+    Route::get('work-items/{work_item}/change-set/patch', [WorkItemChangeSetController::class, 'patch']);
+    Route::post('work-items/{work_item}/change-set/decide', [WorkItemChangeSetController::class, 'decide']);
+    Route::post('work-items/{work_item}/change-set/retry', [WorkItemChangeSetController::class, 'retry']);
     Route::put('agents/{agent}/tools', AgentToolController::class);
     Route::apiResource('tools', ToolDefinitionController::class);
 });

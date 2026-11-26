@@ -186,6 +186,36 @@ export type SpecView = {
     checks: string[];
 };
 
+export type ChangeSetView = {
+    id: number;
+    work_item_id: number;
+    run_id: number;
+    status: 'pending_review' | 'accepted' | 'rejected' | 'superseded';
+    run_status: string;
+    seconds: number | null;
+    base_commit: string;
+    branch: string;
+    commit: string | null;
+    files_changed: number;
+    insertions: number;
+    deletions: number;
+    too_large: boolean;
+    files: { path: string; insertions: number; deletions: number }[];
+    criteria: {
+        position: number;
+        text: string;
+        kind: string;
+        status: string;
+        detail: string | null;
+    }[];
+    review_findings: string | null;
+    plan: string | null;
+    decided_by: string | null;
+    decided_at: string | null;
+    decision_reason: string | null;
+    patch: string | null;
+};
+
 export type SelectedItem = {
     id: number;
     title: string;
@@ -194,6 +224,7 @@ export type SelectedItem = {
     conversation_id: string | null;
     created_at: string | null;
     spec: SpecView;
+    changeSet: ChangeSetView | null;
     runs: RunView[];
 };
 

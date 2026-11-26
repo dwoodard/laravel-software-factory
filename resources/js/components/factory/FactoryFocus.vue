@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import { Badge } from '@/components/ui/badge';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import WorkItemReview from '@/components/factory/WorkItemReview.vue';
 import WorkItemSpec from '@/components/factory/WorkItemSpec.vue';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/composables/useConfirm';
@@ -317,6 +318,14 @@ const time = (value: string | null) =>
                 v-if="item.description"
                 :source="item.description"
                 class="mt-4 text-sm"
+            />
+            <WorkItemReview
+                v-if="item.changeSet"
+                :key="`review-${item.changeSet.id}`"
+                :base="base"
+                :item-id="item.id"
+                :set="item.changeSet"
+                :can-manage="canManage"
             />
             <WorkItemSpec
                 :key="item.id"

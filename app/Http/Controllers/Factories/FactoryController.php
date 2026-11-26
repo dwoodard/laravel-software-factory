@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Factories;
 
+use App\Http\Controllers\Api\WorkItemChangeSetController;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
 use App\Models\Conversation;
@@ -31,6 +32,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -317,6 +319,9 @@ class FactoryController extends Controller
                 'criteria' => $item->criteria()->get(['id', 'position', 'text', 'kind', 'check_name', 'check_arg', 'files', 'status', 'detail'])->toArray(),
                 'checks' => array_keys(FactoryOperations::for($item->factoryInstance)->checks()),
             ],
+            'changeSet' => ($set = $item->changeSets()->latest('id')->first()) ? WorkItemChangeSetController::present($set) + [
+                'patch' => $set->patch_path && Storage::disk('local')->exists($set->patch_path) ? Str::limit((string) Storage::disk('local')->get($set->patch_path), 200_000, "\n[patch cut]") : null,
+            ] : null,
             'runs' => $item->runs->map(fn ($r) => [
                 'id' => $r->id, 'status' => $r->status, 'agent' => $r->agent?->name, 'started_at' => $r->getAttribute('started_at')?->toIso8601String(), 'finished_at' => $r->getAttribute('finished_at')?->toIso8601String(),
                 'steps' => $r->steps->map(fn ($s) => ['key' => $s->step_key, 'type' => $s->type, 'status' => $s->status, 'seconds' => ($began = data_get($s->input, 'started_at') ? Carbon::parse(data_get($s->input, 'started_at')) : $r->getAttribute('started_at')) && $s->status !== 'running' && $s->status !== 'pending' ? max(0, (int) abs($s->updated_at->diffInSeconds($began))) : null, 'runtime' => data_get($s->input, 'runtime'), 'model' => data_get($s->input, 'model'), 'output' => ($text = MessagePresenter::stripLeak((string) data_get($s->output, 'text'))) !== '' ? $text : null, 'error' => $s->error])->values(),

@@ -5,8 +5,13 @@ namespace App\Models;
 use App\Models\Contracts\ProjectScoped;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
-/** A run's change, packaged as one commit's patch for a person to accept or reject. */
+/**
+ * A run's change, packaged as one commit's patch for a person to accept or reject.
+ *
+ * @property Carbon|null $decided_at
+ */
 final class ChangeSet extends Model implements ProjectScoped
 {
     public const STATUSES = ['pending_review', 'accepted', 'rejected', 'superseded'];

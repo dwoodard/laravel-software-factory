@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Factories\ApprovalController;
+use App\Http\Controllers\Factories\ChangeSetController;
 use App\Http\Controllers\Factories\ConversationController;
 use App\Http\Controllers\Factories\CronController;
 use App\Http\Controllers\Factories\DecisionController;
@@ -79,6 +80,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('work-items/{work_item}/spec', [WorkItemSpecController::class, 'update'])->name('factory.work-items.spec');
         Route::post('work-items/{work_item}/spec/approve', [WorkItemSpecController::class, 'approve'])->name('factory.work-items.spec.approve');
         Route::post('work-items/{work_item}/spec/reopen', [WorkItemSpecController::class, 'reopen'])->name('factory.work-items.spec.reopen');
+        Route::post('work-items/{work_item}/change-set/decide', [ChangeSetController::class, 'decide'])->name('factory.work-items.change-set.decide');
+        Route::post('work-items/{work_item}/change-set/retry', [ChangeSetController::class, 'retry'])->name('factory.work-items.change-set.retry');
     });
 });
 

@@ -1472,6 +1472,68 @@ final class FactoryOperations
     }
 
     /**
+     * A person accepts or rejects a change set. A rejection needs the reason. The work item records the outcome, which is
+     * how the trial counts what was accepted. Only a pending change set can be decided, once.
+     */
+    public function changeSetDecide(Actor $actor, ChangeSet $set, bool $accept, ?string $reason = null): ChangeSet
+    {
+        $item = $set->workItem;
+        $this->ownItem($item);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person accepts or rejects a change.');
+        }
+        $reason = trim((string) $reason);
+        if (! $accept && $reason === '') {
+            throw new OperationException('invalid', 'Say why the change is rejected.');
+        }
+        if (mb_strlen($reason) > 2000) {
+            throw new OperationException('invalid', 'Keep the reason under 2000 characters.');
+        }
+
+        $status = $accept ? 'accepted' : 'rejected';
+        $claimed = DB::transaction(function () use ($actor, $set, $item, $status, $reason) {
+            $claimed = ChangeSet::query()->whereKey($set->id)->where('status', 'pending_review')
+                ->update(['status' => $status, 'decided_by_user_id' => $actor->user?->id, 'decided_at' => now(), 'decision_reason' => $reason ?: null]);
+            $claimed === 1 && $item->update(['status' => 'completed', 'outcome' => $status, 'outcome_reason' => $reason ?: null, 'outcome_at' => now()]);
+
+            return $claimed;
+        });
+        if ($claimed !== 1) {
+            throw new OperationException('invalid', 'This change was already decided or replaced by a newer one.');
+        }
+
+        $this->record($actor, 'change-set.'.$status, "Change for \"{$item->title}\" {$status}".($reason ? ": {$reason}" : ''), "work-item:{$item->id}");
+
+        return $set->refresh();
+    }
+
+    /**
+     * A person sends a change back with a note: the pending change set is set aside, the note is added to the work item's
+     * description, and a new run starts from the same approved spec.
+     */
+    public function changeSetRetry(Actor $actor, ChangeSet $set, string $note): ChangeSet
+    {
+        $item = $set->workItem;
+        $this->ownItem($item);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person sends a change back.');
+        }
+        $note = trim($note);
+        if ($note === '' || mb_strlen($note) > 2000) {
+            throw new OperationException('invalid', 'Give a note of up to 2000 characters saying what to do differently.');
+        }
+
+        $claimed = ChangeSet::query()->whereKey($set->id)->where('status', 'pending_review')->update(['status' => 'superseded', 'decided_by_user_id' => $actor->user?->id, 'decided_at' => now(), 'decision_reason' => "Retried: {$note}"]);
+        if ($claimed !== 1) {
+            throw new OperationException('invalid', 'This change was already decided or replaced by a newer one.');
+        }
+        $item->update(['description' => trim((string) $item->description)."\n\nNote from {$actor->name()} after run {$set->workflow_run_id}: {$note}", 'status' => 'pending']);
+        $this->record($actor, 'change-set.retried', "Change for \"{$item->title}\" sent back: {$note}", "work-item:{$item->id}");
+
+        return $set->refresh();
+    }
+
+    /**
      * Changed files outside the scope's paths. Only entries that look like paths (no spaces) count; a scope written in
      * words cannot be checked this way, so it is not.
      *

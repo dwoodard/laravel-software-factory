@@ -174,6 +174,38 @@ function api(string $method, string $path, array $body = [], int $timeout = 15):
     return [$status, $json];
 }
 
+/** A plain-text response, such as a patch. */
+function apiText(string $path): string
+{
+    [$url, $token] = config();
+    $ch = curl_init($url.'/api/v1/'.ltrim($path, '/'));
+    curl_setopt_array($ch, tlsOptions($url) + [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_HTTPHEADER => array_filter(['Accept: text/x-patch, application/json', $token ? 'Authorization: Bearer '.$token : null])]);
+    $response = curl_exec($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $response === false && fail('Could not reach the server: '.reachError(curl_error($ch)));
+    $status >= 400 && fail("Server returned {$status}: ".((json_decode((string) $response, true)['message'] ?? null) ?: $response));
+
+    return (string) $response;
+}
+
+function printChangeSet(array $set): void
+{
+    $label = ['pending_review' => 'waiting for review', 'accepted' => 'accepted', 'rejected' => 'rejected', 'superseded' => 'replaced by a newer run'][$set['status']] ?? $set['status'];
+    echo "Change set {$set['id']} for work item {$set['work_item_id']} (run {$set['run_id']}, {$set['run_status']}".($set['seconds'] !== null ? ", {$set['seconds']}s" : '')."): {$label}\n";
+    echo "{$set['files_changed']} files, +{$set['insertions']} -{$set['deletions']}".($set['too_large'] ? '  (too large to review well)' : '')."\n";
+    foreach ($set['files'] as $f) {
+        echo "  {$f['path']}  +{$f['insertions']} -{$f['deletions']}\n";
+    }
+    echo "Criteria:\n";
+    foreach ($set['criteria'] as $c) {
+        echo '  '.match ($c['status']) { 'pass' => '✓', 'fail' => '✗', default => '·' }." {$c['text']}\n";
+    }
+    if (! empty($set['review_findings'])) {
+        echo "Reviewer:\n  ".str_replace("\n", "\n  ", trim($set['review_findings']))."\n";
+    }
+    $set['decided_by'] && print("Decided by {$set['decided_by']}".($set['decision_reason'] ? ": {$set['decision_reason']}" : '')."\n");
+}
+
 function projectId(string $file): ?string
 {
     if (! is_file($file)) {
@@ -444,7 +476,7 @@ $projectFile = $configDir.'/project.yaml';
 
 if ($command === '--help' || $command === '-h' || $command === 'help') {
     echo "factory: talk to this project's software factory.\n\n  factory ask \"...\"        ask the agent about the project (sets itself up the first time)\n  factory run             run the pending work items\n  factory setup           walk through connecting a server and a factory (optional)\n  factory server list     the servers you have set up; factory server use <name> switches\n  factory server start    start the server on this machine (queue workers, live updates, logs)\n  factory status          where things stand\n\n";
-    echo "  factory run \"...\" --draft  have the lead draft a spec for a new work item, without starting it\n  factory spec <id>       a work item's spec; --approve or --reopen it\n\n";
+    echo "  factory run \"...\" --draft  have the lead draft a spec for a new work item, without starting it\n  factory spec <id>       a work item's spec; --approve or --reopen it\n  factory review <id>     a work item's change, with its diff; then factory accept <id> or factory reject <id> --reason=\"...\"\n  factory pull <id>       apply an accepted change to a new branch factory/wi-<id> in this checkout\n\n";
     echo "More: factory list | presets | create | use | delete | workspace | runs | result <id> | open\n";
     exit(0);
 }
@@ -754,6 +786,56 @@ if ($command === 'login') {
     [, $r] = api('GET', "workflow-runs/{$runId}/result");
     printResult($r);
     echo "\nCheck on it later with: factory result {$runId}\n";
+} elseif (in_array($command, ['review', 'accept', 'reject', 'pull'], true)) {
+    // A work item's change set: read it with its diff, accept or reject it, or apply an accepted one to a branch here.
+    $id = $argv[2] ?? '';
+    ctype_digit($id) || fail("Usage: factory {$command} <work item id>".($command === 'reject' ? ' --reason="..."' : ''));
+
+    if ($command === 'review') {
+        [, $set] = api('GET', "work-items/{$id}/change-set");
+        printChangeSet($set['data']);
+        $set['data']['commit'] && print("\n".apiText("work-items/{$id}/change-set/patch"));
+        $set['data']['status'] === 'pending_review' && print("\nAccept with: factory accept {$id}   Reject with: factory reject {$id} --reason=\"...\"\n");
+        exit(0);
+    }
+    if ($command === 'accept' || $command === 'reject') {
+        $reason = null;
+        foreach ($argv as $a) {
+            str_starts_with($a, '--reason=') && $reason = substr($a, 9);
+        }
+        $command === 'reject' && trim((string) $reason) === '' && fail('Say why: factory reject '.$id.' --reason="..."');
+        [, $set] = api('POST', "work-items/{$id}/change-set/decide", ['decision' => $command, 'reason' => $reason]);
+        printChangeSet($set['data']);
+        $command === 'accept' && print("\nApply it to a branch here with: factory pull {$id}\n");
+        exit(0);
+    }
+
+    // pull: the accepted patch, applied with git am --3way onto a new branch in this checkout. A dirty tree is left alone.
+    [, $set] = api('GET', "work-items/{$id}/change-set");
+    $set['data']['status'] === 'accepted' || fail("Change set {$set['data']['id']} is {$set['data']['status']}. Only an accepted change is pulled: factory accept {$id}");
+    $set['data']['commit'] || fail('This change set has no commit to apply.');
+    is_dir($root.'/.git') || fail('Run this in the project\'s git checkout.');
+    $git = fn (array $args): array => [exec('git -C '.escapeshellarg($root).' '.implode(' ', array_map('escapeshellarg', $args)).' 2>&1', $out, $code), $out, $code];
+    [, $dirty] = $git(['status', '--porcelain', '--untracked-files=no']);
+    $dirty === [] || fail("This checkout has uncommitted changes. Commit or stash them first, so the change lands on a clean branch.");
+    $branch = "factory/wi-{$id}";
+    [, , $exists] = $git(['rev-parse', '--verify', '--quiet', $branch]);
+    $exists === 0 && fail("Branch {$branch} already exists. Delete it or pull onto it by hand.");
+
+    $patch = tempnam(sys_get_temp_dir(), 'factory-patch-');
+    file_put_contents($patch, apiText("work-items/{$id}/change-set/patch"));
+    [, $current] = $git(['rev-parse', '--abbrev-ref', 'HEAD']);
+    [, $out, $code] = $git(['checkout', '-q', '-b', $branch]);
+    $code === 0 || fail(implode("\n", $out));
+    [, $out, $code] = $git(['am', '--3way', '-q', $patch]);
+    @unlink($patch);
+    if ($code !== 0) {
+        $git(['am', '--abort']);
+        $git(['checkout', '-q', $current[0] ?? '-']);
+        $git(['branch', '-D', $branch]);
+        fail("The change did not apply cleanly:\n".implode("\n", $out)."\nNothing was changed: you are back on ".($current[0] ?? 'your branch').", and {$branch} was removed.");
+    }
+    echo "Applied change set {$set['data']['id']} onto branch {$branch}. Run your tests, then merge it as you would any branch.\n";
 } elseif ($command === 'spec') {
     // Read a work item's spec, or approve or reopen it.
     $id = $argv[2] ?? '';
