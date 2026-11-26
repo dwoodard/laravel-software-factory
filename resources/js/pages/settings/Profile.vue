@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Form, Head, usePage } from '@inertiajs/vue3';
+import { Form, Head, useForm, usePage } from '@inertiajs/vue3';
 import { Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
@@ -25,6 +25,19 @@ defineOptions({
 
 const page = usePage();
 const user = computed(() => page.props.auth.user);
+
+type NotificationSettings = {
+    channel: 'none' | 'ntfy';
+    ntfy_topic: string;
+    quiet_start: string;
+    quiet_end: string;
+    timezone: string;
+};
+const notifications = useForm({
+    ...(page.props.notifications as NotificationSettings),
+});
+const saveNotifications = () =>
+    notifications.patch('/settings/notifications', { preserveScroll: true });
 </script>
 
 <template>
@@ -99,6 +112,72 @@ const user = computed(() => page.props.auth.user);
                 >
             </div>
         </Form>
+    </div>
+
+    <div class="mt-10 flex flex-col space-y-6">
+        <Heading
+            variant="small"
+            title="Notifications"
+            description="Where the factory tells you that something waits for you: a spec to approve, a change to review, a question, a run stopped by a limit. At most one every 15 minutes, never in your quiet hours."
+        />
+        <form class="space-y-4" @submit.prevent="saveNotifications">
+            <div class="grid gap-2">
+                <Label for="channel">Channel</Label>
+                <select
+                    id="channel"
+                    v-model="notifications.channel"
+                    class="rounded-md border bg-background px-2 py-1"
+                >
+                    <option value="none">None</option>
+                    <option value="ntfy">ntfy (a push to your phone)</option>
+                </select>
+            </div>
+            <div v-if="notifications.channel === 'ntfy'" class="grid gap-2">
+                <Label for="ntfy_topic">ntfy topic</Label>
+                <Input
+                    id="ntfy_topic"
+                    v-model="notifications.ntfy_topic"
+                    autocomplete="off"
+                    placeholder="At least 16 random letters and numbers"
+                />
+                <p class="text-xs text-muted-foreground">
+                    Anyone who knows the topic can read it, and each
+                    notification carries a sign-in link, so make it long and
+                    random. Subscribe to it in the ntfy app.
+                </p>
+                <InputError :message="notifications.errors.ntfy_topic" />
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div class="grid gap-2">
+                    <Label for="quiet_start">Quiet from</Label>
+                    <Input
+                        id="quiet_start"
+                        v-model="notifications.quiet_start"
+                        type="time"
+                    />
+                </div>
+                <div class="grid gap-2">
+                    <Label for="quiet_end">Until</Label>
+                    <Input
+                        id="quiet_end"
+                        v-model="notifications.quiet_end"
+                        type="time"
+                    />
+                </div>
+                <div class="grid gap-2">
+                    <Label for="timezone">Time zone</Label>
+                    <Input
+                        id="timezone"
+                        v-model="notifications.timezone"
+                        placeholder="America/Denver"
+                    />
+                    <InputError :message="notifications.errors.timezone" />
+                </div>
+            </div>
+            <Button :disabled="notifications.processing"
+                >Save notifications</Button
+            >
+        </form>
     </div>
 
     <DeleteUser />

@@ -28,6 +28,7 @@ use App\Services\Activity;
 use App\Services\Compaction;
 use App\Services\CronRunner;
 use App\Services\ModelCatalog;
+use App\Services\Notifier;
 use App\Support\AgentPresets;
 use App\Support\FactoryTemplates;
 use App\Tools\ToolContext;
@@ -201,6 +202,7 @@ final class FactoryOperations
             'agent_id' => $agent->id, 'conversation_id' => $conversation?->id, 'question' => $question, 'options' => $options ?: null,
         ]);
         $this->record($actor, 'decision.asked', "{$agent->name} asks: ".Str::limit($question, 100), "decision:{$decision->id}");
+        Notifier::notify($this->factory, 'decision', "{$agent->name} asks: ".Str::limit($question, 200));
 
         return $decision;
     }
@@ -1289,6 +1291,8 @@ final class FactoryOperations
             }
         });
         $this->record($actor, 'spec.drafted', "Spec drafted for \"{$item->title}\" with ".count($criteria).' criteria', "work-item:{$item->id}");
+        // A spec a person wrote is already theirs; one an agent drafted waits for them.
+        $actor->isHuman() || Notifier::notify($this->factory, 'spec', "A spec waits for your approval: {$item->title}", $item->id);
 
         return $item->refresh();
     }
@@ -1560,6 +1564,7 @@ final class FactoryOperations
 
             return $set;
         });
+        Notifier::notify($this->factory, 'review', "A change waits for your review: {$item->title}".($failed ? ' (with failures)' : ''), $item->id);
         $this->record(Actor::system(), 'change-set.packaged', "Change set for \"{$item->title}\" is waiting for review: ".count($diff['files']).' files, +'.$diff['insertions'].' -'.$diff['deletions'].($failed ? ', with failures' : ''), "work-item:{$item->id}");
 
         return ['outcome' => $failed ? 'completed_with_failures' : 'completed', 'change_set_id' => $set->id, 'files_changed' => count($diff['files']), 'too_large' => $set->too_large, 'out_of_scope' => $outOfScope];

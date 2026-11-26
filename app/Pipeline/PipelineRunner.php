@@ -7,6 +7,7 @@ use App\Models\WorkflowRun;
 use App\Operations\FactoryOperations;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\Notifier;
 use App\Workspaces\WorkingCopy;
 use RuntimeException;
 
@@ -54,6 +55,7 @@ final class PipelineRunner
             }
             $run->update(['definition' => [...(array) $run->definition, 'limit' => $limit]]);
             Activity::record($run->workItem->factoryInstance, 'pipeline.limit', "Run {$run->id} hit its {$limit} limit, so it is packaged as it is", null, "work-item:{$run->work_item_id}");
+            Notifier::notify($run->workItem->factoryInstance, 'limit', "Run {$run->id} of \"{$run->workItem->title}\" stopped at its {$limit} limit. What it had is packaged for review.", $run->work_item_id);
             $next = ['key' => 'package', 'name' => 'package', 'round' => $next['round'], 'duty' => null];
         }
 

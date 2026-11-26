@@ -10,3 +10,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('factory:reconcile')->everyMinute()->withoutOverlapping();
 Schedule::command('factory:cron')->everyMinute()->withoutOverlapping();
+Schedule::command('factory:notify')->everyMinute()->withoutOverlapping();

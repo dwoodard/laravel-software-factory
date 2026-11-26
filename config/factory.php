@@ -92,6 +92,12 @@ return [
             'reviewer' => ['list_files', 'read_file', 'search_files', 'get_work_item', 'list_checks', 'show_diff', 'judge_criterion'],
         ],
     ],
+    // Notifications tell a project's owners when something waits for them. Each person picks a channel on their profile.
+    'notifications' => [
+        // How long the sign-in link in a notification works, once, in minutes.
+        'link_ttl_minutes' => (int) env('FACTORY_NOTIFY_LINK_TTL', 720),
+        'ntfy_server' => env('FACTORY_NTFY_SERVER', 'https://ntfy.sh'),
+    ],
     // How many questions one agent may have waiting for a person at once, so an agent that loops cannot flood the person.
     'decisions' => [
         'max_pending_per_agent' => (int) env('FACTORY_DECISIONS_MAX_PENDING', 5),
