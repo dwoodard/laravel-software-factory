@@ -701,3 +701,46 @@ test('the trial report reads the numbers from the runs, change sets and specs, a
     expect($factory->pages()->where('title', 'like', 'Trial report %')->count())->toBe(1)
         ->and($factory->pages()->where('title', 'like', 'Trial report %')->value('html'))->toContain('<table>');
 });
+
+test('a scheduled prompt gets the last day\'s commits filled in, and what its agent drafts counts as the job\'s', function () {
+    [$owner, $factory] = devTeam();
+    $job = $factory->cronJobs()->create(['name' => 'Nightly triage', 'schedule' => '0 2 * * *', 'prompt' => "Look at these:\n{commits:24h}"]);
+    $runtime = new ScriptedRuntime(['ai' => ['calls' => [['create_work_item', ['title' => 'Tidy the greeter', 'goal' => 'Greets.', 'criteria' => [['text' => 'Reads well', 'kind' => 'review']]]]], 'text' => 'Drafted one.']]);
+    app()->instance(ClaudeCliRuntime::class, $runtime);
+
+    app(CronRunner::class)->fire($job, '2026-11-26 02:00');
+
+    $fired = $factory->workItems()->where('title', 'Scheduled: Nightly triage')->first();
+    expect($fired->description)->toContain(' one')->not->toContain('{commits')
+        ->and($runtime->prompts['ai'])->toContain('Look at these:');
+    $draft = $factory->workItems()->where('title', 'Tidy the greeter')->first();
+    expect($draft)->source->toBe('cron')->spec_status->toBe('draft')->spec_drafted_by->toBe('agent');
+});
+
+test('a factory over its daily budget fires no more scheduled jobs today, and says so once', function () {
+    config(['factory.max_daily_cost_usd' => 1.00, 'factory.prices' => ['claude-cli/sonnet' => [2.00, 10.00]]]);
+    [$owner, $factory] = devTeam();
+    $item = $factory->workItems()->create(['title' => 'Spent']);
+    $run = $item->runs()->create(['status' => 'completed', 'started_at' => now(), 'definition' => ['job' => 'code-change']]);
+    $run->steps()->create(['step_key' => 'implement-1', 'type' => 'agent', 'status' => 'completed', 'input' => ['runtime' => 'claude-cli', 'model' => 'sonnet', 'usage' => ['input_tokens' => 0, 'output_tokens' => 200_000]]]);
+    $job = $factory->cronJobs()->create(['name' => 'Hourly', 'schedule' => '0 * * * *', 'prompt' => 'Look around.']);
+
+    expect(CronRunner::spentToday($factory))->toBe(2.0)
+        ->and(app(CronRunner::class)->fire($job, '2026-11-26 10:00'))->toBeFalse()
+        ->and(app(CronRunner::class)->fire($job, '2026-11-26 11:00'))->toBeFalse()
+        ->and($factory->events()->where('kind', 'cron.paused')->count())->toBe(1)
+        ->and($job->runs()->count())->toBe(0);
+});
+
+test('trial-start checks day 0 and adds the triage job and the Trial log once', function () {
+    [$owner, $factory] = devTeam();
+
+    $this->artisan('factory:trial-start', ['factory' => $factory->id, '--dry-run' => true])->expectsOutputToContain('checks missing')->expectsOutputToContain('notifications')->assertSuccessful();
+    expect($factory->cronJobs()->where('name', 'Nightly triage')->count())->toBe(0);
+
+    $this->artisan('factory:trial-start', ['factory' => $factory->id])->assertSuccessful();
+    $this->artisan('factory:trial-start', ['factory' => $factory->id])->assertSuccessful();
+    expect($factory->cronJobs()->where('name', 'Nightly triage')->value('schedule'))->toBe('0 2 * * *')
+        ->and($factory->cronJobs()->where('name', 'Nightly triage')->value('prompt'))->toContain('{commits:24h}')
+        ->and($factory->pages()->where('title', 'Trial log')->count())->toBe(1);
+});

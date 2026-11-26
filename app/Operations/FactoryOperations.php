@@ -472,7 +472,8 @@ final class FactoryOperations
      */
     public function workItemCreate(Actor $actor, array $data): WorkItem
     {
-        $source = $actor->isAgent() ? 'agent' : (in_array($data['source'] ?? null, self::WORK_ITEM_SOURCES, true) ? $data['source'] : ($actor->isHuman() ? 'person' : 'cron'));
+        // An agent's item is the agent's, unless it is drafting inside a scheduled job's run, which is how triage is counted.
+        $source = $actor->isAgent() ? (($data['source'] ?? null) === 'cron' ? 'cron' : 'agent') : (in_array($data['source'] ?? null, self::WORK_ITEM_SOURCES, true) ? $data['source'] : ($actor->isHuman() ? 'person' : 'cron'));
         $item = $this->factory->workItems()->create([
             'title' => self::plainTitle($data['title']), 'description' => $data['description'] ?? null, 'conversation_id' => $data['conversation_id'] ?? null, 'source' => $source,
         ]);

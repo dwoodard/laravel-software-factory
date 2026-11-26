@@ -101,6 +101,8 @@ return [
         'link_ttl_minutes' => (int) env('FACTORY_NOTIFY_LINK_TTL', 720),
         'ntfy_server' => env('FACTORY_NTFY_SERVER', 'https://ntfy.sh'),
     ],
+    // What one factory may spend on models in a day, in dollars (D5). Over it, its scheduled jobs stop until tomorrow.
+    'max_daily_cost_usd' => (float) env('FACTORY_MAX_DAILY_COST', 20.00),
     // The two-week trial (plan Phase 3). Its ceilings are decision D5.
     'trial' => [
         // What one accepted change may cost on average, in dollars: the report's target.

@@ -99,8 +99,10 @@ final class CreateWorkItem implements FactoryTool
         $items = $input['items'] ?? [['title' => $input['title'], 'description' => $input['description'] ?? null]];
         // A spec that does not hold refuses the item with it: nothing is created.
         $created = DB::transaction(function () use ($ops, $actor, $items, $input, $context) {
+            // Items drafted while a scheduled job runs count as that job's (the nightly triage).
+            $fromCron = $context->stepRun?->workflowRun?->workItem?->source === 'cron';
             $created = array_map(fn (array $item) => $ops->workItemCreate($actor, [
-                'title' => $item['title'], 'description' => $item['description'] ?? null, 'conversation_id' => $context->conversation?->id,
+                'title' => $item['title'], 'description' => $item['description'] ?? null, 'conversation_id' => $context->conversation?->id, 'source' => $fromCron ? 'cron' : null,
             ]), $items);
             if (isset($input['goal'])) {
                 $ops->specDraft($actor, $created[0], $input);

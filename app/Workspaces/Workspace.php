@@ -160,6 +160,16 @@ final class Workspace
         }
     }
 
+    /** The commits of the last hours, newest first, one line each: hash, date and subject. Empty when there is no copy. */
+    public function recentCommits(int $hours = 24, int $max = 50): string
+    {
+        if (! $this->exists()) {
+            return '';
+        }
+
+        return trim($this->git(['log', '--since='.$hours.'.hours', '--max-count='.max(1, $max), '--format=%h %cs %s']));
+    }
+
     /** Which commit this copy is: what the agent is reading is that commit, not the live project. */
     public function snapshot(): string
     {

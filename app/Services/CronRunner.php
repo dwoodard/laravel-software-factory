@@ -4,7 +4,12 @@ namespace App\Services;
 
 use App\Actions\StartWorkItemRun;
 use App\Models\CronJob;
+use App\Models\FactoryInstance;
+use App\Models\WorkflowRun;
 use App\Operations\OperationException;
+use App\Pipeline\CodeChangeJob;
+use App\Pipeline\PipelineRunner;
+use App\Workspaces\Workspace;
 use Cron\CronExpression;
 use Illuminate\Database\UniqueConstraintViolationException;
 
@@ -33,8 +38,49 @@ class CronRunner
         return $fired;
     }
 
+    /**
+     * Fill in what a prompt asks for at the moment it fires. {commits:N} becomes the project's commits of the last N
+     * hours, newest first, so a nightly job can read what changed without running git itself.
+     */
+    public function expand(string $prompt, FactoryInstance $factory): string
+    {
+        if (! str_contains($prompt, '{commits:')) {
+            return $prompt;
+        }
+        Workspace::refresh($factory->project);
+        $workspace = Workspace::for($factory->project);
+
+        return (string) preg_replace_callback('/\{commits:(\d{1,3})h?\}/', function (array $m) use ($workspace) {
+            $commits = $workspace->recentCommits((int) $m[1]);
+
+            return $commits === '' ? '(no commits in the last '.$m[1].' hours)' : $commits;
+        }, $prompt);
+    }
+
+    /**
+     * What a factory has spent on models today, in dollars: its conversations and its pipeline runs. A model with no
+     * price counts as free; factory:doctor warns about that.
+     */
+    public static function spentToday(FactoryInstance $factory): float
+    {
+        $runs = WorkflowRun::query()->whereHas('workItem', fn ($q) => $q->where('factory_id', $factory->id))
+            ->where('definition', 'like', '%'.CodeChangeJob::KEY.'%')->where('started_at', '>=', now()->startOfDay())->get();
+
+        return Cost::today($factory)['total'] + $runs->sum(fn (WorkflowRun $r) => PipelineRunner::cost($r));
+    }
+
     public function fire(CronJob $job, string $slot): bool
     {
+        // A factory over its daily budget fires nothing more today, and says so once.
+        $budget = (float) config('factory.max_daily_cost_usd');
+        if ($budget > 0 && ! str_starts_with($slot, 'manual-') && self::spentToday($job->factoryInstance) >= $budget) {
+            $factory = $job->factoryInstance;
+            $factory->events()->where('kind', 'cron.paused')->where('created_at', '>=', now()->startOfDay())->exists()
+                || Activity::record($factory, 'cron.paused', 'Scheduled jobs are paused until tomorrow: today\'s spending reached the $'.number_format($budget, 2).' daily budget');
+
+            return false;
+        }
+
         try {
             $run = $job->runs()->create(['slot' => $slot, 'status' => 'fired']);
         } catch (UniqueConstraintViolationException) {
@@ -43,7 +89,7 @@ class CronRunner
 
         $factory = $job->factoryInstance;
         $template = $job->work_item_template;
-        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt, 'source' => 'cron'] + ($template ? [
+        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $this->expand($job->prompt, $factory), 'source' => 'cron'] + ($template ? [
             'goal' => $template['goal'], 'scope' => $template['scope'] ?? null, 'spec_status' => 'ready', 'spec_approved_by_user_id' => $job->template_approved_by_user_id,
         ] : []));
         // A spec approved ahead of time comes with its criteria, and the item runs the pipeline.
