@@ -18,6 +18,7 @@ import ToolActivity from '@/components/factory/ToolActivity.vue';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { plainTitle } from '@/lib/markdown';
+import { textToolCall } from '@/lib/textToolCall';
 import type {
     AgentSummary,
     ChatMessage,
@@ -587,7 +588,44 @@ watch(
 
                 <template v-else>
                     <ToolActivity v-if="m.tools.length" :tools="m.tools" />
-                    <div v-if="m.content" class="rounded-lg bg-muted px-3 py-2">
+                    <div
+                        v-if="textToolCall(m.content)"
+                        class="space-y-1.5 rounded-lg border border-dashed border-amber-500/50 bg-muted px-3 py-2"
+                        data-testid="text-tool-call"
+                    >
+                        <div class="text-xs text-muted-foreground">
+                            <code class="font-mono">{{
+                                textToolCall(m.content)!.tool
+                            }}</code>
+                            <template v-if="textToolCall(m.content)!.to">
+                                to {{ textToolCall(m.content)!.to }}</template
+                            >
+                            <template v-if="textToolCall(m.content)!.where">
+                                in
+                                {{ textToolCall(m.content)!.where }}</template
+                            >
+                            <span class="text-amber-600">
+                                · written as text, not sent</span
+                            >
+                        </div>
+                        <ClampedBlock :lines="chatLines">
+                            <MarkdownContent
+                                v-if="textToolCall(m.content)!.text"
+                                :source="textToolCall(m.content)!.text!"
+                            />
+                            <pre v-else class="text-xs whitespace-pre-wrap">{{
+                                JSON.stringify(
+                                    textToolCall(m.content)!.input,
+                                    null,
+                                    2,
+                                )
+                            }}</pre>
+                        </ClampedBlock>
+                    </div>
+                    <div
+                        v-else-if="m.content"
+                        class="rounded-lg bg-muted px-3 py-2"
+                    >
                         <ClampedBlock :lines="chatLines">
                             <MarkdownContent :source="m.content" />
                         </ClampedBlock>
