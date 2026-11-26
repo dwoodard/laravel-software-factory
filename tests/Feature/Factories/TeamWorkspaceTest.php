@@ -292,6 +292,9 @@ test('deciding an approval tells the conversation that asked, so the agent makes
     $messages = ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('id')->pluck('content', 'role');
     expect($messages['user'])->toContain("I approved request {$asked['approval_id']}")->toContain('delete_page with the same arguments')
         ->and($messages['assistant'])->toBe('Deleted 2 items.')->and($factory->pages()->count())->toBe(0);
+    // The chat shows the decision as a card read from the request, not as the raw automatic message.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$conversation->id}")->assertInertia(fn ($page) => $page
+        ->where('conversation.messages.0.reply.kind', 'approved')->where('conversation.messages.0.reply.title', "Approved request {$asked['approval_id']}"));
 
     // A denial is told too, and nothing is done.
     $second = $ops->pageCreate(Actor::human($owner), ['title' => 'Keep', 'kind' => 'folder']);

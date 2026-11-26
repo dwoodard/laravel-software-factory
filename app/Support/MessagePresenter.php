@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Models\ApprovalRequest;
 use App\Models\Conversation;
+use App\Models\Decision;
 use App\Models\Room;
 use App\Models\SubagentRun;
 use App\Operations\TeamRooms;
@@ -89,6 +91,8 @@ final class MessagePresenter
             'author' => $subagent['author'] ?? ($message->role === 'user' ? ($authors[$message->getAttribute('participant_id')] ?? 'Someone') : $this->agentName),
             // The team conversation this message brought news from, such as "C-1", so the chat can open it.
             'room' => $subagent['room'] ?? null,
+            // A person's answer to a question or decision on a request, told to the agent as an automatic message.
+            'reply' => $message->role === 'user' ? $this->reply($content) : null,
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
             'images' => $this->images($message),
             'tools' => $tools,
@@ -140,6 +144,34 @@ final class MessagePresenter
         preg_match_all('/\n<message from="([^"\n]*)" to="([^"\n]*)">\n(.*?)\n<\/message>/s', $m[6], $messages, PREG_SET_ORDER);
 
         return ['author' => "{$room->ref()} {$room->title}", 'room' => $room->ref(), 'content' => implode("\n\n", array_map(fn (array $x) => "**{$x[1]}** to {$x[2]}\n\n".preg_replace('/\n<work>(.*)<\/work>\z/s', "\n\n_$1_", $x[3]), $messages))];
+    }
+
+    /**
+     * The automatic message that tells an agent how a person answered its question or decided its request. It is shown as
+     * that answer, read from the question or request itself, and only when that one was asked from this conversation, so
+     * a person typing the same words gets no such card.
+     *
+     * @return array{kind: string, title: string, asked: string, answer: string|null}|null
+     */
+    private function reply(string $content): ?array
+    {
+        if (preg_match('/\A\[Automatic message: I (answered|dismissed) your question (\d+) /', $content, $m)) {
+            $decision = Decision::query()->whereKey((int) $m[2])->where('conversation_id', $this->conversation->id)->where('status', $m[1])->first();
+
+            return $decision ? ['kind' => $m[1], 'title' => ($m[1] === 'answered' ? 'Answered' : 'Dismissed')." question {$decision->id}", 'asked' => (string) $decision->question, 'answer' => $decision->answer] : null;
+        }
+
+        if (preg_match('/\A\[Automatic message: I (approved|denied) request (\d+): /', $content, $m)) {
+            $approval = ApprovalRequest::query()->whereKey((int) $m[2])->where('factory_id', $this->conversation->factory_id)
+                ->whereIn('status', $m[1] === 'approved' ? ['approved', 'consumed'] : ['denied'])->first();
+            if (! $approval || data_get($approval->requested_action, 'conversation') !== $this->conversation->id) {
+                return null;
+            }
+
+            return ['kind' => $m[1], 'title' => ucfirst($m[1])." request {$approval->id}", 'asked' => (string) $approval->summary, 'answer' => null];
+        }
+
+        return null;
     }
 
     /**

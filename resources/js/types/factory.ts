@@ -105,6 +105,13 @@ export type ChatMessage = {
     subagent: boolean;
     /** The team conversation this message brought news from, such as "C-1". */
     room: string | null;
+    /** A person's answer to the agent's question, or decision on its request, sent to it as an automatic message. */
+    reply: {
+        kind: 'answered' | 'dismissed' | 'approved' | 'denied';
+        title: string;
+        asked: string;
+        answer: string | null;
+    } | null;
     at: string | null;
     images: { url: string; name: string }[];
     tools: ToolActivity[];
@@ -128,6 +135,8 @@ export type FileCitation = {
 
 export type Conversation = ConversationSummary & {
     pending_input: string | null;
+    /** The message being answered now, presented like the stored ones. */
+    pending: ChatMessage | null;
     turn_error: string | null;
     /** Messages up to this one were summarized, so the agent no longer sees them word for word. */
     compacted_through: string | null;

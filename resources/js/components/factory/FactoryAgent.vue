@@ -49,6 +49,14 @@ const { load: modelLoad, offset: clockOffset } = useModelLoad(
 
 // How many lines of a message show before "Show all": a setting of this agent, in Settings, Agent.
 const chatLines = computed(() => props.agent?.chat_lines ?? 0);
+// The message being answered now is shown in the list like the others, until the answer stores it.
+const shownMessages = computed(() => [
+    ...(props.conversation?.messages ?? []),
+    ...(props.conversation?.turn_status === 'thinking' &&
+    props.conversation.pending
+        ? [props.conversation.pending]
+        : []),
+]);
 
 const text = ref('');
 const draft = ref<{ title: string; description: string } | null>(null);
@@ -535,7 +543,7 @@ watch(
             </p>
 
             <div
-                v-for="m in conversation?.messages ?? []"
+                v-for="m in shownMessages"
                 :key="m.id"
                 class="space-y-1 text-sm"
             >
@@ -575,7 +583,25 @@ watch(
                         Open {{ m.room }}
                     </button>
                     <div
-                        v-if="m.content && !m.subagent"
+                        v-if="m.reply"
+                        class="space-y-1 rounded-lg bg-primary/10 px-3 py-2"
+                        data-testid="person-reply"
+                    >
+                        <div class="text-xs text-muted-foreground">
+                            {{ m.reply.title }}
+                        </div>
+                        <div class="text-muted-foreground">
+                            {{ m.reply.asked }}
+                        </div>
+                        <div
+                            v-if="m.reply.answer"
+                            class="font-medium whitespace-pre-wrap"
+                        >
+                            {{ m.reply.answer }}
+                        </div>
+                    </div>
+                    <div
+                        v-else-if="m.content && !m.subagent"
                         class="rounded-lg bg-primary/10 px-3 py-2"
                     >
                         <ClampedBlock :lines="chatLines">
@@ -689,14 +715,6 @@ watch(
                 v-if="conversation?.turn_status === 'thinking'"
                 class="text-sm"
             >
-                <template v-if="conversation.pending_input">
-                    <div class="mb-1 text-xs text-muted-foreground">You</div>
-                    <div
-                        class="rounded-lg bg-primary/10 px-3 py-2 whitespace-pre-wrap"
-                    >
-                        {{ conversation.pending_input }}
-                    </div>
-                </template>
                 <ModelLoadBar
                     v-if="modelLoad && modelLoad.status !== 'loaded'"
                     :load="modelLoad"

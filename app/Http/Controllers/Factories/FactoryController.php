@@ -300,7 +300,18 @@ class FactoryController extends Controller
             'summary' => $conversation->summary,
             'turn_error' => $conversation->turn_error,
             'messages' => $messages->map(fn (ConversationMessage $m) => $presenter->present($m, $authors->all()))->filter()->values(),
+            // The message being answered now, shown like the stored ones: a team conversation's news or a person's answer as such.
+            'pending' => $conversation->turn_status === 'thinking' && $conversation->pending_input ? self::pending($presenter, $conversation) : null,
         ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function pending(MessagePresenter $presenter, Conversation $conversation): ?array
+    {
+        $message = (new ConversationMessage)->forceFill(['id' => 'pending', 'conversation_id' => $conversation->id, 'role' => 'user', 'content' => $conversation->pending_input, 'attachments' => []]);
+        $shown = $presenter->present($message, []);
+
+        return $shown === null ? null : ['author' => $shown['subagent'] ? $shown['author'] : 'You'] + $shown;
     }
 
     /** The owner opening a work item whose change waits for them starts their review. */
