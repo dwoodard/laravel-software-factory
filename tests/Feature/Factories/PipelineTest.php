@@ -609,3 +609,25 @@ test('a planner that asks the person parks the run until they answer, then plans
         ->and($second->prompts['plan'])->toContain('Answers from the person')->toContain('Warm or formal?')->toContain('A: warm')
         ->and($run->steps()->where('step_key', 'plan')->value('attempts'))->toBe(2);
 });
+
+test('a run that spends more than its budget on models is packaged as it stands', function () {
+    config(['factory.pipeline.max_run_cost_usd' => 1.00, 'factory.prices' => ['claude-cli/sonnet' => [2.00, 10.00]]]);
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => function (Agent $agent, StepRun $step) {
+            app(ToolExecutor::class)->execute(ToolRegistry::find('edit_file'), new ToolContext($agent->factoryInstance, $agent, stepRun: $step), greet('hello', 'hello there')[1]);
+            // 200k tokens out at $10 a million is $2, over the $1 budget.
+            $step->update(['input' => [...(array) $step->refresh()->input, 'usage' => ['input_tokens' => 1000, 'output_tokens' => 200_000]]]);
+
+            return 'Expensive.';
+        },
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect(PipelineRunner::cost($run))->toBeGreaterThan(2.0)
+        ->and(data_get($run->definition, 'limit'))->toBe('cost')->and($run->status)->toBe('completed_with_failures')
+        ->and($run->steps()->orderBy('id')->pluck('step_key')->last())->toBe('package');
+});

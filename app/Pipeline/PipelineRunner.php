@@ -8,6 +8,8 @@ use App\Models\WorkflowRun;
 use App\Operations\FactoryOperations;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Services\Cost;
+use App\Services\ModelCatalog;
 use App\Services\Notifier;
 use App\Workspaces\WorkingCopy;
 use RuntimeException;
@@ -65,12 +67,35 @@ final class PipelineRunner
         return $run->status === 'waiting' ? 'waiting' : null;
     }
 
-    /** Which of the run's limits it is over, if any: its time. */
+    /** Which of the run's limits it is over, if any: its time, then its cost. */
     private function limitHit(WorkflowRun $run): ?string
     {
-        $limit = (int) config('factory.run_timeout_seconds');
+        $seconds = (int) config('factory.run_timeout_seconds');
+        if ($run->started_at && $seconds > 0 && $run->started_at->diffInSeconds(now()) > $seconds) {
+            return 'time';
+        }
+        $dollars = (float) config('factory.pipeline.max_run_cost_usd');
 
-        return $run->started_at && $limit > 0 && $run->started_at->diffInSeconds(now()) > $limit ? 'time' : null;
+        return $dollars > 0 && self::cost($run) > $dollars ? 'cost' : null;
+    }
+
+    /**
+     * What a run's agent steps cost so far, in dollars, from the tokens each recorded and factory.prices. A model with no
+     * price counts as free here; factory:doctor warns about it.
+     */
+    public static function cost(WorkflowRun $run): float
+    {
+        $catalog = app(ModelCatalog::class);
+        $total = 0.0;
+        foreach ($run->steps()->where('type', 'agent')->get() as $step) {
+            $usage = (array) data_get($step->input, 'usage', []);
+            $runtime = (string) data_get($step->input, 'runtime', 'laravel-ai');
+            $provider = $runtime === 'laravel-ai' ? (string) (data_get($step->input, 'provider') ?: config('factory.default_provider')) : $runtime;
+            $price = Cost::price($catalog, $provider, (string) (data_get($step->input, 'model') ?: config('factory.default_model')));
+            $price && $total += ((int) ($usage['input_tokens'] ?? 0) * $price[0] + (int) ($usage['output_tokens'] ?? 0) * $price[1]) / 1_000_000;
+        }
+
+        return $total;
     }
 
     /** @param  array{key: string, name: string, round: int, duty: ?string}  $next */
@@ -83,7 +108,7 @@ final class PipelineRunner
         $step->update([
             'status' => 'running', 'attempts' => $step->attempts + 1, 'error' => null,
             'input' => array_filter(['duty' => $next['duty'], 'round' => $next['round'], 'started_at' => now()->toIso8601String(),
-                'agent' => $agent?->name, 'runtime' => $agent?->runtime, 'model' => $agent?->model]),
+                'agent' => $agent?->name, 'runtime' => $agent?->runtime, 'provider' => $agent?->provider, 'model' => $agent?->model]),
         ]);
         Activity::record($run->workItem->factoryInstance, 'pipeline.step', "Run {$run->id}: {$next['key']} started".($agent ? " ({$agent->name})" : ''), null, "work-item:{$run->work_item_id}");
 

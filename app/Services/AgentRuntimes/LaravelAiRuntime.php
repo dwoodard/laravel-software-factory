@@ -73,6 +73,8 @@ final class LaravelAiRuntime implements AgentRuntime, SubagentRuntime
             provider: $provider,
             model: $agent->model ?: config('factory.default_model'),
         ), $agent);
+        // What the step cost, kept on it so a run can be held to its budget.
+        $step && $step->update(['input' => [...(array) $step->input, 'usage' => ['input_tokens' => $response->usage->inputTokens, 'output_tokens' => $response->usage->outputTokens]]]);
 
         return MessagePresenter::stripLeak((string) $response);
     }

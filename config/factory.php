@@ -83,6 +83,9 @@ return [
         'max_diff_lines' => (int) env('FACTORY_PIPELINE_MAX_DIFF_LINES', 2000),
         // How many tool calls one agent step may make. The executor refuses the next one, so a model that loops stops.
         'max_tool_calls_per_step' => (int) env('FACTORY_PIPELINE_MAX_TOOL_CALLS', 60),
+        // What one run may spend on models, in dollars, from factory.prices. Over it, the run is packaged as it stands.
+        // Claude CLI usage leaves out cached input, so its cost here is a floor, not the bill.
+        'max_run_cost_usd' => (float) env('FACTORY_MAX_RUN_COST', 2.00),
         // The tools each duty may use in a step, narrowed further to what the agent has switched on. bash is never offered,
         // and no step gets team, cron, settings, preference, page-delete or subagent tools. Only the planner may ask a person.
         'tools' => [

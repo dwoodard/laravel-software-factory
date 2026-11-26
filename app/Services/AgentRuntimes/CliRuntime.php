@@ -168,7 +168,11 @@ abstract class CliRuntime implements AgentRuntime
 
     final public function run(Agent $agent, string $input, ?StepRun $step = null): string
     {
-        return $this->execute($agent, $input, null, [], persist: false, step: $step)['text'];
+        $result = $this->execute($agent, $input, null, [], persist: false, step: $step);
+        // What the step cost, kept on it so a run can be held to its budget.
+        $step && $step->update(['input' => [...(array) $step->input, 'usage' => $result['usage']]]);
+
+        return $result['text'];
     }
 
     final public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
