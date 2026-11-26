@@ -22,10 +22,14 @@ class FactoryWorkspacesPrune extends Command
             ->filter(fn (string $dir) => ctype_digit(basename($dir)) && ! in_array(basename($dir), $known, true))
             ->values();
 
-        // A run's copy is kept for 14 days after the run finished, so its change can still be looked at. One whose run is gone
-        // goes too. Only folders named by a run id inside a factory's folder of run copies are considered.
+        // A run's copy is kept for 14 days after the run finished, so its change can still be looked at, and for as long as its
+        // change set waits for review. One whose run is gone goes too. Only folders named by a run id inside a factory's folder
+        // of run copies are considered.
         $runsBase = WorkingCopy::base().'/runs';
-        $keep = WorkflowRun::query()->where(fn ($q) => $q->whereNull('finished_at')->orWhere('finished_at', '>', now()->subDays(14)))->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $keep = WorkflowRun::query()
+            ->where(fn ($q) => $q->whereNull('finished_at')->orWhere('finished_at', '>', now()->subDays(14))
+                ->orWhereHas('changeSet', fn ($set) => $set->where('status', 'pending_review')))
+            ->pluck('id')->map(fn ($id) => (string) $id)->all();
         $runs = collect(File::isDirectory($runsBase) ? File::directories($runsBase) : [])
             ->filter(fn (string $dir) => ctype_digit(basename($dir)))
             ->flatMap(fn (string $dir) => File::directories($dir))

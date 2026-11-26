@@ -152,6 +152,22 @@ test('a run copy is removed only from its own folder, and old ones are pruned', 
     expect(WorkingCopy::forRun($fresh)->destroy())->toBeTrue()->and(is_dir(WorkingCopy::forRun($fresh)->root))->toBeFalse();
 });
 
+test('an old run copy whose change set still waits for review is kept, and goes once it is decided', function () {
+    [, $factory] = devTeam();
+    $run = pipelineRun($factory);
+    $copy = WorkingCopy::forRun($run);
+    $copy->prepare();
+    $run->update(['status' => 'completed', 'finished_at' => now()->subDays(15)]);
+    $set = $run->changeSet()->create(['factory_id' => $factory->id, 'work_item_id' => $run->work_item_id, 'base_commit' => str_repeat('a', 40), 'branch' => 'factory/wi-'.$run->work_item_id]);
+
+    $this->artisan('factory:workspaces:prune')->assertSuccessful();
+    expect(is_dir($copy->root))->toBeTrue();
+
+    $set->update(['status' => 'rejected', 'decided_at' => now()]);
+    $this->artisan('factory:workspaces:prune')->assertSuccessful();
+    expect(is_dir($copy->root))->toBeFalse();
+});
+
 test('a pipeline step offers and allows only its duty\'s tools, and never bash', function () {
     [, $factory] = devTeam();
     $developer = $factory->agents()->where('duty', 'developer')->first();
