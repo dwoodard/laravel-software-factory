@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { Link, router } from '@inertiajs/vue3';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { toast } from 'vue-sonner';
-import { Badge } from '@/components/ui/badge';
-import MarkdownContent from '@/components/factory/MarkdownContent.vue';
-import WorkItemReview from '@/components/factory/WorkItemReview.vue';
-import WorkItemSpec from '@/components/factory/WorkItemSpec.vue';
-import { Button } from '@/components/ui/button';
-import { confirmAction } from '@/composables/useConfirm';
-import { ago } from '@/lib/time';
-import { buildFrameHtml, isFrameEscape, parseFrameMessage } from '@/lib/frame';
-import { plainTitle } from '@/lib/markdown';
+import { Link, router } from "@inertiajs/vue3";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { toast } from "vue-sonner";
+import { Badge } from "@/components/ui/badge";
+import MarkdownContent from "@/components/factory/MarkdownContent.vue";
+import WorkItemReview from "@/components/factory/WorkItemReview.vue";
+import WorkItemSpec from "@/components/factory/WorkItemSpec.vue";
+import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/composables/useConfirm";
+import { ago } from "@/lib/time";
+import { buildFrameHtml, isFrameEscape, parseFrameMessage } from "@/lib/frame";
+import { plainTitle } from "@/lib/markdown";
 import type {
     AgentSummary,
     FactorySummary,
@@ -19,7 +19,7 @@ import type {
     SelectedItem,
     TeamMember,
     WorkItemSummary,
-} from '@/types/factory';
+} from "@/types/factory";
 
 const props = defineProps<{
     base: string;
@@ -37,30 +37,30 @@ const props = defineProps<{
 
 // Starters for a factory with nothing in it yet. Each is a message the open agent can act on with the tools it has.
 const starters = computed(() => {
-    const members = (props.team ?? []).filter((m) => m.role !== 'lead');
-    if (props.agent?.role !== 'lead') {
+    const members = (props.team ?? []).filter((m) => m.role !== "lead");
+    if (props.agent?.role !== "lead") {
         return [
-            'What is your focus?',
-            'Write a page that maps this codebase: main folders, languages and entry points',
-            'List the pages you have written and say what each is for',
+            "What is your focus?",
+            "Write a page that maps this codebase: main folders, languages and entry points",
+            "List the pages you have written and say what each is for",
         ];
     }
     if (!members.length) {
         return [
-            'Look at this project and suggest three team members with a lane each',
-            'Add an inspector who reads this project and explains what is there',
+            "Look at this project and suggest three team members with a lane each",
+            "Add an inspector who reads this project and explains what is there",
         ];
     }
 
-    if (props.factory.template === 'dev-team') {
+    if (props.factory.template === "dev-team") {
         return [
-            'Read this project and propose the three most useful things to work on next',
-            'Ask the Developer to make one small improvement you suggest, then the Tester to run the tests and the Reviewer to review it',
+            "Read this project and propose the three most useful things to work on next",
+            "Ask the Developer to make one small improvement you suggest, then the Tester to run the tests and the Reviewer to review it",
         ];
     }
 
     return [
-        'What can each member of the team do?',
+        "What can each member of the team do?",
         members.length > 1
             ? `Ask ${members[0].name} and ${members[1].name} for a one-page summary of their specialty`
             : `Ask ${members[0].name} for a one-page summary of its specialty`,
@@ -70,7 +70,7 @@ const pagesMade = computed(
     () => (props.team ?? []).find((m) => m.current)?.pages ?? 0,
 );
 const isEmpty = computed(() =>
-    props.agent?.role === 'lead' ? !props.rooms.length : pagesMade.value === 0,
+    props.agent?.role === "lead" ? !props.rooms.length : pagesMade.value === 0,
 );
 
 // A starter goes to the open conversation, or opens one and sends its first message.
@@ -79,7 +79,7 @@ const startWith = (message: string) => {
     const done = {
         preserveScroll: true,
         onError: (e: Record<string, string>) =>
-            toast.error(String(Object.values(e)[0] ?? 'Could not send that.')),
+            toast.error(String(Object.values(e)[0] ?? "Could not send that.")),
     };
     if (props.conversationId)
         router.post(
@@ -90,7 +90,7 @@ const startWith = (message: string) => {
     else router.post(`${props.base}/conversations`, { message }, done);
 };
 
-const emit = defineEmits<{ 'page-send': [message: string, pageId: number] }>();
+const emit = defineEmits<{ "page-send": [message: string, pageId: number] }>();
 
 const run = () => {
     if (props.item)
@@ -106,8 +106,8 @@ const dismiss = async () => {
     if (!props.item) return;
     const ok = await confirmAction({
         title: `Dismiss "${plainTitle(props.item.title)}"?`,
-        description: 'It leaves the list without being run.',
-        confirmLabel: 'Dismiss',
+        description: "It leaves the list without being run.",
+        confirmLabel: "Dismiss",
     });
     if (ok)
         router.post(
@@ -117,7 +117,7 @@ const dismiss = async () => {
                 preserveScroll: true,
                 onError: (e) =>
                     toast.error(
-                        e.dismiss ?? 'Could not dismiss this work item.',
+                        e.dismiss ?? "Could not dismiss this work item.",
                     ),
             },
         );
@@ -128,15 +128,15 @@ const removeItem = async () => {
     const ok = await confirmAction({
         title: `Delete "${plainTitle(props.item.title)}"?`,
         description:
-            'This permanently deletes the work item with its runs and results. It cannot be undone.',
-        confirmLabel: 'Delete work item',
+            "This permanently deletes the work item with its runs and results. It cannot be undone.",
+        confirmLabel: "Delete work item",
         destructive: true,
     });
     if (ok)
         router.delete(`${props.base}/work-items/${props.item.id}`, {
-            onSuccess: () => toast.success('Work item deleted.'),
+            onSuccess: () => toast.success("Work item deleted."),
             onError: (e) =>
-                toast.error(e.delete ?? 'Could not delete this work item.'),
+                toast.error(e.delete ?? "Could not delete this work item."),
         });
 };
 
@@ -152,10 +152,10 @@ const unchecked = computed(
 
 const frame = ref<HTMLIFrameElement>();
 const editing = ref(false);
-const draft = ref({ title: '', html: '' });
+const draft = ref({ title: "", html: "" });
 
 const doc = computed(() => {
-    if (!props.page || props.page.kind !== 'page') return null;
+    if (!props.page || props.page.kind !== "page") return null;
     const style = getComputedStyle(document.body);
     return buildFrameHtml(props.page.html, {
         fg: style.color,
@@ -169,10 +169,10 @@ function onMessage(e: MessageEvent) {
     if (!props.page || e.source !== frame.value?.contentWindow) return;
     if (isFrameEscape(e.data)) return frame.value?.blur();
     const message = parseFrameMessage(e.data);
-    if (message) emit('page-send', message, props.page.id);
+    if (message) emit("page-send", message, props.page.id);
 }
-onMounted(() => window.addEventListener('message', onMessage));
-onBeforeUnmount(() => window.removeEventListener('message', onMessage));
+onMounted(() => window.addEventListener("message", onMessage));
+onBeforeUnmount(() => window.removeEventListener("message", onMessage));
 
 const edit = () => {
     if (!props.page) return;
@@ -190,8 +190,8 @@ const remove = async () => {
     if (!props.page) return;
     const ok = await confirmAction({
         title: `Delete "${props.page.title}"?`,
-        description: 'This cannot be undone.',
-        confirmLabel: 'Delete',
+        description: "This cannot be undone.",
+        confirmLabel: "Delete",
         destructive: true,
     });
     if (ok) router.delete(`${props.base}/pages/${props.page.id}`);
@@ -202,7 +202,7 @@ const duration = (seconds: number) =>
         ? `${seconds} sec`
         : `${Math.floor(seconds / 60)} min ${seconds % 60} sec`;
 const time = (value: string | null) =>
-    value ? new Date(value).toLocaleString() : '';
+    value ? new Date(value).toLocaleString() : "";
 </script>
 
 <template>
@@ -240,7 +240,7 @@ const time = (value: string | null) =>
                         size="sm"
                         variant="outline"
                         @click="editing ? (editing = false) : edit()"
-                        >{{ editing ? 'Preview' : 'Edit' }}</Button
+                        >{{ editing ? "Preview" : "Edit" }}</Button
                     >
                     <Button size="sm" variant="ghost" @click="remove"
                         >Delete</Button
@@ -283,6 +283,11 @@ const time = (value: string | null) =>
                     <h2 class="text-lg font-semibold">
                         {{ plainTitle(item.title) }}
                     </h2>
+                    <span
+                        class="mr-2 font-mono text-xs text-muted-foreground"
+                        :title="`The number the CLI and the API use for this work item, as in factory spec ${item.id}`"
+                        >#{{ item.id }}</span
+                    >
                     <Badge variant="secondary" class="mt-1">{{
                         item.status
                     }}</Badge>
@@ -293,8 +298,8 @@ const time = (value: string | null) =>
                     >
                         created
                         {{
-                            ago(item.created_at) === 'now'
-                                ? 'just now'
+                            ago(item.created_at) === "now"
+                                ? "just now"
                                 : `${ago(item.created_at)} ago`
                         }}
                     </span>
@@ -370,7 +375,7 @@ const time = (value: string | null) =>
                             · run time {{ duration(s.seconds) }}</template
                         ><template v-if="s.runtime">
                             · {{ s.runtime }} ·
-                            {{ s.model ?? 'default model' }}</template
+                            {{ s.model ?? "default model" }}</template
                         >
                     </div>
                     <MarkdownContent
@@ -404,7 +409,7 @@ const time = (value: string | null) =>
                     <span class="text-muted-foreground"
                         >·
                         {{
-                            agent.role === 'lead' ? 'team lead' : agent.handle
+                            agent.role === "lead" ? "team lead" : agent.handle
                         }}</span
                     >
                 </dd>
@@ -428,15 +433,15 @@ const time = (value: string | null) =>
             >
                 <h3 class="text-base font-semibold">
                     {{
-                        agent.role === 'lead'
+                        agent.role === "lead"
                             ? `Ask ${agent.name} to get the team working.`
-                            : 'No pages yet'
+                            : "No pages yet"
                     }}
                 </h3>
                 <p class="mt-2 text-sm text-muted-foreground">
                     {{
-                        agent.role === 'lead'
-                            ? 'The lead passes work to the members in team conversations. Each one shows up in the list on the left.'
+                        agent.role === "lead"
+                            ? "The lead passes work to the members in team conversations. Each one shows up in the list on the left."
                             : agent.lane
                               ? `${agent.name} has made no pages yet. Its pages show up here and on its team card.`
                               : `${agent.name} is a blank member with no lane yet. Ask it what it should own, or give it a lane in Settings.`
@@ -457,7 +462,7 @@ const time = (value: string | null) =>
             </div>
             <p class="mt-8 text-sm text-muted-foreground">
                 Select a work item on the left, or talk to
-                {{ agent?.name ?? 'the agent' }} on the right. Press ` to switch
+                {{ agent?.name ?? "the agent" }} on the right. Press ` to switch
                 agents.
             </p>
         </div>
