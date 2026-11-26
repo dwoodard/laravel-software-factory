@@ -7,6 +7,7 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\StepRun;
 use App\Models\User;
+use App\Pipeline\PipelineTools;
 use App\Services\AgentToolServer;
 use App\Services\ImageUploads;
 use App\Tools\FactoryTool;
@@ -37,10 +38,16 @@ abstract class CliRuntime implements AgentRuntime
     /** The agent's own instructions, then what it is and is not able to do here. */
     final protected function instructions(Agent $agent): string
     {
+        $tools = $this->toolsFor($agent, $this->step);
+        // A pipeline step is told only its own prompt: its task, with its duty's tools, is in the message. Team and
+        // conversation rules are about tools it does not have there.
+        if (PipelineTools::duty($this->step) !== null) {
+            return trim(trim((string) $agent->instructions)."\n\n".($tools === [] ? self::NOTE : self::NOTE_WITH_TOOLS));
+        }
+
         // A member is told its lane. The lead's team rules are about tools a CLI agent does not have, so it gets none here: it is told who is on the team with each message (see withTeam).
         $team = $agent->exists && ! $agent->isLead() ? "\n\n".$agent->teamRules() : '';
 
-        $tools = $this->toolsFor($agent);
         // A lead with its team tools is told how to run the team, as on the factory agent.
         if ($agent->exists && $agent->isLead() && isset($tools['update_team_member'])) {
             $team = "\n\n".$agent->teamRules();
@@ -62,7 +69,11 @@ abstract class CliRuntime implements AgentRuntime
      */
     final protected function withTeam(Agent $agent, string $message): string
     {
-        $tools = $this->toolsFor($agent);
+        $tools = $this->toolsFor($agent, $this->step);
+        // A pipeline step's message is complete as it is.
+        if (PipelineTools::duty($this->step) !== null) {
+            return $tools === [] ? $message : 'You have factory tools in this step: '.implode(', ', array_keys($tools)).". Their names start with mcp__factory__.\n\n".$message;
+        }
         $notes = [];
         // A conversation that began before the agent had tools was told it has none, and still believes it.
         $tools !== [] && $notes[] = 'You have factory tools in this turn, whatever you were told earlier: '.implode(', ', array_keys($tools)).'. Their names start with mcp__factory__.';
@@ -80,10 +91,13 @@ abstract class CliRuntime implements AgentRuntime
      *
      * @return array<string, FactoryTool>
      */
-    protected function toolsFor(Agent $agent): array
+    protected function toolsFor(Agent $agent, ?StepRun $step = null): array
     {
         return [];
     }
+
+    /** The workflow step the turn in progress belongs to, if any. */
+    protected ?StepRun $step = null;
 
     /** The token of the grant for the turn in progress, for a subclass that starts its CLI with the tool server. */
     protected ?string $toolToken = null;
@@ -189,9 +203,10 @@ abstract class CliRuntime implements AgentRuntime
         $workspace = $step ? WorkingCopy::reader($agent->factoryInstance, $step) : Workspace::for($agent->factoryInstance->project);
         $directory = $workspace->exists() ? $workspace->root : $this->emptyDirectory();
 
+        $this->step = $step;
         $seconds = (int) config("factory.{$this->configKey()}.timeout_seconds");
         // The agent's factory tools are open for this turn only, and closed again however it ends.
-        $this->toolToken = $this->toolsFor($agent) === [] ? null : AgentToolServer::grant($agent, $conversation, $user, $step, $seconds + 60);
+        $this->toolToken = $this->toolsFor($agent, $step) === [] ? null : AgentToolServer::grant($agent, $conversation, $user, $step, $seconds + 60);
 
         try {
             $process = Process::path($directory)->env($this->environment())->timeout((int) config("factory.{$this->configKey()}.timeout_seconds"))
@@ -201,6 +216,7 @@ abstract class CliRuntime implements AgentRuntime
         } finally {
             $this->toolToken && AgentToolServer::revoke($this->toolToken);
             $this->toolToken = null;
+            $this->step = null;
             $this->afterTurn();
         }
 

@@ -7,6 +7,7 @@ use App\Models\WorkflowRun;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Services\AgentToolServer;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -133,4 +134,48 @@ test('a run copy is removed only from its own folder, and old ones are pruned', 
     expect(is_dir($copy->root))->toBeFalse()->and(is_dir(WorkingCopy::forRun($fresh)->root))->toBeTrue();
 
     expect(WorkingCopy::forRun($fresh)->destroy())->toBeTrue()->and(is_dir(WorkingCopy::forRun($fresh)->root))->toBeFalse();
+});
+
+test('a pipeline step offers and allows only its duty\'s tools, and never bash', function () {
+    [, $factory] = devTeam();
+    $developer = $factory->agents()->where('duty', 'developer')->first();
+    $run = pipelineRun($factory);
+    $step = $run->steps()->first();
+    $step->update(['input' => ['duty' => 'developer']]);
+    $context = new ToolContext($factory, $developer, stepRun: $step);
+    $call = fn (string $tool, array $input = []) => app(ToolExecutor::class)->execute(ToolRegistry::find($tool), $context, $input);
+
+    // The developer has bash and the page tools switched on, but a step does not offer them.
+    expect($developer->tools()->wherePivot('enabled', true)->pluck('name')->all())->toContain('bash', 'write_page', 'delegate_task');
+    $offered = array_keys(AgentToolServer::toolsFor($developer, $step));
+    expect($offered)->toContain('edit_file', 'write_file', 'run_check', 'show_diff', 'get_work_item')->not->toContain('bash', 'write_page', 'delegate_task', 'team_send', 'create_cron_job', 'ask_person');
+
+    expect($call('bash', ['command' => 'echo hi'])['error'])->toContain('not enabled')
+        ->and($call('write_page', ['title' => 'x', 'html' => 'x'])['error'])->toContain('not enabled')
+        ->and($call('write_file', ['path' => 'new.txt', 'content' => "hello\n"]))->toHaveKey('path');
+
+    // Outside a pipeline step the same agent keeps its tools.
+    expect(array_keys(AgentToolServer::toolsFor($developer)))->toContain('bash', 'write_page');
+});
+
+test('show_diff shows a run\'s change since its base commit, new files included and secrets left out', function () {
+    [, $factory] = devTeam();
+    $developer = $factory->agents()->where('duty', 'developer')->first();
+    $run = pipelineRun($factory);
+    $copy = WorkingCopy::forRun($run);
+    $copy->prepare();
+    $run->update(['base_commit' => $copy->head()]);
+    $step = $run->steps()->first();
+    $step->update(['input' => ['duty' => 'developer']]);
+    $context = new ToolContext($factory, $developer, stepRun: $step);
+    $call = fn (string $tool, array $input = []) => app(ToolExecutor::class)->execute(ToolRegistry::find($tool), $context, $input);
+
+    $call('edit_file', ['path' => 'app/Greeter.php', 'old_text' => "return 'hello';", 'new_text' => "return 'hello there';"]);
+    $call('write_file', ['path' => 'docs/new.md', 'content' => "# New\n"]);
+    file_put_contents($copy->root.'/keys/new.pem', "SECRET\n");
+
+    $diff = $call('show_diff');
+    expect(array_column($diff['files'], 'path'))->toEqualCanonicalizing(['app/Greeter.php', 'docs/new.md'])
+        ->and($diff['diff'])->toContain("+        return 'hello there';")->toContain('+# New')->not->toContain('SECRET')
+        ->and($diff['insertions'])->toBe(2)->and($diff['deletions'])->toBe(1)->and($diff['base'])->toBe($run->base_commit);
 });

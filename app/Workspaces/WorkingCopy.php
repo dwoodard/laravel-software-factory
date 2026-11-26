@@ -193,6 +193,49 @@ final class WorkingCopy
         return ['exit_code' => $result->exitCode(), 'output' => $output, 'truncated' => $truncated, 'timed_out' => false];
     }
 
+    /**
+     * What changed in the copy since a commit, new files included: each file with its added and removed lines, and the
+     * unified diff cut at a length a model can read. Files that usually hold secrets are left out.
+     *
+     * @return array{base: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int, diff: string, truncated: bool}
+     */
+    public function diff(?string $base = null, int $maxChars = self::MAX_OUTPUT_CHARS): array
+    {
+        $this->prepare();
+        $base ??= 'HEAD';
+        // New files are told to git without staging their content, so the diff shows them.
+        $this->git(['add', '--all', '--intent-to-add'], $this->root);
+
+        $files = [];
+        foreach (explode("\n", trim($this->git(['diff', '--numstat', $base, '--'], $this->root))) as $line) {
+            if ($line === '' || count($parts = explode("\t", $line, 3)) < 3 || $this->isDenied($parts[2])) {
+                continue;
+            }
+            $files[] = ['path' => $parts[2], 'insertions' => $parts[0] === '-' ? 0 : (int) $parts[0], 'deletions' => $parts[1] === '-' ? 0 : (int) $parts[1]];
+        }
+
+        $diff = $files === [] ? '' : $this->git(['diff', $base, '--', ...array_column($files, 'path')], $this->root);
+        $truncated = mb_strlen($diff) > $maxChars;
+
+        return [
+            'base' => $base, 'files' => $files,
+            'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions')),
+            'diff' => $truncated ? mb_substr($diff, 0, $maxChars)."\n[diff cut: ".count($files).' files changed, see the list]' : $diff, 'truncated' => $truncated,
+        ];
+    }
+
+    private function isDenied(string $path): bool
+    {
+        $name = basename($path);
+        foreach (self::DENIED_NAMES as $pattern) {
+            if (fnmatch($pattern, $name) && ! in_array($name, ['.env.example', '.env.sample', '.env.dist'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** What has changed in the copy since it was made, for a person deciding whether to take it. */
     public function status(): string
     {

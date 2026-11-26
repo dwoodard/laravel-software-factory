@@ -5,6 +5,7 @@ namespace App\Agents;
 use App\Models\Agent as AgentRecord;
 use App\Models\Conversation;
 use App\Models\Preference;
+use App\Pipeline\PipelineTools;
 use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
 use App\Tools\ToolContext;
@@ -98,6 +99,9 @@ class FactoryAgent implements Agent, Conversational, HasTools
         if ($run = $this->context->subagentRun) {
             $names = $names->intersect($run->tools);
         }
+        // A pipeline step is only offered its duty's tools.
+        $step = $this->context->stepRun;
+        $names = $names->filter(fn (string $name) => PipelineTools::allows($name, $step));
         $executor = app(ToolExecutor::class);
 
         return array_values($names->map(fn (string $name) => ToolRegistry::find($name))->filter()

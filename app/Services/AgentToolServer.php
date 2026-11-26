@@ -6,6 +6,7 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\StepRun;
 use App\Models\User;
+use App\Pipeline\PipelineTools;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
@@ -35,14 +36,15 @@ final class AgentToolServer
      *
      * @return array<string, FactoryTool> keyed by name
      */
-    public static function toolsFor(Agent $agent): array
+    public static function toolsFor(Agent $agent, ?StepRun $step = null): array
     {
         if (! $agent->exists) {
             return [];
         }
         $names = $agent->tools()->wherePivot('enabled', true)->where('approved', true)->whereNotIn('name', self::OWN)->pluck('name');
 
-        return array_intersect_key(ToolRegistry::all(), $names->flip()->all());
+        // A pipeline step is only offered its duty's tools.
+        return PipelineTools::narrow(array_intersect_key(ToolRegistry::all(), $names->flip()->all()), $step);
     }
 
     /** Open a grant for one turn. The token is what the tool server is started with. */
@@ -109,7 +111,7 @@ final class AgentToolServer
             return $fail(-32001, 'This turn is over, so its factory tools are closed.');
         }
 
-        $tools = self::toolsFor($context->agent);
+        $tools = self::toolsFor($context->agent, $context->stepRun);
 
         if ($method === 'tools/list') {
             return $reply(['tools' => array_values(array_map(fn (FactoryTool $tool) => [

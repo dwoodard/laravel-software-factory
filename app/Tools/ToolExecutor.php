@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\SubagentRun;
 use App\Models\ToolCall;
 use App\Operations\ApprovalRequired;
+use App\Pipeline\PipelineTools;
 use App\Services\Activity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -101,6 +102,10 @@ class ToolExecutor
     {
         // A subagent only gets the tools it was handed, even if its parent has more.
         if ($context->subagentRun && ! in_array($tool::name(), $context->subagentRun->tools, true)) {
+            return false;
+        }
+        // A pipeline step only gets its duty's tools, and never bash.
+        if (! PipelineTools::allows($tool::name(), $context->stepRun)) {
             return false;
         }
 

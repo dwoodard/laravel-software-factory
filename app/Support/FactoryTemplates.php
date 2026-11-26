@@ -52,7 +52,7 @@ TXT;
                 'members' => [
                     ['name' => 'Developer', 'lane' => "Makes the changes the lead hands over, in the factory's own copy of the project.", 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => $coding, 'duty' => 'developer'],
                     ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => $coding, 'duty' => 'tester'],
-                    ['preset' => 'code-review', 'duty' => 'reviewer'],
+                    ['preset' => 'code-review', 'duty' => 'reviewer', 'tools' => ['judge_criterion']],
                 ],
             ],
         ];

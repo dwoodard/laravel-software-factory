@@ -75,6 +75,21 @@ return [
             'prompt' => 'Catch up on the team. Call team_read to see the conversations you are in and what you have not read. Act only on what needs you: answer the person, unblock a member, or ask the person with ask_person when only they can decide. Do not start new work. When nothing needs you, answer "Nothing new." and end your turn.',
         ],
     ],
+    // The coding pipeline a ready work item runs: plan, implement, verify, test, review, package.
+    'pipeline' => [
+        // How many implement rounds a run gets. After the last one it packages what it has for a person to see.
+        'max_rounds' => (int) env('FACTORY_PIPELINE_MAX_ROUNDS', 3),
+        // A change set bigger than this many changed lines is still packaged, but flagged as too large to review.
+        'max_diff_lines' => (int) env('FACTORY_PIPELINE_MAX_DIFF_LINES', 2000),
+        // The tools each duty may use in a step, narrowed further to what the agent has switched on. bash is never offered,
+        // and no step gets team, cron, settings, preference, page-delete or subagent tools. Only the planner may ask a person.
+        'tools' => [
+            'planner' => ['list_files', 'read_file', 'search_files', 'get_work_item', 'list_checks', 'list_pages', 'read_page', 'ask_person'],
+            'developer' => ['list_files', 'read_file', 'search_files', 'get_work_item', 'list_checks', 'edit_file', 'write_file', 'run_check', 'show_diff'],
+            'tester' => ['list_files', 'read_file', 'search_files', 'get_work_item', 'list_checks', 'edit_file', 'write_file', 'run_check', 'show_diff'],
+            'reviewer' => ['list_files', 'read_file', 'search_files', 'get_work_item', 'list_checks', 'show_diff', 'judge_criterion'],
+        ],
+    ],
     // How many questions one agent may have waiting for a person at once, so an agent that loops cannot flood the person.
     'decisions' => [
         'max_pending_per_agent' => (int) env('FACTORY_DECISIONS_MAX_PENDING', 5),

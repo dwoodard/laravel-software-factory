@@ -46,6 +46,7 @@ const SAY: Record<string, Say> = {
         c.length > 1 ? `Read work items ×${c.length}` : 'Read a work item',
     judge_criterion: (_i, c) =>
         `Judged ${count(c.length, 'criterion', 'criteria')}`,
+    show_diff: () => 'Looked at the diff',
     list_cron_jobs: () => 'Listed scheduled jobs',
     create_cron_job: (i) => `Scheduled ${count(i, 'job')}`,
     delete_cron_job: (i) => `Removed ${count(i, 'scheduled job')}`,

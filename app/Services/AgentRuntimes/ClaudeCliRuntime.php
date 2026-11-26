@@ -3,6 +3,7 @@
 namespace App\Services\AgentRuntimes;
 
 use App\Models\Agent;
+use App\Models\StepRun;
 use App\Services\AgentToolServer;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -60,9 +61,9 @@ final class ClaudeCliRuntime extends CliRuntime
     }
 
     /** The Claude CLI can be started with a tool server, so its agents get the factory tools switched on for them. */
-    protected function toolsFor(Agent $agent): array
+    protected function toolsFor(Agent $agent, ?StepRun $step = null): array
     {
-        return AgentToolServer::toolsFor($agent);
+        return AgentToolServer::toolsFor($agent, $step);
     }
 
     /** @var list<string> */

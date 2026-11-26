@@ -226,6 +226,7 @@ final class MessagePresenter
             'draft_spec' => 'spec drafted for #'.data_get($r, 'work_item.id').' with '.$plural(count((array) data_get($r, 'work_item.criteria', [])), 'criterion'),
             'get_work_item' => '#'.data_get($r, 'work_item.id').' '.data_get($r, 'work_item.title').' (spec '.data_get($r, 'work_item.spec_status').')',
             'judge_criterion' => 'criterion '.data_get($r, 'criterion.id').' '.data_get($r, 'criterion.status'),
+            'show_diff' => $plural($n('files'), 'file').' changed, +'.$s('insertions').' -'.$s('deletions'),
             'list_checks' => $plural($n('checks'), 'check'),
             'run_check' => $s('check').' exit '.($r['exit_code'] ?? 'none').(! empty($r['timed_out']) ? ' (timed out)' : ''),
             'interrupt_member' => $n('stopped') ? 'stopped '.$s('member') : $s('member').' was not answering',
