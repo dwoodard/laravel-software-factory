@@ -14,6 +14,7 @@ use App\Operations\OperationException;
 use App\Pipeline\PipelineRunner;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentToolServer;
+use App\Services\Recovery;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -433,4 +434,72 @@ test('retry with a note sets the change aside and starts a new run that sees the
         ->and($item->refresh()->runs()->count())->toBe(2)
         ->and($item->changeSets()->latest('id')->first()->status)->toBe('pending_review')
         ->and($runtime->prompts['plan'])->toContain('Also greet by name.');
+});
+
+test('a run over its time limit is packaged as it stands, with the limit recorded', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => function (Agent $agent, StepRun $step) {
+            app(ToolExecutor::class)->execute(ToolRegistry::find('edit_file'), new ToolContext($agent->factoryInstance, $agent, stepRun: $step), greet('hello', 'hi')[1]);
+            // The developer took so long that the run is over its limit when this step ends.
+            $step->workflowRun->update(['started_at' => now()->subSeconds(config('factory.run_timeout_seconds') + 10)]);
+
+            return 'Slow work.';
+        },
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect($run->status)->toBe('completed_with_failures')->and(data_get($run->definition, 'limit'))->toBe('time')
+        ->and($run->steps()->orderBy('id')->pluck('step_key')->all())->toBe(['prepare', 'plan', 'implement-1', 'package'])
+        ->and(collect($run->changeSet->criteria_summary)->firstWhere('kind', 'limit')['detail'])->toContain('time limit');
+});
+
+test('a step that runs out of tool calls is refused the next one, and told on its last', function () {
+    config(['factory.pipeline.max_tool_calls_per_step' => 2]);
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $runtime = scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [['show_diff'], greet('hello', 'hello there'), ['show_diff']]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+
+    app(StartWorkItemRun::class)->handle($item, $owner);
+
+    [$first, $second, $third] = $runtime->results['implement-1'];
+    expect($first)->not->toHaveKey('note')->and($second['note'])->toContain('last tool call')->and($third['error'])->toContain('used all 2');
+});
+
+test('reconcile picks up a code-change run whose steps stopped moving, and fails one whose step keeps dying', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    scripted(['plan' => function () {
+        throw new RuntimeException('Worker died.');
+    }]);
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+    // As a worker that died would leave it: the run running, its step running, nothing touched for a while.
+    $run->update(['status' => 'running', 'finished_at' => null]);
+    $run->steps()->where('step_key', 'plan')->update(['status' => 'running', 'updated_at' => now()->subHour()]);
+    $run->steps()->update(['updated_at' => now()->subHour()]);
+
+    $resumed = scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+    expect(app(Recovery::class)->run()['resumed'])->toBe(1)
+        ->and($run->refresh()->status)->toBe('completed')->and($resumed->prompts['plan'])->toContain('interrupted');
+
+    // A step tried three times fails the run instead of going round again.
+    $other = $factory->workItems()->create(['title' => 'x', 'spec_status' => 'ready']);
+    $stuck = $other->runs()->create(['status' => 'running', 'started_at' => now()->subHour(), 'definition' => ['job' => 'code-change']]);
+    $stuck->steps()->create(['step_key' => 'prepare', 'type' => 'system', 'status' => 'running', 'attempts' => 3]);
+    $stuck->steps()->update(['updated_at' => now()->subHour()]);
+    app(Recovery::class)->run();
+    expect($stuck->refresh()->status)->toBe('failed')->and($other->refresh()->status)->toBe('failed');
 });

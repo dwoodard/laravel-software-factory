@@ -21,18 +21,53 @@ final class PipelineRunner
 
     public function __construct(private AgentRuntimeRegistry $runtimes, private CodeChangeJob $job) {}
 
-    /** @return string how the run ended: completed, completed_with_failures or no_change */
+    /** Run every step to the end, in this process. The queue runs one step per job instead (ContinuePipelineRun). */
     public function run(WorkflowRun $run): string
     {
         for ($i = 0; $i < self::MAX_STEPS; $i++) {
-            $next = $this->job->next($run);
-            if (isset($next['done'])) {
-                return $next['done'];
+            if (($outcome = $this->advance($run)) !== null) {
+                return $outcome;
             }
-            $this->step($run, $next);
         }
 
         throw new RuntimeException('The run took more steps than any run should, so it was stopped.');
+    }
+
+    /**
+     * Run the next step. Returns how the run ended once it has, or null when there is more to do. A run over its time
+     * limit goes straight to package, so a person sees what it has, and the limit it hit is recorded on the run.
+     */
+    public function advance(WorkflowRun $run): ?string
+    {
+        if ($run->steps()->count() >= self::MAX_STEPS) {
+            throw new RuntimeException('The run took more steps than any run should, so it was stopped.');
+        }
+
+        $next = $this->job->next($run);
+        if (isset($next['done'])) {
+            return $next['done'];
+        }
+
+        if ($next['name'] !== 'package' && ($limit = $this->limitHit($run)) !== null) {
+            if ($run->base_commit === null) {
+                throw new RuntimeException("The run hit its {$limit} limit before its copy was ready.");
+            }
+            $run->update(['definition' => [...(array) $run->definition, 'limit' => $limit]]);
+            Activity::record($run->workItem->factoryInstance, 'pipeline.limit', "Run {$run->id} hit its {$limit} limit, so it is packaged as it is", null, "work-item:{$run->work_item_id}");
+            $next = ['key' => 'package', 'name' => 'package', 'round' => $next['round'], 'duty' => null];
+        }
+
+        $this->step($run, $next);
+
+        return null;
+    }
+
+    /** Which of the run's limits it is over, if any: its time. */
+    private function limitHit(WorkflowRun $run): ?string
+    {
+        $limit = (int) config('factory.run_timeout_seconds');
+
+        return $run->started_at && $limit > 0 && $run->started_at->diffInSeconds(now()) > $limit ? 'time' : null;
     }
 
     /** @param  array{key: string, name: string, round: int, duty: ?string}  $next */

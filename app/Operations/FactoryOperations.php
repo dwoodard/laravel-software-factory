@@ -1448,6 +1448,10 @@ final class FactoryOperations
                 'detail' => trim(($outOfScope ? 'Outside the scope: '.implode(', ', $outOfScope)."\n" : '').($secrets ? 'Left out because they usually hold secrets: '.implode(', ', $secrets) : ''))];
         }
 
+        if ($limit = data_get($run->definition, 'limit')) {
+            $criteria[] = ['position' => count($criteria) + 1, 'text' => 'The run finished within its limits', 'kind' => 'limit', 'status' => 'fail', 'detail' => "Stopped by its {$limit} limit before it finished, so this is the change as it stood."];
+        }
+
         $review = $run->steps()->where('status', 'completed')->where('step_key', 'like', 'review%')->orderByDesc('id')->first();
         $mustFix = $review ? (array) data_get($review->output, 'must_fix', []) : [];
         $failed = collect($criteria)->contains(fn (array $c) => $c['status'] === 'fail') || $mustFix !== [];

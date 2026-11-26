@@ -43,11 +43,20 @@ class ToolExecutor
             return $this->finish($context, $name, 'denied', $input, null, 'This tool is not enabled for this agent.', $started);
         }
 
+        // A pipeline step has a budget of tool calls, counted on the server, so a model that loops stops.
+        $budget = (int) config('factory.pipeline.max_tool_calls_per_step');
+        $used = $context->stepRun && $budget > 0 ? ToolCall::query()->where('step_run_id', $context->stepRun->id)->where('status', '!=', 'denied')->count() : 0;
+        if ($context->stepRun && $budget > 0 && $used >= $budget) {
+            return $this->finish($context, $name, 'denied', $input, null, "This step has used all {$budget} of its tool calls. Call no more tools: say in your answer what you did and what is left.", $started);
+        }
+
         // Written before the tool starts, so a worker that dies mid-call leaves a record that recovery can settle.
         $call = $this->begin($context, $name, $input);
 
         try {
             $result = $tool->handle($context, ToolRegistry::validate($tool, $input));
+            // The last call a step may make says so, while there is still a turn to wrap up in.
+            $context->stepRun && $budget > 0 && $used + 1 === $budget && $result['note'] = "That was this step's last tool call. Finish now: say what you did and what is left.";
 
             return $this->finish($context, $name, 'completed', $input, $result, null, $started, $call);
         } catch (ApprovalRequired $e) {

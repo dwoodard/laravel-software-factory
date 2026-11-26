@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\ContinuePipelineRun;
 use App\Jobs\ExecuteWorkflowRun;
 use App\Jobs\RunSubagent;
 use App\Models\Conversation;
@@ -10,6 +11,8 @@ use App\Models\SubagentRun;
 use App\Models\ToolCall;
 use App\Models\WorkflowRun;
 use App\Operations\TeamRooms;
+use App\Pipeline\CodeChangeJob;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Ai\Models\ConversationMessage;
 
@@ -27,12 +30,21 @@ class Recovery
 {
     public const MESSAGE = 'Interrupted: the worker stopped before this finished.';
 
-    /** @return array{completed: int, failed: int, requeued: int, turns_recovered: int, turns_failed: int, subagents_failed: int, tool_calls_failed: int} */
+    /** @return array{completed: int, failed: int, requeued: int, resumed: int, turns_recovered: int, turns_failed: int, subagents_failed: int, tool_calls_failed: int} */
     public function run(): array
     {
-        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'turns_recovered' => 0, 'turns_failed' => 0, 'subagents_failed' => 0, 'tool_calls_failed' => 0];
+        $result = ['completed' => 0, 'failed' => 0, 'requeued' => 0, 'resumed' => 0, 'turns_recovered' => 0, 'turns_failed' => 0, 'subagents_failed' => 0, 'tool_calls_failed' => 0];
 
-        $staleRuns = WorkflowRun::query()->where('status', 'running')
+        // A code-change run is judged by its latest step, not its start: a long run is fine as long as its steps move.
+        foreach (WorkflowRun::query()->where('status', 'running')->where('definition', 'like', '%'.CodeChangeJob::KEY.'%')->get() as $run) {
+            match ($this->resumePipeline($run)) {
+                'resumed' => $result['resumed']++,
+                'failed' => $result['failed']++,
+                default => null,
+            };
+        }
+
+        $staleRuns = WorkflowRun::query()->where('status', 'running')->where(fn ($q) => $q->whereNull('definition')->orWhere('definition', 'not like', '%'.CodeChangeJob::KEY.'%'))
             ->where('started_at', '<', now()->subSeconds(config('factory.stale_after_seconds')))->pluck('id');
 
         foreach ($staleRuns as $id) {
@@ -109,6 +121,37 @@ class Recovery
         }
 
         return $failed;
+    }
+
+    /**
+     * A code-change run whose steps stopped moving is carried on from its unfinished step, by a new job. A step that has
+     * already been tried three times fails the run instead, so a step that always kills its worker does not loop.
+     *
+     * @return 'resumed'|'failed'|null null when the run is still moving
+     */
+    public function resumePipeline(WorkflowRun $run): ?string
+    {
+        $latest = $run->steps()->max('updated_at');
+        $moved = $latest ? Carbon::parse($latest) : $run->started_at;
+        if ($moved && $moved->gt(now()->subSeconds(config('factory.stale_after_seconds')))) {
+            return null;
+        }
+
+        $stuck = $run->steps()->where('status', 'running')->first();
+        if ($stuck && $stuck->attempts >= 3) {
+            StepRun::query()->whereKey($stuck->id)->update(['status' => 'failed', 'error' => self::MESSAGE.' It was tried three times.']);
+            $claimed = WorkflowRun::query()->whereKey($run->id)->where('status', 'running')->update(['status' => 'failed', 'finished_at' => now()]);
+            $claimed === 1 && $run->workItem()->update(['status' => 'failed']);
+
+            return $claimed === 1 ? 'failed' : null;
+        }
+
+        // Touched first, so the next reconcile does not queue it again while this job waits for a worker.
+        $stuck?->touch();
+        ContinuePipelineRun::dispatch($run->id);
+        Activity::record($run->workItem->factoryInstance, 'run.resumed', "Run {$run->id} stopped moving and was picked up again", null, "work-item:{$run->work_item_id}");
+
+        return 'resumed';
     }
 
     /** @return 'completed'|'failed'|null null when another process already settled it. */

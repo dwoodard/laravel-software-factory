@@ -15,7 +15,7 @@ class FactoryReconcile extends Command
     {
         $r = $recovery->run();
 
-        $this->info("Runs: {$r['completed']} completed, {$r['failed']} failed, {$r['requeued']} re-queued. Turns: {$r['turns_recovered']} recovered, {$r['turns_failed']} failed. Subagents: {$r['subagents_failed']} failed. Tool calls: {$r['tool_calls_failed']} failed.");
+        $this->info("Runs: {$r['completed']} completed, {$r['failed']} failed, {$r['requeued']} re-queued, {$r['resumed']} resumed. Turns: {$r['turns_recovered']} recovered, {$r['turns_failed']} failed. Subagents: {$r['subagents_failed']} failed. Tool calls: {$r['tool_calls_failed']} failed.");
 
         return self::SUCCESS;
     }

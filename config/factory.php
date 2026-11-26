@@ -81,6 +81,8 @@ return [
         'max_rounds' => (int) env('FACTORY_PIPELINE_MAX_ROUNDS', 3),
         // A change set bigger than this many changed lines is still packaged, but flagged as too large to review.
         'max_diff_lines' => (int) env('FACTORY_PIPELINE_MAX_DIFF_LINES', 2000),
+        // How many tool calls one agent step may make. The executor refuses the next one, so a model that loops stops.
+        'max_tool_calls_per_step' => (int) env('FACTORY_PIPELINE_MAX_TOOL_CALLS', 60),
         // The tools each duty may use in a step, narrowed further to what the agent has switched on. bash is never offered,
         // and no step gets team, cron, settings, preference, page-delete or subagent tools. Only the planner may ask a person.
         'tools' => [
