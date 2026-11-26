@@ -118,6 +118,32 @@ test('writing is confined to the working copy and never touches a secret file', 
         ->and(file_exists($outside))->toBeFalse()->and(file_exists(sys_get_temp_dir().'/planted.txt'))->toBeFalse();
 });
 
+test('show_diff gives a long diff in parts and one file on its own, and refuses a file that did not change', function () {
+    [, $factory] = codingFactory();
+    $long = implode("\n", array_map(fn (int $i) => "line {$i} ".str_repeat('x', 60), range(1, 300)))."\n";
+    code($factory, 'write_file', ['path' => 'docs/long.md', 'content' => $long]);
+    code($factory, 'write_file', ['path' => 'docs/short.md', 'content' => "short\n"]);
+
+    // Read in turns, the parts add up to the whole diff.
+    $parts = [];
+    $from = 0;
+    do {
+        $part = code($factory, 'show_diff', ['from' => $from]);
+        expect(array_column($part['files'], 'path'))->toEqualCanonicalizing(['docs/long.md', 'docs/short.md']);
+        $parts[] = $part['truncated'] ? (string) preg_replace('/\n\[diff cut at .*\]$/', '', $part['diff']) : $part['diff'];
+        $from = $part['next'];
+    } while ($from !== null && count($parts) < 20);
+    expect(count($parts))->toBeGreaterThan(1)->and(implode('', $parts))->toContain('+line 300 ')->toContain('+short');
+
+    // One file: only its diff, with the whole list.
+    $one = code($factory, 'show_diff', ['path' => 'docs/short.md']);
+    expect($one['diff'])->toContain('+short')->not->toContain('line 1 ')->and($one['truncated'])->toBeFalse()->and($one['files'])->toHaveCount(2);
+
+    expect(code($factory, 'show_diff', ['path' => 'README.md']))->toHaveKey('error')
+        ->and(code($factory, 'show_diff', ['path' => '../outside.txt']))->toHaveKey('error')
+        ->and(code($factory, 'show_diff', ['path' => '.env']))->toHaveKey('error');
+});
+
 test('each copy runs commands with a temporary folder of its own, so a cache there never crosses copies', function () {
     [, $a] = codingFactory();
     [, $b] = codingFactory();

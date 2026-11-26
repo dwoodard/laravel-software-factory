@@ -27,7 +27,7 @@ final class ShowDiff implements FactoryTool
 
     public function description(): string
     {
-        return 'Show what changed in the working copy, new files included: the files with lines added and removed, and the diff. In a run it is the change since the commit the run started from. A long diff is cut; the file list is always whole.';
+        return 'Show what changed in the working copy, new files included: the files with lines added and removed, and the diff. In a run it is the change since the commit the run started from. The file list is always whole. A long diff comes in parts: call again with the from it gives for the next part, or with path for one file.';
     }
 
     public function readOnly(): bool
@@ -38,13 +38,16 @@ final class ShowDiff implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return [
+            'path' => $schema->string()->description('Only this file\'s diff, as a path inside the project. The file list stays whole.'),
+            'from' => $schema->integer()->min(0)->description('Where in the diff to start, from the "from" a cut diff gave. Leave out for the start.'),
+        ];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return [];
+        return ['path' => 'sometimes|string|max:500', 'from' => 'sometimes|integer|min:0'];
     }
 
     /**
@@ -55,6 +58,6 @@ final class ShowDiff implements FactoryTool
     {
         $run = $context->stepRun?->workflowRun;
 
-        return WorkingCopy::forContext($context->factory, $context->stepRun)->diff($run?->base_commit);
+        return WorkingCopy::forContext($context->factory, $context->stepRun)->diff($run?->base_commit, path: isset($input['path']) ? (string) $input['path'] : null, from: (int) ($input['from'] ?? 0));
     }
 }

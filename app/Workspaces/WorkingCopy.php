@@ -199,11 +199,12 @@ final class WorkingCopy
 
     /**
      * What changed in the copy since a commit, new files included: each file with its added and removed lines, and the
-     * unified diff cut at a length a model can read. Files that usually hold secrets are left out.
+     * unified diff in parts a model can read. A path narrows the diff (not the file list) to one file, and $from is where in
+     * the diff a part starts, so a long diff is read in turns. Files that usually hold secrets are left out.
      *
-     * @return array{base: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int, diff: string, truncated: bool}
+     * @return array{base: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int, diff: string, truncated: bool, next: int|null}
      */
-    public function diff(?string $base = null, int $maxChars = self::MAX_OUTPUT_CHARS): array
+    public function diff(?string $base = null, int $maxChars = self::MAX_OUTPUT_CHARS, ?string $path = null, int $from = 0): array
     {
         $this->prepare();
         $base ??= 'HEAD';
@@ -218,13 +219,24 @@ final class WorkingCopy
             $files[] = ['path' => $parts[2], 'insertions' => $parts[0] === '-' ? 0 : (int) $parts[0], 'deletions' => $parts[1] === '-' ? 0 : (int) $parts[1]];
         }
 
-        $diff = $files === [] ? '' : $this->git(['diff', $base, '--', ...array_column($files, 'path')], $this->root);
-        $truncated = mb_strlen($diff) > $maxChars;
+        $paths = array_column($files, 'path');
+        if ($path !== null) {
+            $path = $this->relative($path);
+            in_array($path, $paths, true) || throw new OperationException('not_found', "{$path} has not changed. The changed files are in the list.");
+            $paths = [$path];
+        }
+
+        $diff = $paths === [] ? '' : $this->git(['diff', $base, '--', ...$paths], $this->root);
+        $total = mb_strlen($diff);
+        $from = max(0, min($from, $total));
+        $next = $from + $maxChars < $total ? $from + $maxChars : null;
+        $part = mb_substr($diff, $from, $maxChars);
 
         return [
             'base' => $base, 'files' => $files,
             'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions')),
-            'diff' => $truncated ? mb_substr($diff, 0, $maxChars)."\n[diff cut: ".count($files).' files changed, see the list]' : $diff, 'truncated' => $truncated,
+            'diff' => $next === null ? $part : $part."\n[diff cut at character {$next} of {$total}. For the rest, call again with from {$next}, or with path for one file.]",
+            'truncated' => $next !== null, 'next' => $next,
         ];
     }
 
