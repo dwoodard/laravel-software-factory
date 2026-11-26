@@ -82,14 +82,14 @@ test('the model list comes from the configured providers, with tool support for 
         '*/api/tags' => Http::response(['models' => [['name' => 'gemma3:4b'], ['name' => 'llama3.2:3b'], ['name' => 'glm-5.1:cloud'], ['name' => 'nomic-embed-text:latest']]]),
         '*/api/show' => fn ($request) => Http::response(['capabilities' => $request['model'] === 'llama3.2:3b' ? ['completion', 'tools'] : ['completion']]),
         '*/api/v0/models' => Http::response(['data' => []]),
-        'api.groq.com/*' => Http::response(['data' => [['id' => 'llama-3.3-70b-versatile'], ['id' => 'whisper-large-v3'], ['id' => 'openai/gpt-oss-20b']]]),
+        'api.groq.com/*' => Http::response(['data' => [['id' => 'llama-3.3-70b-versatile'], ['id' => 'whisper-large-v3'], ['id' => 'openai/gpt-oss-20b'], ['id' => 'openai/gpt-oss-20b:batch'], ['id' => 'openai/gpt-oss-20b:free']]]),
     ]);
     [$owner, $factory] = ownedFactory();
 
     $providers = collect($this->actingAs($owner)->getJson("/factories/{$factory->uuid}/models")->assertOk()->json('providers'))->keyBy('name');
 
     expect(array_map(fn ($m) => [$m['id'], $m['tools'], $m['vision']], $providers['ollama']['models']))->toBe([['gemma3:4b', false, false], ['llama3.2:3b', true, false]])
-        ->and(array_column($providers['groq']['models'], 'id'))->toBe(['llama-3.3-70b-versatile', 'openai/gpt-oss-20b'])
+        ->and(array_column($providers['groq']['models'], 'id'))->toBe(['llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'openai/gpt-oss-20b:free'])
         ->and($providers['groq']['models'][0]['tools'])->toBeNull()
         ->and($providers['openai']['configured'])->toBeFalse()->and($providers['openai']['models'])->toBe([]);
 });

@@ -144,6 +144,10 @@ class ModelCatalog
 
     private function skipped(string $id): bool
     {
+        // A batch variant (OpenRouter's ":batch") answers only through a batch endpoint, never in a chat.
+        if (str_ends_with(strtolower($id), ':batch')) {
+            return true;
+        }
         foreach (self::SKIP as $word) {
             if (str_contains(strtolower($id), $word)) {
                 return true;
