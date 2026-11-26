@@ -242,9 +242,10 @@ final class Workspace
         $start = max(1, $start);
         $limit = max(1, min(self::MAX_READ_LINES, $limit));
         $file = new SplFileObject($real);
-        $file->seek(PHP_INT_MAX);
-        $last = $file->current();
-        $total = $file->key() + ($last === '' || $last === false ? 0 : 1);
+        // Counted from the content: seeking past the end reports no last line on PHP 8.5 when the file does not end in a
+        // newline, which dropped that line (and made a one-line file look empty).
+        $content = (string) file_get_contents($real);
+        $total = substr_count($content, "\n") + ($content !== '' && ! str_ends_with($content, "\n") ? 1 : 0);
 
         $lines = [];
         $bytes = 0;

@@ -260,3 +260,12 @@ test('each tool call in the pane carries a one-line result worked out from the w
     ]);
     expect($tools[9]['status'])->toBe('failed')->and($tools[2]['arguments'])->toBe(['reasoning' => 'low', 'model' => 'x']);
 });
+
+test('a file whose last line has no newline is read whole, down to a one-line file', function () {
+    $workspace = Workspace::at(sourceRepo('tail', ['one.txt' => 'only line', 'two.txt' => "first\nlast", 'ends.txt' => "first\nlast\n", 'empty.txt' => '']));
+
+    expect($workspace->read('one.txt'))->total_lines->toBe(1)->content->toBe('1: only line')
+        ->and($workspace->read('two.txt'))->total_lines->toBe(2)->content->toBe("1: first\n2: last")
+        ->and($workspace->read('ends.txt'))->total_lines->toBe(2)->content->toBe("1: first\n2: last")
+        ->and($workspace->read('empty.txt'))->total_lines->toBe(0)->content->toBe('');
+});
