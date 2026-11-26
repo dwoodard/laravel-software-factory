@@ -1886,6 +1886,40 @@ final class FactoryOperations
         return $job;
     }
 
+    /**
+     * A person gives a scheduled job a spec, approved ahead of time: goal, scope and criteria, checked as a drafted spec is.
+     * Every item the job fires then starts ready and runs the code-change pipeline, approved in that person's name. Null
+     * takes it away. Only a person may, because it approves work nobody will see before it runs.
+     *
+     * @param  array{goal?: string|null, scope?: array<string, mixed>|null, criteria?: list<array<string, mixed>>}|null  $template
+     */
+    public function cronTemplateSet(Actor $actor, CronJob $job, ?array $template): CronJob
+    {
+        $this->ownCron($job);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person approves a scheduled job\'s spec ahead of time.');
+        }
+
+        if ($template === null) {
+            $job->update(['work_item_template' => null, 'template_approved_by_user_id' => null]);
+            $this->record($actor, 'cron.template', "Scheduled job \"{$job->name}\" has no spec now", "cron:{$job->id}");
+
+            return $job;
+        }
+
+        $goal = trim((string) ($template['goal'] ?? ''));
+        if ($goal === '' || mb_strlen($goal) > 1000) {
+            throw new OperationException('invalid', 'Give the goal in one or two sentences, at most 1000 characters.');
+        }
+        $job->update([
+            'work_item_template' => ['goal' => $goal, 'scope' => $this->specScope($template['scope'] ?? null), 'criteria' => $this->specCriteria($template['criteria'] ?? [])],
+            'template_approved_by_user_id' => $actor->user?->id,
+        ]);
+        $this->record($actor, 'cron.template', "Scheduled job \"{$job->name}\" runs the pipeline with a spec approved ahead of time", "cron:{$job->id}");
+
+        return $job;
+    }
+
     public function cronDelete(Actor $actor, CronJob $job): void
     {
         $this->ownCron($job);

@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property array{goal: string, scope: array{in: list<string>, out: list<string>}|null, criteria: list<array<string, mixed>>}|null $work_item_template
+ */
 final class CronJob extends Model implements ProjectScoped
 {
     protected $table = 'factory_cron_jobs';
@@ -18,6 +21,7 @@ final class CronJob extends Model implements ProjectScoped
         return [
             'enabled' => 'boolean',
             'last_run_at' => 'datetime',
+            'work_item_template' => 'array',
         ];
     }
 

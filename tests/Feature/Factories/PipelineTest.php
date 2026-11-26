@@ -16,6 +16,7 @@ use App\Operations\OperationException;
 use App\Pipeline\PipelineRunner;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentToolServer;
+use App\Services\CronRunner;
 use App\Services\Recovery;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
@@ -557,4 +558,29 @@ test('a run of a work item without an approved spec cannot change code or run co
 
     $item->update(['spec_status' => 'ready']);
     expect($call('write_file', ['path' => 'x.txt', 'content' => "x\n"]))->toHaveKey('path');
+});
+
+test('a scheduled job with a spec its owner approved ahead of time fires a ready item that runs the pipeline', function () {
+    [$owner, $factory] = devTeam();
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['setup' => 'true', 'test' => 'grep -q "hello there" app/Greeter.php']);
+    $job = $factory->cronJobs()->create(['name' => 'Nightly greeting', 'schedule' => '0 2 * * *', 'prompt' => 'Keep the greeting warm.']);
+
+    $spec = ['goal' => 'The greeter says hello there.', 'scope' => ['in' => ['app/Greeter.php']], 'criteria' => [['text' => 'It says hello there', 'kind' => 'check', 'check_name' => 'test']]];
+    expect(fn () => FactoryOperations::for($factory)->cronTemplateSet(Actor::agent($factory->lead()), $job, $spec))->toThrow(OperationException::class, 'Only a person');
+    $this->actingAs($owner)->put("/factories/{$factory->uuid}/cron/{$job->id}/template", ['goal' => 'x', 'criteria' => [['text' => 'x', 'kind' => 'check', 'check_name' => 'deploy']]])->assertSessionHasErrors('template');
+    $this->actingAs($owner)->put("/factories/{$factory->uuid}/cron/{$job->id}/template", $spec)->assertSessionHasNoErrors();
+
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+    ]);
+    // Without a reviewer the run goes from verify to package.
+    FactoryOperations::for($factory)->agentDutySet(Actor::human($owner), $factory->agents()->where('duty', 'reviewer')->first(), 'none');
+    app(CronRunner::class)->fire($job->refresh(), '2026-11-26 02:00');
+
+    $item = $factory->workItems()->where('source', 'cron')->latest('id')->first();
+    expect($item)->spec_status->toBe('ready')->spec_approved_by_user_id->toBe($owner->id)->goal->toBe('The greeter says hello there.')
+        ->and($item->criteria()->value('check_name'))->toBe('test')
+        ->and($item->runs()->first()->status)->toBe('completed')->and($item->status)->toBe('in_review');
 });

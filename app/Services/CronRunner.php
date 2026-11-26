@@ -42,7 +42,14 @@ class CronRunner
         }
 
         $factory = $job->factoryInstance;
-        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt, 'source' => 'cron']);
+        $template = $job->work_item_template;
+        $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt, 'source' => 'cron'] + ($template ? [
+            'goal' => $template['goal'], 'scope' => $template['scope'] ?? null, 'spec_status' => 'ready', 'spec_approved_by_user_id' => $job->template_approved_by_user_id,
+        ] : []));
+        // A spec approved ahead of time comes with its criteria, and the item runs the pipeline.
+        foreach ($template['criteria'] ?? [] as $i => $criterion) {
+            $item->criteria()->create(['position' => $i + 1] + array_intersect_key($criterion, array_flip(['text', 'kind', 'check_name', 'check_arg', 'files'])));
+        }
         // The run is told its work item before the work starts, so the work can tell which job fired it.
         $run->update(['work_item_id' => $item->id]);
         try {

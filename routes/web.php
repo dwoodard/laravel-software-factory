@@ -65,6 +65,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('cron/{cron_job}', [CronController::class, 'update'])->name('factory.cron.update');
         Route::delete('cron/{cron_job}', [CronController::class, 'destroy'])->name('factory.cron.destroy');
         Route::post('cron/{cron_job}/run', [CronController::class, 'run'])->name('factory.cron.run');
+        Route::put('cron/{cron_job}/template', [CronController::class, 'template'])->name('factory.cron.template');
         Route::patch('page-batch/move', [PageController::class, 'moveMany'])->name('factory.pages.move-many');
         Route::delete('page-batch', [PageController::class, 'destroyMany'])->name('factory.pages.destroy-many');
         Route::get('images/{image}', [ImageController::class, 'show'])->name('factory.images.show');

@@ -7,6 +7,7 @@ use App\Models\CronJob;
 use App\Models\FactoryInstance;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use App\Services\CronRunner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,21 @@ class CronController extends Controller
     {
         Gate::authorize('update', $factory);
         FactoryOperations::for($factory)->cronUpdate(Actor::human($request->user()), $cronJob, $this->validated($request, $runner, partial: true));
+
+        return back();
+    }
+
+    /** The owner gives the job a spec approved ahead of time, or takes it away (an empty body). */
+    public function template(Request $request, FactoryInstance $factory, CronJob $cronJob): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $request->validate(['goal' => 'nullable|string|max:1000', 'scope' => 'nullable|array', 'criteria' => 'nullable|array|max:10']);
+
+        try {
+            FactoryOperations::for($factory)->cronTemplateSet(Actor::human($request->user()), $cronJob, $request->filled('goal') ? $request->only(['goal', 'scope', 'criteria']) : null);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['template' => $e->getMessage()]);
+        }
 
         return back();
     }
