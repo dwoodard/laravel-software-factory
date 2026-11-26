@@ -17,6 +17,7 @@ import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
 import type {
+    CopyChanges,
     PageNode,
     RoomSummary,
     TeamMember,
@@ -26,6 +27,8 @@ import type {
 const props = defineProps<{
     base: string;
     workItems: WorkItemSummary[];
+    /** What agents changed in the factory's copy outside a run, so the person sees it and how to take it. */
+    copy?: CopyChanges | null;
     pages: PageNode[];
     selectedId: number | null;
     selectedPageId: number | null;
@@ -551,6 +554,42 @@ const href = (extra: Record<string, string | number | null>) => {
                         >
                     </span>
                 </Link>
+            </template>
+
+            <template v-if="copy?.files.length">
+                <header
+                    class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
+                >
+                    <span class="font-semibold">Factory's copy</span>
+                    <span class="text-xs text-muted-foreground"
+                        >{{ copy.files.length }} files, +{{
+                            copy.insertions
+                        }}
+                        −{{ copy.deletions }}</span
+                    >
+                </header>
+                <div
+                    class="space-y-2 px-4 py-3 text-xs"
+                    data-testid="copy-changes"
+                >
+                    <p class="text-muted-foreground">
+                        Agents changed these files in the factory's own copy,
+                        not in your folder. They are not committed yet.
+                    </p>
+                    <ul class="space-y-0.5">
+                        <li v-for="f in copy.files" :key="f.path">
+                            <code>{{ f.path }}</code>
+                            <span class="text-muted-foreground">
+                                +{{ f.insertions }} −{{ f.deletions }}</span
+                            >
+                        </li>
+                    </ul>
+                    <p>
+                        To bring them into your checkout, run
+                        <code>factory pull copy</code> there. They land staged
+                        on a new branch for you to look over and commit.
+                    </p>
+                </div>
             </template>
         </div>
     </section>

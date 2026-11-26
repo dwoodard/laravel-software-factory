@@ -476,8 +476,8 @@ $projectFile = $configDir.'/project.yaml';
 
 if ($command === '--help' || $command === '-h' || $command === 'help') {
     echo "factory: talk to this project's software factory.\n\n  factory ask \"...\"        ask the agent about the project (sets itself up the first time)\n  factory run             run the pending work items\n  factory setup           walk through connecting a server and a factory (optional)\n  factory server list     the servers you have set up; factory server use <name> switches\n  factory server start    start the server on this machine (queue workers, live updates, logs)\n  factory status          where things stand\n\n";
-    echo "  factory run \"...\" --draft  have the lead draft a spec for a new work item, without starting it\n  factory spec <id>       a work item's spec; --approve or --reopen it\n  factory review <id>     a work item's change, with its diff; then factory accept <id> or factory reject <id> --reason=\"...\"\n  factory pull <id>       apply an accepted change to a new branch factory/wi-<id> in this checkout\n\n";
-    echo "More: factory list | presets | create | use | delete | workspace | runs | result <id> | open\n";
+    echo "  factory run \"...\" --draft  have the lead draft a spec for a new work item, without starting it\n  factory spec <id>       a work item's spec; --approve or --reopen it\n  factory review <id>     a work item's change, with its diff; then factory accept <id> or factory reject <id> --reason=\"...\"\n  factory pull <id>       apply an accepted change to a new branch factory/wi-<id> in this checkout\n  factory copy            what agents changed in the factory's copy in conversations, outside a run\n  factory pull copy       apply those changes, staged, to a new branch factory/copy-<factory>-<time> here\n\n";
+    echo "More: factory list | presets | create | use | delete | workspace | runs | result <id> | copy | pull copy | open\n";
     exit(0);
 }
 if ($command === 'login') {
@@ -786,6 +786,47 @@ if ($command === 'login') {
     [, $r] = api('GET', "workflow-runs/{$runId}/result");
     printResult($r);
     echo "\nCheck on it later with: factory result {$runId}\n";
+} elseif ($command === 'copy' || ($command === 'pull' && ($argv[2] ?? '') === 'copy')) {
+    // What agents changed in the factory's own copy outside a run (in a conversation), and taking it into this checkout:
+    // applied with git apply --3way onto a new branch, staged and not committed, so the person reviews it first.
+    $project = currentProject($projectFile);
+    $factory = currentFactory($project, $argv, $configDir);
+    [, $changes] = api('GET', "factories/{$factory['id']}/copy");
+    $changes = $changes['data'];
+    if (! $changes || ! $changes['files']) {
+        echo "Nothing has changed in {$factory['name']}'s copy. Agents change it in conversations; a run's change comes with: factory review <work item id>\n";
+        exit(0);
+    }
+    if ($command === 'copy') {
+        echo "{$factory['name']}'s copy (branch {$changes['branch']} on the server), not committed: ".count($changes['files'])." files, +{$changes['insertions']} -{$changes['deletions']}\n";
+        foreach ($changes['files'] as $f) {
+            echo "  {$f['path']}  +{$f['insertions']} -{$f['deletions']}\n";
+        }
+        echo "\nBring them into a new branch here with: factory pull copy\n";
+        exit(0);
+    }
+
+    is_dir($root.'/.git') || fail('Run this in the project\'s git checkout.');
+    $git = fn (array $args): array => [exec('git -C '.escapeshellarg($root).' '.implode(' ', array_map('escapeshellarg', $args)).' 2>&1', $out, $code), $out, $code];
+    [, $dirty] = $git(['status', '--porcelain', '--untracked-files=no']);
+    $dirty === [] || fail('This checkout has uncommitted changes. Commit or stash them first, so the change lands on a clean branch.');
+    $branch = 'factory/copy-'.$factory['slug'].'-'.date('Ymd-His');
+
+    $patch = tempnam(sys_get_temp_dir(), 'factory-copy-');
+    file_put_contents($patch, apiText("factories/{$factory['id']}/copy/patch"));
+    [, $current] = $git(['rev-parse', '--abbrev-ref', 'HEAD']);
+    [, $out, $code] = $git(['checkout', '-q', '-b', $branch]);
+    $code === 0 || fail(implode("\n", $out));
+    [, $out, $code] = $git(['apply', '--3way', '--index', $patch]);
+    if ($code !== 0) {
+        $git(['reset', '-q', '--hard']);
+        $git(['checkout', '-q', $current[0] ?? '-']);
+        $git(['branch', '-D', $branch]);
+        fail("The changes did not apply cleanly:\n".implode("\n", $out)."\nNothing was changed: you are back on ".($current[0] ?? 'your branch').", and {$branch} was removed. The patch is kept at {$patch}");
+    }
+    @unlink($patch);
+    echo 'Applied '.count($changes['files'])." changed files from {$factory['name']}'s copy onto branch {$branch}, staged and not committed. Look them over with git diff --cached, then commit.\n";
+    echo "The factory's copy still has these changes. Agents keep working on it.\n";
 } elseif (in_array($command, ['review', 'accept', 'reject', 'pull'], true)) {
     // A work item's change set: read it with its diff, accept or reject it, or apply an accepted one to a branch here.
     $id = $argv[2] ?? '';
@@ -1183,5 +1224,5 @@ HELP;
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
 } else {
-    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | open\n";
+    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | open\n";
 }

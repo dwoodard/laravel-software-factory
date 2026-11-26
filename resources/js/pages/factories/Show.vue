@@ -25,6 +25,7 @@ import type {
     ContextInfo,
     Conversation,
     ConversationSummary,
+    CopyChanges,
     CostToday,
     DecisionView,
     FactorySummary,
@@ -57,6 +58,7 @@ const props = defineProps<{
     conversations: ConversationSummary[];
     conversation: Conversation | null;
     workItems: WorkItemSummary[];
+    copy: CopyChanges | null;
     selectedItem: SelectedItem | null;
     pages: PageNode[];
     page: PageView | null;
@@ -163,6 +165,7 @@ const liveProps = () => [
     'conversations',
     'conversation',
     'workItems',
+    'copy',
     'selectedItem',
     'pages',
     'page',
@@ -551,6 +554,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :style="slideWidth('list')"
                     :base="base"
                     :work-items="workItems"
+                    :copy="copy"
                     :pages="pages"
                     :selected-id="selectedItem?.id ?? null"
                     :selected-page-id="page?.id ?? null"

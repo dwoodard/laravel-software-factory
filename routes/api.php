@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AgentController;
 use App\Http\Controllers\Api\AgentToolController;
 use App\Http\Controllers\Api\ApprovalRequestController;
 use App\Http\Controllers\Api\ConversationController as ConversationApiController;
+use App\Http\Controllers\Api\FactoryCopyController;
 use App\Http\Controllers\Api\FactoryInstanceController;
 use App\Http\Controllers\Api\FactoryOpenLinkController;
 use App\Http\Controllers\Api\FactoryRunController;
@@ -42,6 +43,8 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::apiResource('step-runs.approval-requests', ApprovalRequestController::class)->shallow()->parameters(['step-runs' => 'step_run', 'approval-requests' => 'approval_request']);
     Route::get('factory-presets', fn () => response()->json(['data' => collect(AgentPresets::all())->map(fn ($p, $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values()]));
     Route::get('factories/{factory}/runs', FactoryRunController::class);
+    Route::get('factories/{factory}/copy', [FactoryCopyController::class, 'show']);
+    Route::get('factories/{factory}/copy/patch', [FactoryCopyController::class, 'patch']);
     Route::get('workflow-runs/{workflow_run}/result', WorkflowRunResultController::class);
     Route::get('factories/{factory}/subagents', [SubagentRunController::class, 'index']);
     Route::post('factories/{factory}/subagents', [SubagentRunController::class, 'store']);

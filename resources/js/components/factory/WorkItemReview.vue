@@ -226,6 +226,13 @@ const lines = computed(() =>
         <p v-else-if="set.decision_reason" class="text-muted-foreground">
             {{ set.decision_reason }}
         </p>
+        <p v-if="set.status === 'accepted' && set.commit" class="text-xs">
+            Agents changed the factory's copy, not your folder. To bring this
+            change into your checkout, run
+            <code>factory pull {{ itemId }}</code> there. It goes onto a new
+            branch <code>factory/wi-{{ itemId }}</code
+            >.
+        </p>
 
         <ol class="space-y-1">
             <li

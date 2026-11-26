@@ -208,16 +208,7 @@ final class WorkingCopy
     {
         $this->prepare();
         $base ??= 'HEAD';
-        // New files are told to git without staging their content, so the diff shows them.
-        $this->git(['add', '--all', '--intent-to-add'], $this->root);
-
-        $files = [];
-        foreach (explode("\n", trim($this->git(['diff', '--numstat', $base, '--'], $this->root))) as $line) {
-            if ($line === '' || count($parts = explode("\t", $line, 3)) < 3 || $this->isDenied($parts[2])) {
-                continue;
-            }
-            $files[] = ['path' => $parts[2], 'insertions' => $parts[0] === '-' ? 0 : (int) $parts[0], 'deletions' => $parts[1] === '-' ? 0 : (int) $parts[1]];
-        }
+        $files = $this->changedFiles($base);
 
         $paths = array_column($files, 'path');
         if ($path !== null) {
@@ -238,6 +229,51 @@ final class WorkingCopy
             'diff' => $next === null ? $part : $part."\n[diff cut at character {$next} of {$total}. For the rest, call again with from {$next}, or with path for one file.]",
             'truncated' => $next !== null, 'next' => $next,
         ];
+    }
+
+    /**
+     * The files changed since a commit, new files included and files that usually hold secrets left out.
+     *
+     * @return list<array{path: string, insertions: int, deletions: int}>
+     */
+    private function changedFiles(string $base): array
+    {
+        // New files are told to git without staging their content, so the diff shows them.
+        $this->git(['add', '--all', '--intent-to-add'], $this->root);
+
+        $files = [];
+        foreach (explode("\n", trim($this->git(['diff', '--numstat', $base, '--'], $this->root))) as $line) {
+            if ($line === '' || count($parts = explode("\t", $line, 3)) < 3 || $this->isDenied($parts[2])) {
+                continue;
+            }
+            $files[] = ['path' => $parts[2], 'insertions' => $parts[0] === '-' ? 0 : (int) $parts[0], 'deletions' => $parts[1] === '-' ? 0 : (int) $parts[1]];
+        }
+
+        return $files;
+    }
+
+    /**
+     * What the agents changed in the copy and not yet committed, for a person who wants it in their own checkout: the
+     * branch, the files, and a patch `git apply` takes. Null when there is no copy yet. It never makes one.
+     *
+     * @return array{branch: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int}|null
+     */
+    public function changes(): ?array
+    {
+        if (! $this->exists()) {
+            return null;
+        }
+        $files = $this->changedFiles('HEAD');
+
+        return ['branch' => $this->branch, 'files' => $files, 'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions'))];
+    }
+
+    /** The uncommitted changes as one patch, binary files included and secrets left out. Empty when nothing changed. */
+    public function changesPatch(): string
+    {
+        $paths = $this->exists() ? array_column($this->changedFiles('HEAD'), 'path') : [];
+
+        return $paths === [] ? '' : $this->git(['diff', '--binary', 'HEAD', '--', ...$paths], $this->root);
     }
 
     /**

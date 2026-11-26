@@ -167,6 +167,14 @@ export type WorkItemSummary = {
     created_at: string | null;
 };
 
+/** What agents changed in the factory's own copy outside a run, not yet committed. */
+export type CopyChanges = {
+    branch: string;
+    files: { path: string; insertions: number; deletions: number }[];
+    insertions: number;
+    deletions: number;
+};
+
 export type StepView = {
     key: string;
     type: string;
