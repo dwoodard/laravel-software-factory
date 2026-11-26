@@ -175,12 +175,16 @@ final class WorkingCopy
         $this->prepare();
         $home = $this->home;
         @mkdir($home, 0775, true);
+        // A temporary folder of the copy's own, inside its .git where no tool writes and which goes when the copy goes. With
+        // none set, every copy shared the system's, and a tool that caches there (PHPStan) used another copy's paths.
+        $tmp = $this->root.'/.git/factory-tmp';
+        @mkdir($tmp, 0775, true);
 
         // Every variable the server has is taken away, then the few a command needs are given back.
         $env = array_fill_keys(array_keys(getenv()), false);
         // The PHP that runs the server comes first, so `php` in a check is that PHP even where `php` on the PATH is a shim
         // that needs the server user's own home (Flock's does).
-        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
+        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
 
         try {
             $result = Process::path($this->root)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);

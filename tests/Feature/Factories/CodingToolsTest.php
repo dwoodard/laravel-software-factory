@@ -118,6 +118,21 @@ test('writing is confined to the working copy and never touches a secret file', 
         ->and(file_exists($outside))->toBeFalse()->and(file_exists(sys_get_temp_dir().'/planted.txt'))->toBeFalse();
 });
 
+test('each copy runs commands with a temporary folder of its own, so a cache there never crosses copies', function () {
+    [, $a] = codingFactory();
+    [, $b] = codingFactory();
+    $copyA = WorkingCopy::for($a);
+    $copyB = WorkingCopy::for($b);
+
+    $tmpA = $copyA->run('php -r "echo sys_get_temp_dir();"')['output'];
+    $tmpB = $copyB->run('php -r "echo sys_get_temp_dir();"')['output'];
+
+    expect($tmpA)->toBe($copyA->root.'/.git/factory-tmp')->and($tmpB)->toBe($copyB->root.'/.git/factory-tmp')
+        ->and(is_dir($tmpA))->toBeTrue()
+        // Kept out of the copy's changes.
+        ->and($copyA->diff()['files'])->toBe([]);
+});
+
 test('a long command asks for approval with a summary that fits, and the person sees and runs the whole command', function () {
     [$owner, $factory] = codingFactory();
     $command = 'echo '.str_repeat('a', 600);
