@@ -44,6 +44,11 @@ Still deferred: workflow designer, tool builder, Pi Durable.
        change log with its Settings tab. Five live runs reached review (findings.md). Gate: five live runs reached review, 237 failed a verify then fixed it, and Dustin accepted 240, which `factory pull` applied cleanly onto `main` with all 421 tests passing on the branch. Not built: the daily
        cost limit that pauses cron (cross-cutting), email and Slack channels, a UI for a scheduled job's spec template
        (route and operation only).
+       [ ] **Phase 3 (plan.md): the two-week trial.** D4 = this repository, D5 = $5 per accepted item and $20 a day
+       (Dustin, 2026-11-25). Built on `feature/phase-3-trial`: review time, manual estimate on accept, reject category,
+       spec drafted, opened, edited and approved times; `factory:trial-report <factory> --from= --to=`; the nightly triage
+       job with `{commits:24h}`; the daily budget that pauses cron; `factory:trial-start <factory>` (day 0 check, triage
+       job, Trial log page). Day 0 waits on: a notification channel on Dustin's profile, then `factory:trial-start 46`.
 1. [ ] **Prove the loop.** Pick one recurring job for this repo and run it for two weeks (see findings.md). Count work items a person accepts, time saved and mistakes caught.
 2. [ ] **Browser pass.** Click through everything listed under "Not yet seen in a browser" below and fix what is wrong.
 3. [ ] **Context compaction.** Thresholds are stored and shown, nothing acts on them. Small local models need it.
