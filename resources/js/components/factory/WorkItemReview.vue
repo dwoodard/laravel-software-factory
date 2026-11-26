@@ -245,6 +245,36 @@ const lines = computed(() =>
             </li>
         </ol>
 
+        <!-- What the run went ahead with without the person. Accepting accepts what is still unanswered. -->
+        <div v-if="set.assumptions?.length">
+            <p class="mb-1 text-muted-foreground">Assumed without you</p>
+            <ul class="space-y-1">
+                <li
+                    v-for="a in set.assumptions"
+                    :key="a.id"
+                    :data-testid="`assumption-${a.id}`"
+                >
+                    <span>{{ a.question }}</span>
+                    <span class="text-muted-foreground">
+                        Assumed: {{ a.assumed }}.</span
+                    >
+                    <span
+                        v-if="a.differs"
+                        class="text-destructive"
+                    >
+                        You answered "{{ a.answer }}": use Retry with note to
+                        change it.</span
+                    >
+                    <span
+                        v-else-if="a.status === 'pending'"
+                        class="text-muted-foreground"
+                    >
+                        Not answered: accepting accepts it.</span
+                    >
+                </li>
+            </ul>
+        </div>
+
         <details v-if="set.plan">
             <summary class="cursor-pointer text-muted-foreground">Plan</summary>
             <MarkdownContent :source="set.plan" class="mt-2" />

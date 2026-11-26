@@ -303,7 +303,7 @@ final class MessagePresenter
             'list_checks' => $plural($n('checks'), 'check'),
             'run_check' => $s('check').' exit '.($r['exit_code'] ?? 'none').(! empty($r['timed_out']) ? ' (timed out)' : ''),
             'interrupt_member' => $n('stopped') ? 'stopped '.$s('member') : $s('member').' was not answering',
-            'ask_person' => 'asked the person (question '.$s('decision_id').')',
+            'ask_person' => 'asked the person (question '.$s('decision_id').')'.($s('assumed') !== '' ? ', going ahead with "'.$s('assumed').'"' : ''),
             'set_theme' => $s('theme'),
             'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
             'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),

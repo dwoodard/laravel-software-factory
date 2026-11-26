@@ -256,3 +256,35 @@ test('the message being answered now is shown like a stored one: a person\'s ans
     $conversation->fresh()->update(['turn_status' => 'idle', 'pending_input' => null]);
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?conversation={$conversation->id}")->assertInertia(fn (Assert $page) => $page->where('conversation.pending', null));
 });
+
+test('an agent in a conversation that asks with an assumption goes ahead, and is told only to change course when the answer differs', function () {
+    Queue::fake([ReplyToConversation::class, TellDecisionAsker::class]);
+    [$owner, $factory] = decisionFactory();
+    $ops = FactoryOperations::for($factory);
+    $conversation = $ops->conversationStart(Actor::human($owner));
+
+    $asked = askPerson($factory, $factory->lead(), ['question' => 'Folder name?', 'options' => ['Reports', 'Inspections'], 'assume' => 'Reports'], $conversation);
+    expect($asked)->assumed->toBe('Reports')->message->toContain('Go ahead now')
+        ->and($factory->events()->where('kind', 'decision.asked')->value('summary'))->toContain('Going ahead with "Reports"');
+    $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('decisions.0.assumed', 'Reports');
+
+    $ops->decisionAnswer(Actor::human($owner), $factory->decisions()->findOrFail($asked['decision_id']), 'Inspections');
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => str_contains($job->message, 'You went ahead with "Reports"') && str_contains($job->message, 'change what you did'));
+
+    // The faked reply never runs, so the conversation still looks busy; it would be idle once the agent answered.
+    $conversation->update(['turn_status' => 'idle']);
+    $same = askPerson($factory, $factory->lead(), ['question' => 'Sort by date?', 'assume' => 'yes'], $conversation);
+    $ops->decisionAnswer(Actor::human($owner), $factory->decisions()->findOrFail($same['decision_id']), 'yes');
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => str_contains($job->message, 'as you assumed. Nothing to change.'));
+});
+
+test('an assumption must be one of the options offered, and a question without one still says to wait', function () {
+    [, $factory] = decisionFactory();
+
+    $refused = askPerson($factory, $factory->lead(), ['question' => 'Which database?', 'options' => ['Postgres', 'MySQL'], 'assume' => 'SQLite']);
+    $plain = askPerson($factory, $factory->lead(), ['question' => 'Which database?', 'options' => ['Postgres', 'MySQL']]);
+
+    expect($refused['error'])->toContain('Assume one of the options you offer: Postgres, MySQL')
+        ->and($plain)->not->toHaveKey('assumed')->and($plain['message'])->toContain('end your turn')
+        ->and($factory->decisions()->count())->toBe(1)->and($factory->decisions()->value('assumed'))->toBeNull();
+});

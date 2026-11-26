@@ -258,6 +258,14 @@ export type ChangeSetView = {
     }[];
     review_findings: string | null;
     plan: string | null;
+    assumptions: {
+        id: number;
+        question: string;
+        assumed: string;
+        status: string;
+        answer: string | null;
+        differs: boolean;
+    }[];
     decided_by: string | null;
     decided_at: string | null;
     decision_reason: string | null;
@@ -420,6 +428,7 @@ export type DecisionView = {
     question: string;
     options: string[];
     answer: string | null;
+    assumed: string | null;
     asked_by: string | null;
     created_at: string | null;
 };

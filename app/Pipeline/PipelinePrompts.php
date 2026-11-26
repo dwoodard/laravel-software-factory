@@ -18,8 +18,14 @@ final class PipelinePrompts
     public static function for(string $step, WorkflowRun $run, ?string $plan = null, array $last = []): string
     {
         $parts = [self::spec($run->workItem)];
-        $answers = Decision::query()->where('workflow_run_id', $run->id)->where('status', 'answered')->orderBy('id')->get();
-        $answers->isNotEmpty() && $parts[] = "## Answers from the person\n\n".$answers->map(fn (Decision $d) => "- Q: {$d->question}\n  A: {$d->answer}")->implode("\n");
+        $decisions = Decision::query()->where('workflow_run_id', $run->id)->orderBy('id')->get();
+        $answers = $decisions->where('status', 'answered');
+        $answers->isNotEmpty() && $parts[] = "## Answers from the person\n\n".$answers->map(fn (Decision $d) => "- Q: {$d->question}\n  A: {$d->answer}"
+            .($d->assumed !== null && $d->answer !== $d->assumed ? "\n  This run went ahead with \"{$d->assumed}\" before the answer came. Change anything built on that to match the answer." : ''))->implode("\n");
+        // Assumptions still standing: the person has not answered, or set the question aside.
+        $assumed = $decisions->filter(fn (Decision $d) => $d->assumed !== null && $d->status !== 'answered');
+        $assumed->isNotEmpty() && $parts[] = "## Assumed while the person has not answered\n\nKeep to these, and say in your answer that you did.\n\n"
+            .$assumed->map(fn (Decision $d) => "- Q: {$d->question}\n  Assumed: {$d->assumed} (question {$d->id})")->implode("\n");
         $plan !== null && $step !== 'plan' && $parts[] = "## The plan\n\n".trim($plan);
 
         if ($failures = $last['failures'] ?? []) {

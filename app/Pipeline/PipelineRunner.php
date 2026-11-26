@@ -115,7 +115,8 @@ final class PipelineRunner
         try {
             $output = $agent ? $this->agentStep($run, $step, $next['name'], $interrupted) : $this->job->system($next['name'], $run);
             // A question to the person parks the step and the run; the answer puts them back (FactoryOperations::resumeWaitingRun).
-            if ($agent && Decision::query()->where('workflow_run_id', $run->id)->where('status', 'pending')->exists()) {
+            // A question that carries an assumption does not: the run goes ahead with it and the person corrects it later.
+            if ($agent && Decision::query()->where('workflow_run_id', $run->id)->where('status', 'pending')->whereNull('assumed')->exists()) {
                 $step->update(['status' => 'waiting', 'output' => $output]);
                 $run->update(['status' => 'waiting']);
 

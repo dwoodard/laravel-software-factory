@@ -772,3 +772,60 @@ test('trial-start checks day 0 and adds the triage job and the Trial log once', 
         ->and($factory->cronJobs()->where('name', 'Nightly triage')->value('prompt'))->toContain('{commits:24h}')
         ->and($factory->pages()->where('title', 'Trial log')->count())->toBe(1);
 });
+
+test('a planner that asks with an assumption goes ahead without waiting, later steps keep to it, and accepting settles it', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $runtime = scripted([
+        'plan' => ['calls' => [['ask_person', ['question' => 'Warm or formal?', 'options' => ['warm', 'formal'], 'assume' => 'warm']]], 'text' => 'Plan, assuming warm.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+    $decision = Decision::query()->where('workflow_run_id', $run->id)->first();
+
+    expect($run->status)->toBe('completed')->and($decision)->status->toBe('pending')->assumed->toBe('warm')
+        ->and($run->steps()->where('status', 'waiting')->count())->toBe(0)
+        ->and($runtime->prompts['implement-1'])->toContain('Assumed while the person has not answered')->toContain('Assumed: warm')
+        ->and($runtime->prompts['plan'])->not->toContain('Assumed while');
+
+    $url = "/api/v1/work-items/{$item->id}/change-set";
+    Sanctum::actingAs($owner);
+    $this->getJson($url)->assertOk()->assertJsonPath('data.assumptions.0.assumed', 'warm')->assertJsonPath('data.assumptions.0.status', 'pending')
+        ->assertJsonPath('data.assumptions.0.differs', false);
+    $this->postJson("{$url}/decide", ['decision' => 'accept'])->assertOk();
+
+    expect($decision->refresh())->status->toBe('answered')->answer->toBe('warm')->answered_by_user_id->toBe($owner->id)
+        ->and($factory->events()->where('kind', 'decision.answered')->where('subject', "decision:{$decision->id}")->exists())->toBeTrue();
+});
+
+test('an answer that differs from the assumption reaches the next step and shows on the review, and rejecting leaves the question open', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $runtime = scripted([
+        'plan' => ['calls' => [['ask_person', ['question' => 'Warm or formal?', 'assume' => 'warm']]], 'text' => 'Plan.'],
+        'implement-1' => function (Agent $agent, StepRun $step) use ($owner, $factory) {
+            app(ToolExecutor::class)->execute(ToolRegistry::find('edit_file'), new ToolContext($agent->factoryInstance, $agent, stepRun: $step), greet('hello', 'hello there')[1]);
+            // The person answers while the run is still going.
+            FactoryOperations::for($factory)->decisionAnswer(Actor::human($owner), Decision::query()->where('workflow_run_id', $step->workflow_run_id)->firstOrFail(), 'formal');
+
+            return 'Done.';
+        },
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect($run->status)->toBe('completed')
+        ->and($runtime->prompts['test-1'])->toContain('A: formal')->toContain('went ahead with "warm"')->not->toContain('Assumed while');
+    Sanctum::actingAs($owner);
+    $this->getJson("/api/v1/work-items/{$item->id}/change-set")->assertJsonPath('data.assumptions.0.differs', true)->assertJsonPath('data.assumptions.0.answer', 'formal');
+
+    // A second question left unanswered stays open when the change is rejected: the person may still answer before a retry.
+    $open = $factory->decisions()->create(['agent_id' => $factory->lead()->id, 'workflow_run_id' => $run->id, 'question' => 'Exclamation mark?', 'assumed' => 'no']);
+    FactoryOperations::for($factory)->changeSetDecide(Actor::human($owner), $run->changeSet, false, 'Too formal.', 'wrong-approach');
+    expect($open->refresh()->status)->toBe('pending');
+});

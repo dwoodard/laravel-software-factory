@@ -40,6 +40,13 @@ const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
         </div>
         <p class="mt-1 font-medium">{{ decision.question }}</p>
         <p
+            v-if="decision.assumed && decision.status === 'pending'"
+            class="mt-1 text-xs text-muted-foreground"
+        >
+            Going ahead with "{{ decision.assumed }}" until you answer.
+            Answer only to change it.
+        </p>
+        <p
             v-if="decision.status === 'answered'"
             class="mt-1 text-xs text-muted-foreground"
         >

@@ -185,7 +185,7 @@ final class FactoryOperations
      *
      * @param  list<string>  $options
      */
-    public function decisionAsk(Actor $actor, string $question, array $options = [], ?Conversation $conversation = null, ?WorkflowRun $run = null): Decision
+    public function decisionAsk(Actor $actor, string $question, array $options = [], ?Conversation $conversation = null, ?WorkflowRun $run = null, ?string $assumed = null): Decision
     {
         $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent asks a person a question.');
         $this->ownAgent($agent);
@@ -201,11 +201,18 @@ final class FactoryOperations
         }
 
         $options = array_values(array_unique(array_filter(array_map(fn (mixed $o): string => trim((string) $o), $options), fn (string $o): bool => $o !== '')));
+        $assumed = trim((string) $assumed) ?: null;
+        if ($assumed !== null && $options !== [] && ! in_array($assumed, $options, true)) {
+            throw new OperationException('invalid', 'Assume one of the options you offer: '.implode(', ', $options).'.');
+        }
+
         $decision = $this->factory->decisions()->create([
             'agent_id' => $agent->id, 'conversation_id' => $conversation?->id, 'workflow_run_id' => $run?->id, 'question' => $question, 'options' => $options ?: null,
+            'assumed' => $assumed !== null ? Str::limit($assumed, 299, '') : null,
         ]);
-        $this->record($actor, 'decision.asked', "{$agent->name} asks: ".Str::limit($question, 100), "decision:{$decision->id}");
-        Notifier::notify($this->factory, 'decision', "{$agent->name} asks: ".Str::limit($question, 200));
+        $going = $assumed !== null ? ' Going ahead with "'.Str::limit($assumed, 80).'" until you answer.' : '';
+        $this->record($actor, 'decision.asked', "{$agent->name} asks: ".Str::limit($question, 100).$going, "decision:{$decision->id}");
+        Notifier::notify($this->factory, 'decision', "{$agent->name} asks: ".Str::limit($question, 200).$going);
 
         return $decision;
     }
@@ -258,10 +265,13 @@ final class FactoryOperations
         $decision->workflow_run_id && $this->resumeWaitingRun((int) $decision->workflow_run_id);
     }
 
-    /** A run waiting on the person goes on once none of its questions is still pending: its plan step runs again with the answers. */
+    /**
+     * A run waiting on the person goes on once none of its questions is still pending: its plan step runs again with the
+     * answers. A question that carries an assumption never held the run, so it is not waited for.
+     */
     private function resumeWaitingRun(int $runId): void
     {
-        if (Decision::query()->where('workflow_run_id', $runId)->where('status', 'pending')->exists()) {
+        if (Decision::query()->where('workflow_run_id', $runId)->where('status', 'pending')->whereNull('assumed')->exists()) {
             return;
         }
         $claimed = WorkflowRun::query()->whereKey($runId)->where('status', 'waiting')->update(['status' => 'running']);
@@ -285,9 +295,12 @@ final class FactoryOperations
 
         $asked = Str::limit($decision->question, 160);
         try {
-            $this->conversationSend($actor, $conversation, $decision->status === 'answered'
-                ? "[Automatic message: I answered your question {$decision->id} (\"{$asked}\"): {$decision->answer}. Carry on with that, then tell me what changed.]"
-                : "[Automatic message: I dismissed your question {$decision->id} (\"{$asked}\") for now. Do not ask it again unless I say so.]");
+            $this->conversationSend($actor, $conversation, match (true) {
+                $decision->status !== 'answered' => "[Automatic message: I dismissed your question {$decision->id} (\"{$asked}\") for now. Do not ask it again unless I say so.]",
+                $decision->assumed !== null && $decision->answer !== $decision->assumed => "[Automatic message: I answered your question {$decision->id} (\"{$asked}\"): {$decision->answer}. You went ahead with \"{$decision->assumed}\": change what you did to match my answer, then tell me what changed.]",
+                $decision->assumed !== null => "[Automatic message: I answered your question {$decision->id} (\"{$asked}\"): {$decision->answer}, as you assumed. Nothing to change.]",
+                default => "[Automatic message: I answered your question {$decision->id} (\"{$asked}\"): {$decision->answer}. Carry on with that, then tell me what changed.]",
+            });
         } catch (OperationException) {
             // The agent is still answering, most often the very answer it asked in.
             return false;
@@ -1704,6 +1717,18 @@ final class FactoryOperations
         });
         if ($claimed !== 1) {
             throw new OperationException('invalid', 'This change was already decided or replaced by a newer one.');
+        }
+
+        // The review showed what the run assumed without the person. Accepting the change accepts those assumptions, so a
+        // question nobody answered does not stay open after the work it was about is done.
+        if ($accept) {
+            $open = $this->factory->decisions()->where('workflow_run_id', $set->workflow_run_id)->where('status', 'pending')->whereNotNull('assumed')->get();
+            foreach ($open as $decision) {
+                Decision::query()->whereKey($decision->id)->where('status', 'pending')->update([
+                    'status' => 'answered', 'answer' => $decision->assumed, 'answered_by_user_id' => $actor->user?->id, 'answered_at' => now(),
+                ]);
+                $this->record($actor, 'decision.answered', "Question {$decision->id} settled as assumed by accepting the change", "decision:{$decision->id}");
+            }
         }
 
         $this->record($actor, 'change-set.'.$status, "Change for \"{$item->title}\" {$status}".($reason ? ": {$reason}" : ''), "work-item:{$item->id}");

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Actions\StartWorkItemRun;
 use App\Http\Controllers\Controller;
 use App\Models\ChangeSet;
+use App\Models\Decision;
 use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
@@ -86,6 +87,10 @@ class WorkItemChangeSetController extends Controller
             'files_changed' => $set->files_changed, 'insertions' => $set->insertions, 'deletions' => $set->deletions, 'too_large' => $set->too_large,
             'files' => $set->files ?? [], 'criteria' => $set->criteria_summary ?? [], 'review_findings' => $set->review_findings,
             'plan' => data_get($run->steps()->where('step_key', 'plan')->first()?->output, 'text'),
+            // What the run went ahead with without the person. Accepting the change accepts what is still unanswered.
+            'assumptions' => $set->factoryInstance->decisions()->where('workflow_run_id', $run->id)->whereNotNull('assumed')->orderBy('id')->get()
+                ->map(fn (Decision $d) => ['id' => $d->id, 'question' => $d->question, 'assumed' => $d->assumed, 'status' => $d->status, 'answer' => $d->answer,
+                    'differs' => $d->status === 'answered' && $d->answer !== $d->assumed])->values()->all(),
             'decided_by' => $set->decidedBy?->name, 'decided_at' => $set->decided_at?->toIso8601String(), 'decision_reason' => $set->decision_reason,
             'reject_category' => $set->reject_category, 'manual_estimate_minutes' => $set->manual_estimate_minutes, 'review_opened_at' => $set->review_opened_at?->toIso8601String(),
         ];

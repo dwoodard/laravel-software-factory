@@ -127,7 +127,7 @@ class FactoryController extends Controller
     public static function decisionsPayload(FactoryInstance $factory, bool $pendingOnly = false): array
     {
         return $factory->decisions()->when($pendingOnly, fn ($q) => $q->where('status', 'pending'))->with('agent:id,name,handle')->orderByRaw("case when status = 'pending' then 0 else 1 end")->orderByDesc('id')->limit(50)->get()->map(fn ($d) => [
-            'id' => $d->id, 'status' => $d->status, 'question' => $d->question, 'options' => $d->options ?? [], 'answer' => $d->answer,
+            'id' => $d->id, 'status' => $d->status, 'question' => $d->question, 'options' => $d->options ?? [], 'answer' => $d->answer, 'assumed' => $d->assumed,
             'asked_by' => $d->agent?->name, 'created_at' => $d->created_at?->toIso8601String(),
         ])->values()->all();
     }
