@@ -269,7 +269,8 @@ Read in this order before changing any code:
     • F1, F2 and F4 have merged tests.
     • A person can create a work item in the browser, run it on a hosted model with read-only tools, and read the result. Record the run id in findings.md.
     Phase 1: The spec object
-    Phase 1 gives every work item a definition of done: a short spec with acceptance criteria, each criterion either tied to a runnable check or marked for a person to judge. Budget: 3 to 4 days. This is the hinge for the whole system: it is where fuzzy ideas become concrete, and it is what Phase 3 grades against.
+    Phase 1 gives every work item a definition of done: a short spec with acceptance criteria, each criterion either tied to a runnable check or marked for a person to
+    
     1.1 Data model
     Add to factory_work_items (one migration):
     Column
