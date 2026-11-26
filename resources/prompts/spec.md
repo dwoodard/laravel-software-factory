@@ -23,7 +23,7 @@ draft_spec (or create_work_item with goal and criteria for a new item). It is sa
 Each criterion is one sentence a person can check by reading it. "Works well" is not a criterion.
 
 The examples below show the shape only. Every name in angle brackets is a marker, not a real file, class or check:
-use the real names from this project and its list_checks.
+use the real names from this project and the checks get_work_item lists.
 
 ### Example: a bug fix (shape only)
 
