@@ -37,14 +37,66 @@ const decide = (decision: 'approve' | 'deny') => {
     );
 };
 
-const askedBy = computed(
-    () => (props.approval.action?.asked_by as string | undefined) ?? 'An agent',
+const action = computed(() => props.approval.action ?? {});
+const who = computed(
+    () => (action.value.asked_by as string | undefined) ?? 'An agent',
 );
-const tool = computed(() => props.approval.action?.tool as string | undefined);
-const details = computed(() => {
-    const args = props.approval.action?.arguments;
-    return args ? JSON.stringify(args, null, 2) : null;
-});
+const tool = computed(() => action.value.tool as string | undefined);
+const args = computed(
+    () => (action.value.arguments ?? {}) as Record<string, unknown>,
+);
+
+// A shell command is shown exactly as it will run, broken onto a new line after each ; && or || that is outside quotes.
+// Every character stays, separators included, so what the person approves is what runs.
+const splitCommand = (command: string): string[] => {
+    const lines: string[] = [];
+    let current = '';
+    let quote: string | null = null;
+    for (let i = 0; i < command.length; i++) {
+        const ch = command[i];
+        current += ch;
+        if (quote) {
+            if (ch === '\\' && quote === '"' && i + 1 < command.length)
+                current += command[++i];
+            else if (ch === quote) quote = null;
+            continue;
+        }
+        if (ch === "'" || ch === '"') quote = ch;
+        else if (
+            ch === ';' ||
+            ((ch === '&' || ch === '|') && command[i + 1] === ch)
+        ) {
+            if (ch !== ';') current += command[++i];
+            lines.push(current.trim());
+            current = '';
+        }
+    }
+    if (current.trim() !== '') lines.push(current.trim());
+
+    return lines;
+};
+const commands = computed(() =>
+    tool.value === 'bash' && typeof args.value.command === 'string'
+        ? splitCommand(args.value.command)
+        : [],
+);
+
+// What the agent wants, in a few words. The summary the server wrote is the fallback.
+const headline = computed(() =>
+    commands.value.length
+        ? `${who.value} wants to run this command`
+        : `${who.value} asks: ${props.approval.summary ?? 'take an action that needs your approval'}`,
+);
+
+// For anything but a command, the arguments as plain "name: value" lines.
+const fields = computed(() =>
+    commands.value.length
+        ? []
+        : Object.entries(args.value).map(([key, value]) => [
+              key.replaceAll('_', ' '),
+              typeof value === 'string' ? value : JSON.stringify(value),
+          ]),
+);
 </script>
 
 <template>
@@ -52,31 +104,38 @@ const details = computed(() => {
         class="rounded-md border border-sky-500/50 p-3 text-sm"
         :data-testid="`approval-${approval.id}`"
     >
-        <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-muted-foreground"
-                >{{ askedBy }} asks for your approval
-                <template v-if="approval.work_item">
-                    · {{ approval.work_item }}</template
-                ></span
-            >
-            <code v-if="tool" class="text-xs text-muted-foreground">{{
-                tool
-            }}</code>
-        </div>
-        <p class="mt-1 font-medium">
-            {{ approval.summary ?? 'Take an action that needs your approval' }}
+        <p class="font-medium">{{ headline }}</p>
+        <p v-if="approval.work_item" class="text-xs text-muted-foreground">
+            For: {{ approval.work_item }}
         </p>
-        <details v-if="details" class="mt-1">
-            <summary class="cursor-pointer text-xs text-muted-foreground">
-                Exactly what it will do
-            </summary>
-            <pre
-                class="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap"
-                >{{ details }}</pre>
-        </details>
-        <div v-if="canManage" class="mt-2 flex gap-2">
+
+        <ol
+            v-if="commands.length"
+            class="mt-2 space-y-1 rounded bg-muted p-2 font-mono text-xs"
+        >
+            <li
+                v-for="(c, i) in commands"
+                :key="i"
+                class="break-all whitespace-pre-wrap"
+            >
+                <span class="text-muted-foreground select-none">$ </span>{{ c }}
+            </li>
+        </ol>
+        <p v-if="commands.length" class="mt-1 text-xs text-muted-foreground">
+            It runs in the agent's own copy of the project. Your checkout is not
+            touched.
+        </p>
+
+        <dl v-if="fields.length" class="mt-2 space-y-1 text-xs">
+            <div v-for="[key, value] in fields" :key="key" class="flex gap-2">
+                <dt class="shrink-0 text-muted-foreground">{{ key }}</dt>
+                <dd class="break-all">{{ value }}</dd>
+            </div>
+        </dl>
+
+        <div v-if="canManage" class="mt-3 flex gap-2">
             <Button size="sm" :disabled="busy" @click="decide('approve')"
-                >Yes</Button
+                >Yes, allow it</Button
             >
             <Button
                 size="sm"
