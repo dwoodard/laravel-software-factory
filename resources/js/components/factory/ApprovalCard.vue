@@ -126,7 +126,7 @@ const fields = computed(() =>
 
 <template>
     <section
-        class="rounded-md border border-sky-500/50 p-3 text-sm"
+        class="rounded-md border border-primary/50 p-3 text-sm"
         :data-testid="`approval-${approval.id}`"
     >
         <p class="font-medium">{{ headline }}</p>
@@ -143,7 +143,7 @@ const fields = computed(() =>
                 ><template v-for="(p, j) in parts(c)" :key="j"
                     ><mark
                         v-if="p.outside"
-                        class="rounded-sm bg-amber-400/40 px-0.5 text-foreground"
+                        class="rounded-sm bg-destructive/15 px-0.5 text-foreground underline decoration-destructive decoration-2 underline-offset-2"
                         >{{ p.text }}</mark
                     ><template v-else>{{ p.text }}</template></template
                 >
@@ -151,7 +151,7 @@ const fields = computed(() =>
         </ol>
         <div
             v-if="reachesOut"
-            class="mt-2 border-l-4 border-amber-500 pl-2 text-xs text-foreground"
+            class="mt-2 border-l-4 border-destructive pl-2 text-xs text-foreground"
             data-testid="approval-reaches-out"
         >
             <p class="font-medium">It reaches outside the agent's copy:</p>

@@ -51,9 +51,7 @@ const emit = defineEmits<{ open: [room: string] }>();
                 v-if="n.tools || n.unchecked"
                 class="flex items-center gap-1.5 border-t px-3 py-1.5 text-xs"
                 :class="
-                    n.unchecked
-                        ? 'text-amber-700 dark:text-amber-400'
-                        : 'text-muted-foreground'
+                    n.unchecked ? 'text-destructive' : 'text-muted-foreground'
                 "
                 :title="
                     n.unchecked
