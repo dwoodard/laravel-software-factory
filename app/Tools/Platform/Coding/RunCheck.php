@@ -57,6 +57,6 @@ final class RunCheck implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return FactoryOperations::for($context->factory)->checkRun(Actor::agent($context->agent), (string) $input['name'], isset($input['arg']) ? (string) $input['arg'] : null);
+        return FactoryOperations::forContext($context)->checkRun(Actor::agent($context->agent), (string) $input['name'], isset($input['arg']) ? (string) $input['arg'] : null);
     }
 }

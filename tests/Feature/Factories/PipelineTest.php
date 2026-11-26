@@ -3,13 +3,30 @@
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
+use App\Models\WorkflowRun;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Tools\ToolContext;
+use App\Tools\ToolExecutor;
+use App\Tools\ToolRegistry;
+use App\Workspaces\WorkingCopy;
+use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function () {
+    config(['factory.workspaces_path' => sys_get_temp_dir().'/factory-ws-'.uniqid(), 'factory.working_copies_path' => sys_get_temp_dir().'/factory-wc-'.uniqid()]);
+});
+
+afterEach(function () {
+    File::deleteDirectory((string) config('factory.workspaces_path'));
+    File::deleteDirectory((string) config('factory.working_copies_path'));
+});
 
 /** @return array{0: User, 1: FactoryInstance} an owner and a factory started from the Dev team template */
 function devTeam(): array
@@ -18,6 +35,7 @@ function devTeam(): array
     $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $owner), 'project')->create();
     $factory->createDefaultAgent();
     FactoryOperations::for($factory)->templateApply(Actor::human($owner), 'dev-team');
+    Workspace::for($factory->project)->sync(sourceRepo('pipeline'));
 
     return [$owner, $factory];
 }
@@ -64,4 +82,55 @@ test('only a person sets a duty, to a known one, in Settings or the operation', 
     $member = User::factory()->create();
     grant($factory->project, $member, 'member');
     $this->actingAs($member)->patch("/factories/{$factory->uuid}/agent?m={$tester->handle}", ['duty' => 'tester'])->assertForbidden();
+});
+
+/** A run of a new work item in the factory, with one step for its developer. */
+function pipelineRun(FactoryInstance $factory): WorkflowRun
+{
+    $item = $factory->workItems()->create(['title' => 'Change '.uniqid()]);
+    $run = $item->runs()->create(['agent_id' => $factory->agents()->where('duty', 'developer')->value('id'), 'status' => 'running']);
+    $run->steps()->create(['step_key' => 'implement-1', 'type' => 'ai']);
+
+    return $run;
+}
+
+test('two runs each get their own copy on their own branch, and never see each other\'s files', function () {
+    [$owner, $factory] = devTeam();
+    $developer = $factory->agents()->where('duty', 'developer')->first();
+    [$a, $b] = [pipelineRun($factory), pipelineRun($factory)];
+    $context = fn (WorkflowRun $run) => new ToolContext($factory, $developer, stepRun: $run->steps()->first());
+
+    app(ToolExecutor::class)->execute(ToolRegistry::find('write_file'), $context($a), ['path' => 'only-a.txt', 'content' => 'from a']);
+    app(ToolExecutor::class)->execute(ToolRegistry::find('write_file'), $context($b), ['path' => 'only-b.txt', 'content' => 'from b']);
+
+    $copyA = WorkingCopy::forRun($a);
+    $copyB = WorkingCopy::forRun($b);
+    expect(file_exists($copyA->root.'/only-a.txt'))->toBeTrue()->and(file_exists($copyA->root.'/only-b.txt'))->toBeFalse()
+        ->and(file_exists($copyB->root.'/only-b.txt'))->toBeTrue()->and(file_exists($copyB->root.'/only-a.txt'))->toBeFalse()
+        ->and(file_exists(WorkingCopy::for($factory)->root.'/only-a.txt'))->toBeFalse()
+        ->and(file_exists(Workspace::for($factory->project)->root.'/only-a.txt'))->toBeFalse()
+        ->and($copyA->root)->not->toStartWith(WorkingCopy::for($factory)->root.'/');
+
+    expect(trim((string) Process::path($copyA->root)->run(['git', 'branch', '--show-current'])->output()))->toBe("factory/wi-{$a->work_item_id}-r{$a->id}")
+        ->and($copyA->head())->toBe(trim((string) Process::path(Workspace::for($factory->project)->root)->run(['git', 'rev-parse', 'HEAD'])->output()));
+
+    // The read tools in a run read that run's copy.
+    $read = app(ToolExecutor::class)->execute(ToolRegistry::find('read_file'), $context($a), ['path' => 'only-a.txt']);
+    expect(json_encode($read))->toContain('from a');
+});
+
+test('a run copy is removed only from its own folder, and old ones are pruned', function () {
+    [, $factory] = devTeam();
+    $run = pipelineRun($factory);
+    $copy = WorkingCopy::forRun($run);
+    $copy->prepare();
+
+    $run->update(['status' => 'completed', 'finished_at' => now()->subDays(15)]);
+    $fresh = pipelineRun($factory);
+    WorkingCopy::forRun($fresh)->prepare();
+
+    $this->artisan('factory:workspaces:prune')->assertSuccessful();
+    expect(is_dir($copy->root))->toBeFalse()->and(is_dir(WorkingCopy::forRun($fresh)->root))->toBeTrue();
+
+    expect(WorkingCopy::forRun($fresh)->destroy())->toBeTrue()->and(is_dir(WorkingCopy::forRun($fresh)->root))->toBeFalse();
 });

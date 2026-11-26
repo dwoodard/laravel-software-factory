@@ -28,6 +28,7 @@ use App\Services\CronRunner;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
 use App\Support\FactoryTemplates;
+use App\Tools\ToolContext;
 use App\Tools\ToolRegistry;
 use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Collection;
@@ -47,7 +48,30 @@ final class FactoryOperations
 {
     public const APPROVAL_TTL_HOURS = 24;
 
+    /** The run whose own working copy the coding operations use. Without one they use the factory's copy. */
+    private ?WorkflowRun $run = null;
+
     private function __construct(private readonly FactoryInstance $factory) {}
+
+    /** The same operations, working in this run's own copy of the code. */
+    public function inRun(?WorkflowRun $run): self
+    {
+        $ops = new self($this->factory);
+        $ops->run = $run;
+
+        return $ops;
+    }
+
+    /** The operations a tool call uses: in its run's copy when it is part of a run. */
+    public static function forContext(ToolContext $context): self
+    {
+        return self::for($context->factory)->inRun($context->stepRun?->workflowRun);
+    }
+
+    private function copy(): WorkingCopy
+    {
+        return $this->run ? WorkingCopy::forRun($this->run) : WorkingCopy::for($this->factory);
+    }
 
     public static function for(FactoryInstance $factory): self
     {
@@ -1001,7 +1025,7 @@ final class FactoryOperations
     /** @return array<string, mixed> */
     public function codeWrite(Actor $actor, string $path, string $content): array
     {
-        $result = WorkingCopy::for($this->factory)->write($path, $content);
+        $result = $this->copy()->write($path, $content);
         $this->record($actor, 'code.written', ($result['created'] ? 'File created' : 'File replaced')." in the working copy: {$result['path']}");
 
         return $result + ['note' => 'Written to this factory\'s working copy. The project itself is unchanged until a person takes the work.'];
@@ -1010,7 +1034,7 @@ final class FactoryOperations
     /** @return array<string, mixed> */
     public function codeEdit(Actor $actor, string $path, string $old, string $new, bool $all = false): array
     {
-        $result = WorkingCopy::for($this->factory)->edit($path, $old, $new, $all);
+        $result = $this->copy()->edit($path, $old, $new, $all);
         $this->record($actor, 'code.edited', "File changed in the working copy: {$result['path']}");
 
         return $result;
@@ -1030,7 +1054,7 @@ final class FactoryOperations
         }
 
         $this->requireApproval($actor, 'code.run '.($actor->isAgent() ? $actor->agent->id : 0).' '.sha1($command), 'Run in the working copy: '.Str::limit($command, 400));
-        $result = WorkingCopy::for($this->factory)->run($command, $timeout);
+        $result = $this->copy()->run($command, $timeout);
         $this->record($actor, 'code.ran', 'Command run in the working copy (exit '.($result['exit_code'] ?? 'none').'): '.Str::limit($command, 120));
 
         return ['command' => $command] + $result;
@@ -1108,7 +1132,7 @@ final class FactoryOperations
     {
         $command = $this->checkCommand($name, $arg);
 
-        $result = WorkingCopy::for($this->factory)->run($command, (int) config('factory.checks.timeout_seconds'));
+        $result = $this->copy()->run($command, (int) config('factory.checks.timeout_seconds'));
         $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
 
         return ['check' => $name, 'command' => $command] + $result;
@@ -1225,11 +1249,12 @@ final class FactoryOperations
     {
         $this->ownItem($item);
         $touched = null;
+        $inRun = $this->inRun($run);
 
         foreach ($item->criteria()->get() as $criterion) {
             if ($criterion->kind === 'check') {
                 try {
-                    $result = $this->checkRun(Actor::system(), (string) $criterion->check_name, $criterion->check_arg);
+                    $result = $inRun->checkRun(Actor::system(), (string) $criterion->check_name, $criterion->check_arg);
                     $pass = $result['exit_code'] === 0;
                     $tail = implode("\n", array_slice(explode("\n", (string) $result['output']), -60));
                     $detail = 'exit '.($result['exit_code'] ?? 'none').($result['timed_out'] ? ' (timed out)' : '')."\n".$tail;
@@ -1238,7 +1263,7 @@ final class FactoryOperations
                 }
                 $criterion->update(['status' => $pass ? 'pass' : 'fail', 'detail' => $detail, 'evaluated_at' => now()]);
             } elseif ($criterion->kind === 'evidence') {
-                $touched ??= $this->runTouchedFiles($run);
+                $touched ??= $inRun->runTouchedFiles($run);
                 $missing = array_values(array_diff((array) $criterion->files, $touched));
                 $criterion->update(['status' => $missing === [] ? 'pass' : 'fail', 'detail' => $missing === [] ? 'Every file was read or changed.' : 'Not read or changed: '.implode(', ', $missing), 'evaluated_at' => now()]);
             }
@@ -1379,7 +1404,7 @@ final class FactoryOperations
                 $paths[] = is_array($file) ? ($file['path'] ?? null) : null;
             }
         }
-        foreach (explode("\n", WorkingCopy::for($this->factory)->status()) as $line) {
+        foreach (explode("\n", $this->copy()->status()) as $line) {
             $paths[] = trim((string) preg_replace('/^.. /', '', $line));
         }
 

@@ -57,6 +57,6 @@ final class Bash implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return FactoryOperations::for($context->factory)->codeRun(Actor::agent($context->agent), (string) $input['command'], (int) ($input['timeout_seconds'] ?? 120));
+        return FactoryOperations::forContext($context)->codeRun(Actor::agent($context->agent), (string) $input['command'], (int) ($input['timeout_seconds'] ?? 120));
     }
 }

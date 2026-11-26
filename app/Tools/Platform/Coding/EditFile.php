@@ -59,6 +59,6 @@ final class EditFile implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return FactoryOperations::for($context->factory)->codeEdit(Actor::agent($context->agent), (string) $input['path'], (string) $input['old_text'], (string) ($input['new_text'] ?? ''), (bool) ($input['replace_all'] ?? false));
+        return FactoryOperations::forContext($context)->codeEdit(Actor::agent($context->agent), (string) $input['path'], (string) $input['old_text'], (string) ($input['new_text'] ?? ''), (bool) ($input['replace_all'] ?? false));
     }
 }

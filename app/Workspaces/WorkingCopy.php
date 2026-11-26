@@ -3,16 +3,19 @@
 namespace App\Workspaces;
 
 use App\Models\FactoryInstance;
+use App\Models\StepRun;
+use App\Models\WorkflowRun;
 use App\Operations\OperationException;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 
 /**
- * A factory's own writable copy of its project's code, for the coding tools. It is a clone of the project's read-only
- * workspace, kept under storage. It is never the live application checkout and never the read-only workspace itself,
- * so nothing an agent writes or runs here touches the code a person works in. Work leaves it only when a person takes
- * it out (the copy is an ordinary git repository on its own branch).
+ * A writable copy of a project's code, for the coding tools. A factory has one for its conversations, and every workflow
+ * run gets its own, so two runs never see each other's files and a run never starts on another's leftovers. Each is a
+ * clone of the project's read-only workspace, kept under storage. It is never the live application checkout and never
+ * the read-only workspace itself, so nothing an agent writes or runs here touches the code a person works in. Work
+ * leaves it only when a person takes it out (the copy is an ordinary git repository on its own branch).
  */
 final class WorkingCopy
 {
@@ -26,11 +29,29 @@ final class WorkingCopy
     /** The same files the read-only workspace never shows are never written here. */
     private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
-    private function __construct(public readonly FactoryInstance $factory, public readonly string $root) {}
+    private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home) {}
 
+    /** The factory's copy, for its conversations. */
     public static function for(FactoryInstance $factory): self
     {
-        return new self($factory, self::base().'/'.$factory->id);
+        return new self($factory, self::base().'/'.$factory->id, 'factory/'.substr((string) $factory->uuid, 0, 8), self::base().'/home/'.$factory->id);
+    }
+
+    /**
+     * A run's own copy, on a branch named for its work item and run. Run copies live in a folder of their own, not inside
+     * the factory's copy, so a factory's tools never see them.
+     */
+    public static function forRun(WorkflowRun $run): self
+    {
+        $factory = $run->workItem->factoryInstance;
+
+        return new self($factory, self::base()."/runs/{$factory->id}/{$run->id}", "factory/wi-{$run->work_item_id}-r{$run->id}", self::base().'/home/'.$factory->id);
+    }
+
+    /** The copy a tool call works in: its run's when it is part of one, otherwise the factory's. */
+    public static function forContext(FactoryInstance $factory, ?StepRun $step): self
+    {
+        return $step ? self::forRun($step->workflowRun) : self::for($factory);
     }
 
     public static function base(): string
@@ -43,10 +64,10 @@ final class WorkingCopy
         return is_dir($this->root.'/.git');
     }
 
-    /** What the read tools read for this factory: its working copy once it has one, otherwise the project's snapshot. */
-    public static function reader(FactoryInstance $factory): Workspace
+    /** What the read tools read: the run's or factory's working copy once there is one, otherwise the project's snapshot. */
+    public static function reader(FactoryInstance $factory, ?StepRun $step = null): Workspace
     {
-        $copy = self::for($factory);
+        $copy = self::forContext($factory, $step);
 
         return $copy->exists() ? Workspace::at($copy->root) : Workspace::for($factory->project);
     }
@@ -65,13 +86,24 @@ final class WorkingCopy
 
         @mkdir(dirname($this->root), 0775, true);
         $this->git(['clone', '--no-hardlinks', '--', $source->root, $this->root], dirname($this->root));
-        $this->git(['checkout', '-b', 'factory/'.substr((string) $this->factory->uuid, 0, 8)], $this->root);
+        $this->git(['checkout', '-b', $this->branch], $this->root);
     }
 
-    /** Remove the copy with everything in it. Only ever a folder named by a factory id directly inside the working copies folder. */
+    /** The commit the copy is on: the workspace's commit right after prepare(). */
+    public function head(): string
+    {
+        return trim($this->git(['rev-parse', 'HEAD'], $this->root));
+    }
+
+    /**
+     * Remove the copy with everything in it. Only ever a folder named by a factory id directly inside the working copies
+     * folder, or one named by a run id directly inside that factory's folder of run copies.
+     */
     public function destroy(): bool
     {
-        if (! is_dir($this->root) || ! ctype_digit(basename($this->root)) || dirname($this->root) !== self::base()) {
+        $factoryCopy = dirname($this->root) === self::base();
+        $runCopy = dirname($this->root) === self::base().'/runs/'.$this->factory->id;
+        if (! is_dir($this->root) || ! ctype_digit(basename($this->root)) || ! ($factoryCopy || $runCopy)) {
             return false;
         }
 
@@ -141,7 +173,7 @@ final class WorkingCopy
     public function run(string $command, int $timeout = 120): array
     {
         $this->prepare();
-        $home = self::base().'/home/'.$this->factory->id;
+        $home = $this->home;
         @mkdir($home, 0775, true);
 
         // Every variable the server has is taken away, then the few a command needs are given back.

@@ -57,6 +57,6 @@ final class WriteFile implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        return FactoryOperations::for($context->factory)->codeWrite(Actor::agent($context->agent), (string) $input['path'], (string) ($input['content'] ?? ''));
+        return FactoryOperations::forContext($context)->codeWrite(Actor::agent($context->agent), (string) $input['path'], (string) ($input['content'] ?? ''));
     }
 }

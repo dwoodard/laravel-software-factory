@@ -66,7 +66,7 @@ final class SearchFiles implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = WorkingCopy::reader($context->factory);
+        $workspace = WorkingCopy::reader($context->factory, $context->stepRun);
 
         $path = (string) ($input['path'] ?? '');
         $literal = ! ($input['regex'] ?? false);

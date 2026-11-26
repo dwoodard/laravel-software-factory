@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AgentToolServer;
 use App\Services\ImageUploads;
 use App\Tools\FactoryTool;
+use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\DB;
@@ -183,7 +184,9 @@ abstract class CliRuntime implements AgentRuntime
      */
     private function execute(Agent $agent, string $message, ?string $session, array $images, bool $persist, ?Conversation $conversation = null, ?User $user = null, ?StepRun $step = null): array
     {
-        $workspace = Workspace::for($agent->factoryInstance->project);
+        // In a run the CLI starts in the run's own copy, so its own file tools read what its factory tools wrote. Otherwise it
+        // reads the project's snapshot.
+        $workspace = $step ? WorkingCopy::reader($agent->factoryInstance, $step) : Workspace::for($agent->factoryInstance->project);
         $directory = $workspace->exists() ? $workspace->root : $this->emptyDirectory();
 
         $seconds = (int) config("factory.{$this->configKey()}.timeout_seconds");
