@@ -1314,7 +1314,7 @@ final class FactoryOperations
         $by = $actor->isAgent() ? 'agent' : 'person';
         $edited = $item->spec_edited || ($item->spec_drafted_by === 'agent' && $by === 'person');
         DB::transaction(function () use ($item, $goal, $scope, $criteria, $by, $edited) {
-            $item->update(['goal' => $goal, 'scope' => $scope, 'spec_status' => 'draft', 'spec_approved_by_user_id' => null, 'spec_approved_at' => null,
+            $item->update(['goal' => $goal, 'scope' => $scope, 'spec_status' => 'draft', 'spec_approved_by_user_id' => null, 'spec_approved_at' => null, 'spec_opened_at' => $by === 'person' ? ($item->spec_opened_at ?? now()) : $item->spec_opened_at,
                 'spec_drafted_by' => $item->spec_drafted_by === 'agent' ? 'agent' : $by, 'spec_drafted_at' => $item->spec_drafted_at ?? now(), 'spec_edited' => $edited]);
             $item->criteria()->delete();
             foreach ($criteria as $i => $criterion) {

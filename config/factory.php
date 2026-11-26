@@ -101,6 +101,11 @@ return [
         'link_ttl_minutes' => (int) env('FACTORY_NOTIFY_LINK_TTL', 720),
         'ntfy_server' => env('FACTORY_NTFY_SERVER', 'https://ntfy.sh'),
     ],
+    // The two-week trial (plan Phase 3). Its ceilings are decision D5.
+    'trial' => [
+        // What one accepted change may cost on average, in dollars: the report's target.
+        'cost_per_accepted_usd' => (float) env('FACTORY_TRIAL_COST_PER_ACCEPTED', 5.00),
+    ],
     // How many questions one agent may have waiting for a person at once, so an agent that loops cannot flood the person.
     'decisions' => [
         'max_pending_per_agent' => (int) env('FACTORY_DECISIONS_MAX_PENDING', 5),

@@ -8,9 +8,13 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * @property array{in: list<string>, out: list<string>}|null $scope
+ * @property Carbon|null $spec_drafted_at
+ * @property Carbon|null $spec_opened_at
+ * @property Carbon|null $spec_approved_at
  */
 final class WorkItem extends Model implements ProjectScoped
 {
@@ -29,6 +33,7 @@ final class WorkItem extends Model implements ProjectScoped
             'outcome_at' => 'datetime',
             'spec_edited' => 'boolean',
             'spec_drafted_at' => 'datetime',
+            'spec_opened_at' => 'datetime',
             'spec_approved_at' => 'datetime',
         ];
     }

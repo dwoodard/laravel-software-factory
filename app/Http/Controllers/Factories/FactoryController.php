@@ -315,6 +315,11 @@ class FactoryController extends Controller
     /** @return array<string, mixed> */
     private function itemPayload(WorkItem $item): array
     {
+        // The owner opening a drafted spec starts their review of it, which the trial measures.
+        $user = request()->user();
+        $item->spec_status === 'draft' && $item->spec_opened_at === null && $user && Gate::forUser($user)->allows('update', $item->factoryInstance)
+            && WorkItem::query()->whereKey($item->id)->whereNull('spec_opened_at')->update(['spec_opened_at' => now()]);
+
         $item->load(['runs' => fn ($q) => $q->orderByDesc('id')->with(['steps', 'agent:id,name'])]);
 
         return [

@@ -19,6 +19,7 @@ use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentToolServer;
 use App\Services\CronRunner;
 use App\Services\Recovery;
+use App\Services\TrialReport;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -665,4 +666,38 @@ test('the trial records review time, the manual estimate, why a change was rejec
     $ops->specDraft(Actor::human($owner), $drafted, ['goal' => 'Better.', 'criteria' => [['text' => 'x', 'kind' => 'check', 'check_name' => 'test']]]);
     $ops->specApprove(Actor::human($owner), $drafted);
     expect($drafted->refresh())->spec_edited->toBeTrue()->spec_drafted_by->toBe('agent')->spec_approved_at->not->toBeNull()->spec_drafted_at->not->toBeNull();
+});
+
+test('the trial report reads the numbers from the runs, change sets and specs, and keeps itself as a page', function () {
+    config(['factory.prices' => ['claude-cli/sonnet' => [2.00, 10.00]]]);
+    [$owner, $factory] = devTeam();
+    $ops = FactoryOperations::for($factory);
+    // Two runs: one passes first time and is accepted, one needs a second round and is rejected as broken.
+    $good = packaged($owner, $factory);
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$good->id}");
+    $this->travel(3)->minutes();
+    $ops->changeSetDecide(Actor::human($owner), $good->changeSets()->first(), true, null, null, 30);
+
+    $bad = readyItem($owner, $factory);
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hi')]],
+        'test-1' => ['text' => 'Ok.'],
+        'implement-2' => ['calls' => [greet('hi', 'hello there')]],
+        'review-2' => reviewer(),
+    ]);
+    app(StartWorkItemRun::class)->handle($bad, $owner);
+    $ops->changeSetDecide(Actor::human($owner), $bad->refresh()->changeSets()->first(), false, 'It broke the page.', 'broken');
+
+    $rows = collect(app(TrialReport::class)->metrics($factory, now()->subDay(), now()->addDay()))->keyBy('metric');
+    expect($rows['Acceptance rate']['value'])->toBe('50%')->and($rows['Acceptance rate']['ok'])->toBeTrue()
+        ->and($rows['First-pass rate']['value'])->toBe('50%')
+        ->and($rows['Rounds per run']['value'])->toBe('1.5')
+        ->and($rows['False pass']['value'])->toBe('50%')->and($rows['False pass']['ok'])->toBeFalse()
+        ->and($rows['Person minutes per accepted item']['value'])->toBe('3.0 min')->and($rows['Person minutes per accepted item']['ok'])->toBeTrue();
+
+    $this->artisan('factory:trial-report', ['factory' => $factory->id, '--from' => now()->subDay()->toDateString()])->expectsOutputToContain('| Acceptance rate | 50% |')->assertSuccessful();
+    $this->artisan('factory:trial-report', ['factory' => $factory->id, '--from' => now()->subDay()->toDateString()])->assertSuccessful();
+    expect($factory->pages()->where('title', 'like', 'Trial report %')->count())->toBe(1)
+        ->and($factory->pages()->where('title', 'like', 'Trial report %')->value('html'))->toContain('<table>');
 });

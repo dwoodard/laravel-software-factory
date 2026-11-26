@@ -12,6 +12,8 @@ use Illuminate\Support\Carbon;
  *
  * @property Carbon|null $decided_at
  * @property Carbon|null $review_opened_at
+ * @property list<array<string, mixed>>|null $criteria_summary
+ * @property list<array{path: string, insertions: int, deletions: int}>|null $files
  */
 final class ChangeSet extends Model implements ProjectScoped
 {
