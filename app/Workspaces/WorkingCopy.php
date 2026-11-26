@@ -180,7 +180,7 @@ final class WorkingCopy
         $env = array_fill_keys(array_keys(getenv()), false);
         // The PHP that runs the server comes first, so `php` in a check is that PHP even where `php` on the PATH is a shim
         // that needs the server user's own home (Flock's does).
-        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1'] + $env;
+        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
 
         try {
             $result = Process::path($this->root)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);
@@ -271,6 +271,9 @@ final class WorkingCopy
     /** @return array{0: string, 1: bool} the end of long output is what matters most, so the start is what is cut */
     private static function clip(string $output): array
     {
+        // Colour codes, which some tools print whatever they are told, are noise to a model and a person reading a diff.
+        $output = (string) preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $output);
+
         return mb_strlen($output) > self::MAX_OUTPUT_CHARS ? ['[earlier output cut]'."\n".mb_substr($output, -self::MAX_OUTPUT_CHARS), true] : [$output, false];
     }
 

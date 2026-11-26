@@ -141,6 +141,13 @@ test('a check runs with the PHP that runs the server first on its PATH, and none
     expect($ran['output'])->toStartWith(dirname(PHP_BINARY).'/')->toContain('secret=')->not->toContain('hunter2');
 });
 
+test('a check\'s output reaches the agent without colour codes', function () {
+    [$owner, $factory] = checkFactory();
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['colour' => 'printf "\\033[32mgreen\\033[0m done"']);
+
+    expect(check($factory, 'run_check', ['name' => 'colour'])['output'])->toBe('green done');
+});
+
 test('with no commands set an agent is told what to do, and an unknown name lists the real ones', function () {
     [$owner, $factory] = checkFactory();
 
