@@ -97,6 +97,13 @@ Open question: which recurring job should it be pointed at first?
   237 named a check `test` that does not exist; the refusal listed the real checks and it recovered. `get_work_item` now
   lists the project's checks.
 
+- **L16, `just dev` restarts Horizon on every file change, which kills a pipeline step in flight.** `horizon:listen` is
+  what makes L1 go away while developing, but a run's step dies with the worker, and recovery only resumes the run once
+  its steps have not moved for `stale_after_seconds` (35 minutes). During live runs, edit nothing, or run Horizon
+  without `listen`.
+- **L17, Check output carried colour codes.** Pest prints ANSI colours even under CI, so failure details reaching the
+  developer and the Review view were mostly escape codes. Checks now run with `NO_COLOR` and the codes are stripped.
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).
@@ -256,6 +263,27 @@ Criteria:
   · 5. The run-starting code accepts the originating message and stores it on the run.  [evidence app/Actions/StartWorkItemRun.php, app/Models/WorkflowRun.php]
   · 6. The runs list shows the starting message (its author and a short excerpt) next to each run, and shows nothing when there is none.  [review]
 ```
+
+### Phase 2 first live runs (2026-11-25)
+
+The five approved specs ran through the code-change pipeline on the dev factory (`claude-cli`/sonnet for every duty),
+with nobody between start and review, all at once in their own run copies.
+
+| Work item                  | Run | Outcome                 | Time  | Steps                                                           | Change            |
+| -------------------------- | --- | ----------------------- | ----- | --------------------------------------------------------------- | ----------------- |
+| 240 docs: drop setup.sh    | 217 | completed               | 69 s  | prepare, plan, implement-1, test-1, verify-1, review-1, package | 1 file, +4 -3     |
+| 237 `factory ask` pictures | 221 | completed               | 336 s | ... verify-1 failed, implement-2, verify-2, review-2, package   | 3 files, +134 -8  |
+| 241 run duration           | 222 | completed               | 264 s | prepare to package in one round                                 | 4 files, +34 -0   |
+| 242 doctor: stale Horizon  | 223 | completed               | 342 s | three rounds, sent back twice by the reviewer's must-fix        | 2 files, +131 -2  |
+| 243 link messages to runs  | 224 | completed_with_failures | 284 s | one round                                                       | 10 files, +160 -8 |
+
+- 237's first verify failed because the new tests did not exist under the names the spec gave ("No tests found"); round 2
+  fixed the names and passed. This is the gate's "failed verify followed by a fix".
+- 242's reviewer sent it back twice, the first time for a real bug (`ps -o lstart=` parsed as UTC).
+- 243 is flagged only by the scope check: the migration, a Vue file, a types file and the new test were outside the
+  spec's path-like scope. `spec.md` now asks for tests and new files' folders in scope.
+- Still to do for the gate: a person accepts the changes, and `factory pull` applies one onto a branch where the tests
+  pass.
 
 ### Checked and not a problem
 
