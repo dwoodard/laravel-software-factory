@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 final class WorkflowRun extends Model implements ProjectScoped
 {
@@ -49,5 +50,11 @@ final class WorkflowRun extends Model implements ProjectScoped
     public function owningProject(): Project
     {
         return $this->workItem->factoryInstance->project;
+    }
+
+    /** @return HasOne<ChangeSet, $this> */
+    public function changeSet(): HasOne
+    {
+        return $this->hasOne(ChangeSet::class, 'workflow_run_id');
     }
 }

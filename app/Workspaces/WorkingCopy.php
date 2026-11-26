@@ -224,6 +224,32 @@ final class WorkingCopy
         ];
     }
 
+    /**
+     * Commit everything changed in the copy as one commit, leaving out files that usually hold secrets. Returns the commit,
+     * or null when nothing changed.
+     */
+    public function commitAll(string $message): ?string
+    {
+        $this->prepare();
+        $this->git(['add', '--all'], $this->root);
+        foreach (array_filter(explode("\n", trim($this->git(['diff', '--cached', '--name-only'], $this->root))), fn (string $path) => $this->isDenied($path)) as $secret) {
+            $this->git(['reset', '-q', '--', $secret], $this->root);
+        }
+        if (trim($this->git(['diff', '--cached', '--name-only'], $this->root)) === '') {
+            return null;
+        }
+
+        $this->git(['-c', 'user.name=Software Factory', '-c', 'user.email=factory@localhost', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', $message], $this->root);
+
+        return $this->head();
+    }
+
+    /** The commits since a base as one mailbox patch, which `git am` applies. */
+    public function patch(string $base): string
+    {
+        return $this->git(['format-patch', '--stdout', "{$base}..HEAD"], $this->root);
+    }
+
     private function isDenied(string $path): bool
     {
         $name = basename($path);

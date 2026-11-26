@@ -55,6 +55,7 @@ final class FactoryInstance extends Model implements ProjectScoped
             $own('factory_cron_jobs')->delete();
             $own('factory_pages')->update(['parent_id' => null]);
             $own('factory_pages')->delete();
+            $own('factory_change_sets')->delete();
             DB::table('factory_step_runs')->whereIn('id', $steps)->delete();
             DB::table('factory_workflow_runs')->whereIn('id', $runs)->delete();
             DB::table('factory_work_item_criteria')->whereIn('work_item_id', $items)->delete();

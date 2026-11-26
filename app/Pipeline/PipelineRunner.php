@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Pipeline;
+
+use App\Models\StepRun;
+use App\Models\WorkflowRun;
+use App\Operations\FactoryOperations;
+use App\Services\Activity;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
+use App\Workspaces\WorkingCopy;
+use RuntimeException;
+
+/**
+ * Runs a code-change job step by step. Each step is written to the database before it starts and when it ends, under a
+ * key unique in its run, so a run that a stopped worker left behind resumes at its first step that did not complete.
+ */
+final class PipelineRunner
+{
+    /** A guard against a job that never ends: more steps than any run of max_rounds can take. */
+    private const MAX_STEPS = 40;
+
+    public function __construct(private AgentRuntimeRegistry $runtimes, private CodeChangeJob $job) {}
+
+    /** @return string how the run ended: completed, completed_with_failures or no_change */
+    public function run(WorkflowRun $run): string
+    {
+        for ($i = 0; $i < self::MAX_STEPS; $i++) {
+            $next = $this->job->next($run);
+            if (isset($next['done'])) {
+                return $next['done'];
+            }
+            $this->step($run, $next);
+        }
+
+        throw new RuntimeException('The run took more steps than any run should, so it was stopped.');
+    }
+
+    /** @param  array{key: string, name: string, round: int, duty: ?string}  $next */
+    private function step(WorkflowRun $run, array $next): void
+    {
+        $agent = $next['duty'] ? (FactoryOperations::for($run->workItem->factoryInstance)->pipelineTeam()[$next['duty']] ?? null) : null;
+        // A step that a stopped worker left unfinished is run again in the same row.
+        $step = $run->steps()->firstOrCreate(['step_key' => $next['key']], ['type' => $agent ? 'agent' : 'system', 'status' => 'pending']);
+        $interrupted = $step->status === 'running';
+        $step->update([
+            'status' => 'running', 'attempts' => $step->attempts + 1, 'error' => null,
+            'input' => array_filter(['duty' => $next['duty'], 'round' => $next['round'], 'started_at' => now()->toIso8601String(),
+                'agent' => $agent?->name, 'runtime' => $agent?->runtime, 'model' => $agent?->model]),
+        ]);
+        Activity::record($run->workItem->factoryInstance, 'pipeline.step', "Run {$run->id}: {$next['key']} started".($agent ? " ({$agent->name})" : ''), null, "work-item:{$run->work_item_id}");
+
+        try {
+            $output = $agent ? $this->agentStep($run, $step, $next['name'], $interrupted) : $this->job->system($next['name'], $run);
+            $step->update(['status' => 'completed', 'output' => $output]);
+        } catch (\Throwable $e) {
+            $step->update(['status' => 'failed', 'error' => $e->getMessage()]);
+
+            throw $e;
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function agentStep(WorkflowRun $run, StepRun $step, string $name, bool $interrupted): array
+    {
+        $agent = FactoryOperations::for($run->workItem->factoryInstance)->pipelineTeam()[CodeChangeJob::AGENT_STEPS[$name]];
+        $last = in_array($name, ['implement', 'test'], true) ? $this->job->lastRound($run) : [];
+        // A round started because review found problems carries only those; one after a failed verify carries the failures.
+        $prompt = PipelinePrompts::for($name, $run, $this->job->plan($run), $last);
+        $interrupted && $prompt = "[Note: an earlier attempt at this step was interrupted. Look at the copy as it is now, with show_diff, before you change anything.]\n\n".$prompt;
+
+        $text = $this->runtimes->for($agent->runtime)->run($agent, $prompt, $step->refresh());
+        $output = ['text' => $text];
+
+        if ($name === 'implement') {
+            $diff = WorkingCopy::forRun($run)->diff($run->base_commit);
+            $output += ['files_changed' => count($diff['files']), 'insertions' => $diff['insertions'], 'deletions' => $diff['deletions']];
+        }
+        if ($name === 'review') {
+            $output['must_fix'] = CodeChangeJob::mustFix($text);
+        }
+
+        return $output;
+    }
+}

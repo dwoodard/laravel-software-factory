@@ -140,7 +140,12 @@ class ConversationController extends Controller
     {
         Gate::authorize('view', $factory);
 
-        if (! $action->handle($workItem, $request->user())) {
+        try {
+            $started = $action->handle($workItem, $request->user());
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['run' => $e->getMessage()]);
+        }
+        if (! $started) {
             throw ValidationException::withMessages(['run' => 'This factory has no agent yet.']);
         }
 

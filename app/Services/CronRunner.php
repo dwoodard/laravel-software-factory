@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Actions\StartWorkItemRun;
 use App\Models\CronJob;
+use App\Operations\OperationException;
 use Cron\CronExpression;
 use Illuminate\Database\UniqueConstraintViolationException;
 
@@ -44,7 +45,12 @@ class CronRunner
         $item = $factory->workItems()->create(['title' => "Scheduled: {$job->name}", 'description' => $job->prompt, 'source' => 'cron']);
         // The run is told its work item before the work starts, so the work can tell which job fired it.
         $run->update(['work_item_id' => $item->id]);
-        $started = $this->start->handle($item, null);
+        try {
+            $started = $this->start->handle($item, null);
+        } catch (OperationException $e) {
+            $started = null;
+            Activity::record($factory, 'cron.not-started', "Scheduled job \"{$job->name}\" could not start: {$e->getMessage()}", null, "work-item:{$item->id}");
+        }
         $run->update(['status' => $started ? 'fired' : 'no-agent']);
         $job->update(['last_run_at' => now()]);
         Activity::record($factory, 'cron.fired', "Scheduled job \"{$job->name}\" fired", null, "work-item:{$item->id}");

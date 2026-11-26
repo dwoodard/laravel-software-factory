@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property array{in: list<string>, out: list<string>}|null $scope
+ */
 final class WorkItem extends Model implements ProjectScoped
 {
     /** @use HasFactory<WorkItemFactory> */
@@ -43,6 +46,12 @@ final class WorkItem extends Model implements ProjectScoped
     public function criteria(): HasMany
     {
         return $this->hasMany(Criterion::class, 'work_item_id')->orderBy('position');
+    }
+
+    /** @return HasMany<ChangeSet, $this> */
+    public function changeSets(): HasMany
+    {
+        return $this->hasMany(ChangeSet::class, 'work_item_id');
     }
 
     /** @return BelongsTo<User, $this> */

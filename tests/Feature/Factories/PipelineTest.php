@@ -1,12 +1,18 @@
 <?php
 
+use App\Actions\StartWorkItemRun;
+use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\StepRun;
 use App\Models\User;
 use App\Models\WorkflowRun;
+use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Pipeline\PipelineRunner;
+use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentToolServer;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
@@ -16,6 +22,8 @@ use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
+use Tests\Support\ScriptedRuntime;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -178,4 +186,182 @@ test('show_diff shows a run\'s change since its base commit, new files included 
     expect(array_column($diff['files'], 'path'))->toEqualCanonicalizing(['app/Greeter.php', 'docs/new.md'])
         ->and($diff['diff'])->toContain("+        return 'hello there';")->toContain('+# New')->not->toContain('SECRET')
         ->and($diff['insertions'])->toBe(2)->and($diff['deletions'])->toBe(1)->and($diff['base'])->toBe($run->base_commit);
+});
+
+/** A work item with an approved spec: the greeter must say "hello there", checked by a grep, and reviewed for wording. */
+function readyItem(User $owner, FactoryInstance $factory): WorkItem
+{
+    $ops = FactoryOperations::for($factory);
+    $ops->checksUpdate(Actor::human($owner), ['setup' => 'true', 'test' => 'grep -q "hello there" app/Greeter.php']);
+    $item = $ops->workItemCreate(Actor::human($owner), ['title' => 'Greet warmly', 'description' => 'say hello there']);
+    $ops->specDraft(Actor::human($owner), $item, ['goal' => 'The greeter says hello there.', 'scope' => ['in' => ['app/Greeter.php'], 'out' => ['migrations']], 'criteria' => [
+        ['text' => 'The greeter says hello there', 'kind' => 'check', 'check_name' => 'test'],
+        ['text' => 'The wording is friendly', 'kind' => 'review'],
+    ]]);
+    $ops->specApprove(Actor::human($owner), $item);
+
+    return $item->refresh();
+}
+
+function greet(string $from, string $to): array
+{
+    return ['edit_file', ['path' => 'app/Greeter.php', 'old_text' => "return '{$from}';", 'new_text' => "return '{$to}';"]];
+}
+
+/** The reviewer judges the review criterion, then ends its answer with its must-fix line. */
+function reviewer(string $mustFix = 'MUST-FIX: none'): Closure
+{
+    return function (Agent $agent, StepRun $step) use ($mustFix) {
+        $criterion = $step->workflowRun->workItem->criteria()->where('kind', 'review')->first();
+        app(ToolExecutor::class)->execute(ToolRegistry::find('judge_criterion'), new ToolContext($agent->factoryInstance, $agent, stepRun: $step), ['criterion_id' => $criterion->id, 'pass' => true, 'reason' => 'It says hello there.']);
+
+        return "Read the diff.\n\n{$mustFix}";
+    };
+}
+
+function scripted(array $script): ScriptedRuntime
+{
+    $runtime = new ScriptedRuntime($script);
+    app()->instance(ClaudeCliRuntime::class, $runtime);
+
+    return $runtime;
+}
+
+test('a ready work item runs the pipeline with nobody watching: a failed verify goes back to implement, and the fix is packaged for review', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $runtime = scripted([
+        'plan' => ['text' => 'Change the return value in app/Greeter.php.'],
+        'implement-1' => ['calls' => [greet('hello', 'hi')], 'text' => 'Changed it.'],
+        'test-1' => ['text' => 'Nothing to add.'],
+        'implement-2' => ['calls' => [greet('hi', 'hello there'), ['run_check', ['name' => 'test']], ['show_diff']], 'text' => 'Fixed it.'],
+        'review-2' => reviewer(),
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect($run->status)->toBe('completed')
+        ->and($run->steps()->orderBy('id')->pluck('step_key')->all())->toBe(['prepare', 'plan', 'implement-1', 'test-1', 'verify-1', 'implement-2', 'verify-2', 'review-2', 'package'])
+        ->and($run->steps()->where('status', '!=', 'completed')->count())->toBe(0)
+        ->and(data_get($run->steps()->where('step_key', 'verify-1')->first()->output, 'passed'))->toBeFalse()
+        ->and($item->refresh()->status)->toBe('in_review');
+
+    // The second round was told what failed, with the check's output, and the plan; never the conversation.
+    expect($runtime->prompts['implement-2'])->toContain('What failed in the last round')->toContain('The greeter says hello there')->toContain('exit 1')
+        ->and($runtime->prompts['implement-1'])->toContain('## The plan')->toContain('Change the return value')->not->toContain('What failed');
+
+    $set = $run->changeSet;
+    expect($set->status)->toBe('pending_review')->and($set->files_changed)->toBe(1)->and($set->files[0]['path'])->toBe('app/Greeter.php')
+        ->and($set->base_commit)->toBe($run->base_commit)->and($set->commit)->not->toBeNull()
+        ->and(collect($set->criteria_summary)->pluck('status')->all())->toBe(['pass', 'pass']);
+
+    // The patch applies onto the base commit in a fresh clone of the project.
+    $patch = Storage::disk('local')->get($set->patch_path);
+    $clone = sys_get_temp_dir().'/factory-apply-'.uniqid();
+    Process::run(['git', 'clone', '-q', Workspace::for($factory->project)->root, $clone]);
+    file_put_contents($clone.'/change.patch', $patch);
+    $applied = Process::path($clone)->run(['git', '-c', 'user.email=t@t', '-c', 'user.name=t', 'am', '-q', 'change.patch']);
+    expect($applied->successful())->toBeTrue()->and(file_get_contents($clone.'/app/Greeter.php'))->toContain("return 'hello there';");
+    File::deleteDirectory($clone);
+});
+
+test('after the last round the run packages what it has, so a person sees the attempt', function () {
+    config(['factory.pipeline.max_rounds' => 2]);
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hi')]],
+        'test-1' => ['text' => 'Ok.'],
+        'implement-2' => ['calls' => [greet('hi', 'hey')]],
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect($run->status)->toBe('completed_with_failures')
+        ->and($run->steps()->orderBy('id')->pluck('step_key')->all())->toBe(['prepare', 'plan', 'implement-1', 'test-1', 'verify-1', 'implement-2', 'verify-2', 'package'])
+        ->and($run->changeSet->criteria_summary[0]['status'])->toBe('fail')
+        ->and($item->refresh()->status)->toBe('in_review');
+});
+
+test('a first round that changes nothing ends the run as no_change, with nothing to review', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    scripted(['plan' => ['text' => 'Plan.'], 'implement-1' => ['text' => 'It already says hello there, I think.']]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect($run->status)->toBe('no_change')->and($run->changeSet)->toBeNull()->and($item->refresh()->status)->toBe('completed')
+        ->and(data_get($run->steps()->where('step_key', 'implement-1')->first()->output, 'text'))->toContain('already says');
+});
+
+test('a must-fix finding from the reviewer runs one more round with the findings', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $runtime = scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer("MUST-FIX:\n- The comment above the method still says hello."),
+        'implement-2' => ['calls' => [['write_file', ['path' => 'app/Notes.md', 'content' => "fixed\n"]]]],
+        'review-2' => reviewer(),
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+
+    expect($run->steps()->orderBy('id')->pluck('step_key')->all())->toBe(['prepare', 'plan', 'implement-1', 'test-1', 'verify-1', 'review-1', 'implement-2', 'verify-2', 'review-2', 'package'])
+        ->and($runtime->prompts['implement-2'])->toContain('What the reviewer said must be fixed')->toContain('The comment above the method still says hello')
+        ->and(data_get($run->steps()->where('step_key', 'review-1')->first()->output, 'must_fix'))->toBe(['The comment above the method still says hello.']);
+});
+
+test('a change outside the scope is packaged with a failed scope criterion', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there'), ['write_file', ['path' => 'config/extra.php', 'content' => "<?php\n"]]]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+    $scope = collect($run->changeSet->criteria_summary)->firstWhere('kind', 'scope');
+
+    expect($run->status)->toBe('completed_with_failures')->and($scope['status'])->toBe('fail')->and($scope['detail'])->toContain('config/extra.php')->not->toContain('app/Greeter.php');
+});
+
+test('a run a stopped worker left behind carries on at the step that did not finish, and that step is told so', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $runtime = scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => function () {
+            throw new RuntimeException('The worker stopped.');
+        },
+    ]);
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+    expect($run->status)->toBe('failed');
+
+    // The step was left running when its worker died, which is what recovery finds.
+    $run->steps()->where('step_key', 'implement-1')->update(['status' => 'running']);
+    $resumed = scripted([
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+    $outcome = app(PipelineRunner::class)->run($run->refresh());
+
+    expect($outcome)->toBe('completed')->and($resumed->prompts)->not->toHaveKey('plan')
+        ->and($resumed->prompts['implement-1'])->toContain('an earlier attempt at this step was interrupted')
+        ->and($run->steps()->where('step_key', 'implement-1')->value('attempts'))->toBe(2);
+});
+
+test('a ready item in a factory without a developer is refused with the reason', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    FactoryOperations::for($factory)->agentDutySet(Actor::human($owner), $factory->agents()->where('duty', 'developer')->first(), 'none');
+
+    expect(fn () => app(StartWorkItemRun::class)->handle($item, $owner))->toThrow(OperationException::class, 'no developer');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/work-items/{$item->id}/run")->assertSessionHasErrors('run');
+    expect($item->runs()->count())->toBe(0);
 });

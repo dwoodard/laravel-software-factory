@@ -9,7 +9,6 @@ use App\Models\ToolCall;
 use App\Models\User;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
-use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\CodexCliRuntime;
 use App\Services\Recovery;
 use Illuminate\Console\Scheduling\Schedule;
@@ -61,7 +60,7 @@ test('running the same run twice does the work once', function () {
     $run->steps()->update(['status' => 'pending']);
     $run->update(['status' => 'running']);
 
-    (new ExecuteWorkflowRun($run->id))->handle(app(AgentRuntimeRegistry::class));
+    app()->call([new ExecuteWorkflowRun($run->id), 'handle']);
 
     expect($run->refresh()->status)->toBe('running')->and($run->steps()->first()->status)->toBe('pending');
 });
@@ -92,7 +91,7 @@ test('a step records the runtime and model it ran with', function () {
         }
     });
 
-    (new ExecuteWorkflowRun($run->id))->handle(app(AgentRuntimeRegistry::class));
+    app()->call([new ExecuteWorkflowRun($run->id), 'handle']);
 
     $step = $run->steps()->first();
     expect($step->status)->toBe('completed')->and(data_get($step->input, 'runtime'))->toBe('codex-cli')->and(data_get($step->input, 'model'))->toBe('gpt-5.6-sol')->and(data_get($step->input, 'started_at'))->not->toBeNull();

@@ -8,6 +8,7 @@ use App\Jobs\TellApprovalAsker;
 use App\Jobs\TellDecisionAsker;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
+use App\Models\ChangeSet;
 use App\Models\Conversation;
 use App\Models\Criterion;
 use App\Models\CronJob;
@@ -34,6 +35,7 @@ use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
 use Laravel\Ai\Models\Conversation as SdkConversation;
@@ -1409,6 +1411,82 @@ final class FactoryOperations
         }
 
         return array_values(array_unique(array_filter(array_map(fn (mixed $p): string => (string) preg_replace('#^(\./)+#', '', trim((string) $p)), $paths))));
+    }
+
+    // --- change sets ----------------------------------------------------------------------------------------
+
+    /**
+     * Package a run's change for a person: one commit in its own copy, its patch on the private disk, the criteria and the
+     * reviewer's findings as they are now, and the work item in review. Files outside a path-like scope, and files that
+     * usually hold secrets, are recorded as a failed criterion; secrets never go into the patch. A change over the size
+     * limit is still packaged, flagged as too large. Only the system calls this, as the pipeline's last step.
+     *
+     * @return array{outcome: string, change_set_id: int, files_changed: int, too_large: bool, out_of_scope: list<string>}
+     */
+    public function changeSetPackage(WorkflowRun $run): array
+    {
+        $item = $run->workItem;
+        $this->ownItem($item);
+        $copy = WorkingCopy::forRun($run);
+        $base = (string) $run->base_commit;
+
+        $diff = $copy->diff($base);
+        $paths = array_column($diff['files'], 'path');
+        $outOfScope = self::outsideScope($paths, (array) ($item->scope['in'] ?? []));
+        $secrets = array_values(array_filter(array_map('trim', explode("\n", $copy->status())), fn (string $line) => $line !== '' && preg_match('/(^|\/)(\.env(\..+)?|.*\.(pem|key|p12|pfx)|id_rsa.*|id_ed25519.*|auth\.json|\.npmrc|\.netrc)$/', (string) preg_replace('/^.. /', '', $line)) && ! preg_match('/\.env\.(example|sample|dist)$/', $line)));
+
+        $commit = $copy->commitAll(Str::limit($item->title, 72, '')."\n\n".trim((string) $item->goal)."\n\nWork item #{$item->id}, run {$run->id}.");
+        $patchPath = null;
+        if ($commit) {
+            $patchPath = "factory/change-sets/{$this->factory->id}/run-{$run->id}.patch";
+            Storage::disk('local')->put($patchPath, $copy->patch($base));
+        }
+
+        $criteria = $item->criteria()->get()->map(fn (Criterion $c) => ['position' => $c->position, 'text' => $c->text, 'kind' => $c->kind, 'status' => $c->status, 'detail' => $c->detail === null ? null : Str::limit($c->detail, 2000)])->all();
+        if ($outOfScope !== [] || $secrets !== []) {
+            $criteria[] = ['position' => count($criteria) + 1, 'text' => 'The change stays inside the scope and holds no secret files', 'kind' => 'scope', 'status' => 'fail',
+                'detail' => trim(($outOfScope ? 'Outside the scope: '.implode(', ', $outOfScope)."\n" : '').($secrets ? 'Left out because they usually hold secrets: '.implode(', ', $secrets) : ''))];
+        }
+
+        $review = $run->steps()->where('status', 'completed')->where('step_key', 'like', 'review%')->orderByDesc('id')->first();
+        $mustFix = $review ? (array) data_get($review->output, 'must_fix', []) : [];
+        $failed = collect($criteria)->contains(fn (array $c) => $c['status'] === 'fail') || $mustFix !== [];
+        $changed = $diff['insertions'] + $diff['deletions'];
+
+        $set = DB::transaction(function () use ($run, $item, $base, $copy, $commit, $patchPath, $diff, $changed, $criteria, $review) {
+            ChangeSet::query()->where('work_item_id', $item->id)->where('status', 'pending_review')->update(['status' => 'superseded']);
+            $set = ChangeSet::query()->create([
+                'factory_id' => $this->factory->id, 'work_item_id' => $item->id, 'workflow_run_id' => $run->id,
+                'base_commit' => $base, 'branch' => $copy->branch, 'commit' => $commit, 'patch_path' => $patchPath,
+                'files_changed' => count($diff['files']), 'insertions' => $diff['insertions'], 'deletions' => $diff['deletions'],
+                'too_large' => $changed > (int) config('factory.pipeline.max_diff_lines'), 'files' => $diff['files'],
+                'criteria_summary' => $criteria, 'review_findings' => $review ? (string) data_get($review->output, 'text') : null,
+            ]);
+            $item->update(['status' => 'in_review']);
+
+            return $set;
+        });
+        $this->record(Actor::system(), 'change-set.packaged', "Change set for \"{$item->title}\" is waiting for review: ".count($diff['files']).' files, +'.$diff['insertions'].' -'.$diff['deletions'].($failed ? ', with failures' : ''), "work-item:{$item->id}");
+
+        return ['outcome' => $failed ? 'completed_with_failures' : 'completed', 'change_set_id' => $set->id, 'files_changed' => count($diff['files']), 'too_large' => $set->too_large, 'out_of_scope' => $outOfScope];
+    }
+
+    /**
+     * Changed files outside the scope's paths. Only entries that look like paths (no spaces) count; a scope written in
+     * words cannot be checked this way, so it is not.
+     *
+     * @param  list<string>  $paths
+     * @param  list<string>  $scope
+     * @return list<string>
+     */
+    private static function outsideScope(array $paths, array $scope): array
+    {
+        $prefixes = array_values(array_filter(array_map(fn (mixed $s): string => trim((string) $s, " /\t"), $scope), fn (string $s) => $s !== '' && ! str_contains($s, ' ')));
+        if ($prefixes === []) {
+            return [];
+        }
+
+        return array_values(array_filter($paths, fn (string $path) => ! collect($prefixes)->contains(fn (string $p) => $path === $p || str_starts_with($path, $p.'/'))));
     }
 
     // --- preferences ---------------------------------------------------------------------------------------

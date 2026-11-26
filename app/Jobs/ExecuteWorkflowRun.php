@@ -4,11 +4,14 @@ namespace App\Jobs;
 
 use App\Models\StepRun;
 use App\Models\WorkflowRun;
+use App\Pipeline\CodeChangeJob;
+use App\Pipeline\PipelineRunner;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Workspaces\Workspace;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -28,7 +31,7 @@ class ExecuteWorkflowRun implements ShouldQueue
         $this->timeout = (int) config('factory.run_timeout_seconds');
     }
 
-    public function handle(AgentRuntimeRegistry $runtimes): void
+    public function handle(AgentRuntimeRegistry $runtimes, PipelineRunner $pipeline): void
     {
         // Claim the run atomically so a re-queued duplicate does nothing.
         $claimed = WorkflowRun::query()->whereKey($this->workflowRunId)->where('status', 'pending')
@@ -40,6 +43,13 @@ class ExecuteWorkflowRun implements ShouldQueue
 
         $run = WorkflowRun::query()->with(['agent', 'workItem', 'steps'])->findOrFail($this->workflowRunId);
         $run->workItem->update(['status' => 'running']);
+
+        if (data_get($run->definition, 'job') === CodeChangeJob::KEY) {
+            $this->pipeline($run, $pipeline);
+
+            return;
+        }
+
         // The agent reads a copy of the project's code, so a run starts by making sure that copy is not days behind.
         Workspace::refresh($run->workItem->factoryInstance->project);
 
@@ -55,6 +65,24 @@ class ExecuteWorkflowRun implements ShouldQueue
             $run->update(['status' => 'failed', 'finished_at' => now()]);
             $run->workItem->update(['status' => 'failed']);
             Activity::record($run->workItem->factoryInstance, 'run.failed', "Run {$run->id} failed: ".$e->getMessage(), null, "work-item:{$run->work_item_id}");
+        }
+    }
+
+    /** A code-change run: the job decides its steps. A run that packaged its change leaves the work item in review. */
+    private function pipeline(WorkflowRun $run, PipelineRunner $pipeline): void
+    {
+        $factory = $run->workItem->factoryInstance;
+
+        try {
+            $outcome = $pipeline->run($run);
+            $run->update(['status' => $outcome, 'finished_at' => now()]);
+            // A packaged run left the item in review; one that changed nothing is finished.
+            $outcome === 'no_change' && $run->workItem->update(['status' => 'completed']);
+            Activity::record($factory, 'run.'.$outcome, "Run {$run->id} ".str_replace('_', ' ', $outcome), null, "work-item:{$run->work_item_id}");
+        } catch (Throwable $e) {
+            $run->update(['status' => 'failed', 'finished_at' => now()]);
+            $run->workItem->update(['status' => 'failed']);
+            Activity::record($factory, 'run.failed', "Run {$run->id} failed: ".Str::limit($e->getMessage(), 200), null, "work-item:{$run->work_item_id}");
         }
     }
 
