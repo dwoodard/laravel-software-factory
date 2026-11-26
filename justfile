@@ -77,10 +77,10 @@ doctor:
 
 # --- quality ---------------------------------------------------------------------------------------------------
 
-# Every check: style, types, PHPStan, Pest on SQLite and MySQL, build. Args run only Pest: `just test --filter=Foo`
+# Every check (composer ci:check): types, style, PHPStan, Pest on SQLite and MySQL, build. Args run only Pest: `just test --filter=Foo`
 [no-exit-message]
 test *args:
-    @scripts/test.sh {{args}}
+    @{{ if args == "" { "composer ci:check" } else { php + " artisan test " + args } }}
 
 # Fix code style (Pint)
 lint:

@@ -67,9 +67,10 @@
         ],
         "ci:check": [
             "Composer\\Config::disableProcessTimeout",
-            "npm run check",
             "npm run types:check",
-            "@test"
+            "@test",
+            "@test:mysql",
+            "npm run build"
         ],
         "types:check": [
             "phpstan analyse"
@@ -78,6 +79,12 @@
             "@php artisan config:clear --ansi",
             "@lint:check",
             "@types:check",
+            "@php artisan test --parallel"
+        ],
+        "test:mysql": [
+            "@putenv DB_CONNECTION=mysql",
+            "@putenv DB_DATABASE=lsf_testing",
+            "@php artisan migrate --force --no-ansi --quiet",
             "@php artisan test"
         ],
         "post-autoload-dump": [

@@ -60,11 +60,10 @@ If behaviour looks impossible, suspect a stale worker first. New classes must wo
 
 ## Tests
 
-- Pest. `just test` runs every check in order and stops at the first failure: Pint, Vue types, PHPStan, the suite on
-  SQLite, the suite on MySQL 8 (a database made for that run and dropped after), and the build. It prints `ok`, or
-  `FAIL <step>` and at most 10 lines of `file:line what failed`. Full output is in `storage/logs/test.log`. MySQL
-  has column lengths, a cascade limit and its own ordering that SQLite hides. `just test --filter=...` runs only
-  Pest on SQLite for a quick loop.
+- Pest. `just test` runs `composer ci:check`: Vue types, Pint, PHPStan, the suite on SQLite, the suite on MySQL 8
+  (`composer test:mysql`, database `lsf_testing`), and the build, stopping at the first failure. MySQL has column
+  lengths, a cascade limit and its own ordering that SQLite hides. `just test --filter=...` runs only
+  `php artisan test` for a quick loop.
 - Every test file must pass when run alone (L8). Helpers more than one file uses go in `tests/Pest.php`.
 - Tests never reach a model server: `Http::preventStrayRequests()` is on in `tests/TestCase.php`. Fake runtimes by
   binding a class that implements `App\Contracts\AgentRuntime`.
