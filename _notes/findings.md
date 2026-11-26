@@ -104,6 +104,12 @@ Open question: which recurring job should it be pointed at first?
 - **L17, Check output carried colour codes.** Pest prints ANSI colours even under CI, so failure details reaching the
   developer and the Review view were mostly escape codes. Checks now run with `NO_COLOR` and the codes are stripped.
 
+- **L18, An approved command is not confined to the working copy.** `bash` starts in the copy, but nothing stops a
+  command from naming other paths. In factory 52 a person approved `cp index.html` into the read-only workspace (#36)
+  and into the live `some-other-project` checkout (#38). The approval card first said "your checkout is not touched",
+  which was false; it now warns when a command names an absolute path, `~` or `../`. Real confinement is D3 (a
+  container or separate runner).
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).

@@ -81,6 +81,16 @@ const commands = computed(() =>
         : [],
 );
 
+// A command starts in the agent's own copy, but nothing stops it reaching other paths. One that names an absolute path,
+// a home folder or a parent folder is called out, because that is where it can touch the real project or anything else.
+const reachesOut = computed(
+    () =>
+        commands.value.length > 0 &&
+        /(^|[\s'"=:(])(\/|~|\.\.\/|\.\.$)/.test(
+            String(args.value.command ?? ''),
+        ),
+);
+
 // What the agent wants, in a few words. The summary the server wrote is the fallback.
 const headline = computed(() =>
     commands.value.length
@@ -121,9 +131,21 @@ const fields = computed(() =>
                 <span class="text-muted-foreground select-none">$ </span>{{ c }}
             </li>
         </ol>
-        <p v-if="commands.length" class="mt-1 text-xs text-muted-foreground">
-            It runs in the agent's own copy of the project. Your checkout is not
-            touched.
+        <p
+            v-if="reachesOut"
+            class="mt-2 rounded border border-amber-500/60 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300"
+            data-testid="approval-reaches-out"
+        >
+            This command names a path outside the agent's copy. It can read or
+            change files there, such as your real project. Check those paths
+            before you allow it.
+        </p>
+        <p
+            v-else-if="commands.length"
+            class="mt-1 text-xs text-muted-foreground"
+        >
+            It starts in the agent's own copy of the project. A command can
+            still reach other folders, so read it before you allow it.
         </p>
 
         <dl v-if="fields.length" class="mt-2 space-y-1 text-xs">
