@@ -101,7 +101,7 @@ test('only a person sets a duty, to a known one, in Settings or the operation', 
 /** A run of a new work item in the factory, with one step for its developer. */
 function pipelineRun(FactoryInstance $factory): WorkflowRun
 {
-    $item = $factory->workItems()->create(['title' => 'Change '.uniqid()]);
+    $item = $factory->workItems()->create(['title' => 'Change '.uniqid(), 'spec_status' => 'ready']);
     $run = $item->runs()->create(['agent_id' => $factory->agents()->where('duty', 'developer')->value('id'), 'status' => 'running']);
     $run->steps()->create(['step_key' => 'implement-1', 'type' => 'ai']);
 
@@ -541,4 +541,20 @@ test('changes to how a factory works go in its change log with before, after, re
     expect(fn () => FactoryChange::query()->first()->update(['reason' => 'x']))->toThrow(LogicException::class)
         ->and(fn () => FactoryChange::query()->first()->delete())->toThrow(LogicException::class);
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertJsonPath('changes.0.kind', 'prompt');
+});
+
+test('a run of a work item without an approved spec cannot change code or run commands, whoever started it', function () {
+    [$owner, $factory] = devTeam();
+    $developer = $factory->agents()->where('duty', 'developer')->first();
+    $item = $factory->workItems()->create(['title' => 'Scheduled: tidy', 'source' => 'cron']);
+    $run = $item->runs()->create(['agent_id' => $developer->id, 'status' => 'running']);
+    $step = $run->steps()->create(['step_key' => 'ai', 'type' => 'ai']);
+    $call = fn (string $tool, array $input) => app(ToolExecutor::class)->execute(ToolRegistry::find($tool), new ToolContext($factory, $developer, stepRun: $step), $input);
+
+    expect($call('write_file', ['path' => 'x.txt', 'content' => "x\n"])['error'])->toContain('not enabled')
+        ->and($call('bash', ['command' => 'id'])['error'])->toContain('not enabled')
+        ->and($call('read_file', ['path' => 'README.md']))->not->toHaveKey('error');
+
+    $item->update(['spec_status' => 'ready']);
+    expect($call('write_file', ['path' => 'x.txt', 'content' => "x\n"]))->toHaveKey('path');
 });
