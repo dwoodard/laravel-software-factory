@@ -118,6 +118,22 @@ test('writing is confined to the working copy and never touches a secret file', 
         ->and(file_exists($outside))->toBeFalse()->and(file_exists(sys_get_temp_dir().'/planted.txt'))->toBeFalse();
 });
 
+test('a long command asks for approval with a summary that fits, and the person sees and runs the whole command', function () {
+    [$owner, $factory] = codingFactory();
+    $command = 'echo '.str_repeat('a', 600);
+
+    $asked = code($factory, 'bash', ['command' => $command]);
+    $approval = ApprovalRequest::query()->findOrFail($asked['approval_id']);
+    expect($asked['approval_required'])->toBeTrue()
+        ->and(mb_strlen((string) $approval->summary))->toBeLessThanOrEqual(255)->and($approval->summary)->toStartWith('Run in the working copy: echo aaa')
+        ->and(data_get($approval->requested_action, 'arguments.command'))->toBe($command);
+
+    // Approving the cut summary still binds the exact command: a shorter one is asked about again.
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), $approval, true);
+    expect(code($factory, 'bash', ['command' => 'echo '.str_repeat('a', 300)])['approval_required'])->toBeTrue()
+        ->and(code($factory, 'bash', ['command' => $command])['output'])->toBe(str_repeat('a', 600));
+});
+
 test('a command runs only after a person approves that exact command, without the server\'s environment', function () {
     [$owner, $factory] = codingFactory();
     putenv('FACTORY_TEST_SECRET=hunter2');

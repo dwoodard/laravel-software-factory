@@ -118,7 +118,8 @@ final class FactoryOperations
         }
 
         $request = ApprovalRequest::query()->create([
-            'factory_id' => $this->factory->id, 'key' => $key, 'summary' => $summary, 'status' => 'pending',
+            // The summary is a label that fits its column. What the agent asked for in full is kept with the request.
+            'factory_id' => $this->factory->id, 'key' => $key, 'summary' => Str::limit($summary, 254, '…'), 'status' => 'pending',
             'expires_at' => now()->addHours(self::APPROVAL_TTL_HOURS),
         ]);
         $this->record($actor, 'approval.requested', $summary);
