@@ -2,6 +2,7 @@
 
 use App\Actions\StartWorkItemRun;
 use App\Models\Agent;
+use App\Models\Decision;
 use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
@@ -583,4 +584,28 @@ test('a scheduled job with a spec its owner approved ahead of time fires a ready
     expect($item)->spec_status->toBe('ready')->spec_approved_by_user_id->toBe($owner->id)->goal->toBe('The greeter says hello there.')
         ->and($item->criteria()->value('check_name'))->toBe('test')
         ->and($item->runs()->first()->status)->toBe('completed')->and($item->status)->toBe('in_review');
+});
+
+test('a planner that asks the person parks the run until they answer, then plans again with the answer', function () {
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $first = scripted(['plan' => ['calls' => [['ask_person', ['question' => 'Warm or formal?', 'options' => ['warm', 'formal']]]], 'text' => 'Asked.']]);
+
+    $run = app(StartWorkItemRun::class)->handle($item, $owner)->refresh();
+    $decision = Decision::query()->where('workflow_run_id', $run->id)->first();
+    expect($run->status)->toBe('waiting')->and($decision->status)->toBe('pending')
+        ->and($run->steps()->where('step_key', 'plan')->value('status'))->toBe('waiting')
+        ->and(app(Recovery::class)->run()['resumed'])->toBe(0);
+
+    $second = scripted([
+        'plan' => ['text' => 'Warm it is.'],
+        'implement-1' => ['calls' => [greet('hello', 'hello there')]],
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+    FactoryOperations::for($factory)->decisionAnswer(Actor::human($owner), $decision, 'warm');
+
+    expect($run->refresh()->status)->toBe('completed')
+        ->and($second->prompts['plan'])->toContain('Answers from the person')->toContain('Warm or formal?')->toContain('A: warm')
+        ->and($run->steps()->where('step_key', 'plan')->value('attempts'))->toBe(2);
 });

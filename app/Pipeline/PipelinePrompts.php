@@ -3,6 +3,7 @@
 namespace App\Pipeline;
 
 use App\Models\Criterion;
+use App\Models\Decision;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
 
@@ -17,6 +18,8 @@ final class PipelinePrompts
     public static function for(string $step, WorkflowRun $run, ?string $plan = null, array $last = []): string
     {
         $parts = [self::spec($run->workItem)];
+        $answers = Decision::query()->where('workflow_run_id', $run->id)->where('status', 'answered')->orderBy('id')->get();
+        $answers->isNotEmpty() && $parts[] = "## Answers from the person\n\n".$answers->map(fn (Decision $d) => "- Q: {$d->question}\n  A: {$d->answer}")->implode("\n");
         $plan !== null && $step !== 'plan' && $parts[] = "## The plan\n\n".trim($plan);
 
         if ($failures = $last['failures'] ?? []) {

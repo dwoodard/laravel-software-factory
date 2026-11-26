@@ -65,8 +65,11 @@ final class AskPerson implements FactoryTool
             throw new \RuntimeException('A subagent cannot ask the person. Report what you need in your result.');
         }
 
-        $decision = FactoryOperations::for($context->factory)->decisionAsk(Actor::agent($context->agent), $input['question'], $input['options'] ?? [], $context->conversation);
+        $run = $context->stepRun?->workflowRun;
+        $decision = FactoryOperations::for($context->factory)->decisionAsk(Actor::agent($context->agent), $input['question'], $input['options'] ?? [], $context->conversation, $run);
 
-        return ['decision_id' => $decision->id, 'status' => 'pending', 'message' => 'The person has been asked. Do not wait: end your turn. The answer arrives later as a message.'];
+        return ['decision_id' => $decision->id, 'status' => 'pending', 'message' => $run
+            ? 'The person has been asked, and the run waits for the answer. End this step now: it runs again with the answer.'
+            : 'The person has been asked. Do not wait: end your turn. The answer arrives later as a message.'];
     }
 }

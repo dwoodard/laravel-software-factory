@@ -64,6 +64,11 @@ class ContinuePipelineRun implements ShouldQueue
             return 'failed';
         }
 
+        if ($outcome === 'waiting') {
+            Activity::record($factory, 'run.waiting', "Run {$run->id} waits for an answer from the person", null, "work-item:{$run->work_item_id}");
+
+            return $outcome;
+        }
         if ($outcome !== null) {
             $run->update(['status' => $outcome, 'finished_at' => now()]);
             // A packaged run left the item in review; one that changed nothing is finished.

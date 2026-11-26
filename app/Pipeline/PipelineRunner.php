@@ -2,6 +2,7 @@
 
 namespace App\Pipeline;
 
+use App\Models\Decision;
 use App\Models\StepRun;
 use App\Models\WorkflowRun;
 use App\Operations\FactoryOperations;
@@ -61,7 +62,7 @@ final class PipelineRunner
 
         $this->step($run, $next);
 
-        return null;
+        return $run->status === 'waiting' ? 'waiting' : null;
     }
 
     /** Which of the run's limits it is over, if any: its time. */
@@ -88,6 +89,13 @@ final class PipelineRunner
 
         try {
             $output = $agent ? $this->agentStep($run, $step, $next['name'], $interrupted) : $this->job->system($next['name'], $run);
+            // A question to the person parks the step and the run; the answer puts them back (FactoryOperations::resumeWaitingRun).
+            if ($agent && Decision::query()->where('workflow_run_id', $run->id)->where('status', 'pending')->exists()) {
+                $step->update(['status' => 'waiting', 'output' => $output]);
+                $run->update(['status' => 'waiting']);
+
+                return;
+            }
             $step->update(['status' => 'completed', 'output' => $output]);
         } catch (\Throwable $e) {
             $step->update(['status' => 'failed', 'error' => $e->getMessage()]);

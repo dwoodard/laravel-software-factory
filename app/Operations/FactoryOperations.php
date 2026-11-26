@@ -2,6 +2,7 @@
 
 namespace App\Operations;
 
+use App\Jobs\ContinuePipelineRun;
 use App\Jobs\ReplyToConversation;
 use App\Jobs\RunSubagent;
 use App\Jobs\TellApprovalAsker;
@@ -182,7 +183,7 @@ final class FactoryOperations
      *
      * @param  list<string>  $options
      */
-    public function decisionAsk(Actor $actor, string $question, array $options = [], ?Conversation $conversation = null): Decision
+    public function decisionAsk(Actor $actor, string $question, array $options = [], ?Conversation $conversation = null, ?WorkflowRun $run = null): Decision
     {
         $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent asks a person a question.');
         $this->ownAgent($agent);
@@ -199,7 +200,7 @@ final class FactoryOperations
 
         $options = array_values(array_unique(array_filter(array_map(fn (mixed $o): string => trim((string) $o), $options), fn (string $o): bool => $o !== '')));
         $decision = $this->factory->decisions()->create([
-            'agent_id' => $agent->id, 'conversation_id' => $conversation?->id, 'question' => $question, 'options' => $options ?: null,
+            'agent_id' => $agent->id, 'conversation_id' => $conversation?->id, 'workflow_run_id' => $run?->id, 'question' => $question, 'options' => $options ?: null,
         ]);
         $this->record($actor, 'decision.asked', "{$agent->name} asks: ".Str::limit($question, 100), "decision:{$decision->id}");
         Notifier::notify($this->factory, 'decision', "{$agent->name} asks: ".Str::limit($question, 200));
@@ -250,6 +251,20 @@ final class FactoryOperations
         $this->record($actor, "decision.{$status}", "Question {$decision->id} {$status}", "decision:{$decision->id}");
         if (! $this->tellDecisionAsker($actor, $decision->refresh()) && $actor->user) {
             TellDecisionAsker::dispatch($decision->id, $actor->user->id)->delay(15);
+        }
+        $decision->workflow_run_id && $this->resumeWaitingRun((int) $decision->workflow_run_id);
+    }
+
+    /** A run waiting on the person goes on once none of its questions is still pending: its plan step runs again with the answers. */
+    private function resumeWaitingRun(int $runId): void
+    {
+        if (Decision::query()->where('workflow_run_id', $runId)->where('status', 'pending')->exists()) {
+            return;
+        }
+        $claimed = WorkflowRun::query()->whereKey($runId)->where('status', 'waiting')->update(['status' => 'running']);
+        if ($claimed === 1) {
+            StepRun::query()->where('workflow_run_id', $runId)->where('status', 'waiting')->update(['status' => 'pending']);
+            ContinuePipelineRun::dispatch($runId);
         }
     }
 
