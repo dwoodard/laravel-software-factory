@@ -15,6 +15,7 @@ use App\Models\Criterion;
 use App\Models\CronJob;
 use App\Models\Decision;
 use App\Models\FactoryChange;
+use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Preference;
@@ -84,9 +85,10 @@ final class FactoryOperations
         return new self($factory);
     }
 
-    public function record(Actor $actor, string $kind, string $summary, ?string $subject = null): void
+    /** @param  array<string, mixed>  $payload */
+    public function record(Actor $actor, string $kind, string $summary, ?string $subject = null, array $payload = []): void
     {
-        Activity::record($this->factory, $kind, $summary, $actor->user, $subject, [], $actor->label());
+        Activity::record($this->factory, $kind, $summary, $actor->user, $subject, $payload, $actor->label());
     }
 
     // --- approvals -----------------------------------------------------------------------------------------
@@ -467,12 +469,126 @@ final class FactoryOperations
         }
     }
 
+    /** A page and everything inside it are marked deleted at the same moment, which is how an undo finds them again. */
     private function deletePageNow(Actor $actor, Page $page, int $count): int
     {
-        $page->delete();
-        $this->record($actor, 'page.deleted', "Deleted \"{$page->title}\"".($count > 1 ? ' and '.($count - 1).' item(s)' : ''));
+        $this->factory->pages()->whereKey([$page->id, ...$this->descendantIds($page)])->update(['deleted_at' => now()]);
+        $this->record($actor, 'page.deleted', "Deleted \"{$page->title}\"".($count > 1 ? ' and '.($count - 1).' item(s)' : ''), "page:{$page->id}");
 
         return $count;
+    }
+
+    // --- undo --------------------------------------------------------------------------------------------------
+
+    /** Activity entries a person can undo, and the subject or payload that names what to put back. */
+    public const UNDOABLE = ['page.deleted', 'work-item.dismissed', 'work-item.cleared'];
+
+    /**
+     * A person undoes a delete or a dismissal from the activity log, most often one an agent made on its own. Only a person
+     * undoes: it is their check on what agents did without them. Returns what was put back, in words.
+     */
+    public function undo(Actor $actor, FactoryEvent $event): string
+    {
+        if ($event->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such entry in this factory.');
+        }
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person undoes an entry in the activity log.');
+        }
+
+        return match ($event->kind) {
+            'page.deleted' => $this->pageRestore($actor, $this->undoTargets($event)[0] ?? 0),
+            'work-item.dismissed', 'work-item.cleared' => $this->workItemsRestore($actor, $this->undoTargets($event)),
+            default => throw new OperationException('invalid', 'This entry cannot be undone.'),
+        };
+    }
+
+    /**
+     * Of the given entries, the ids of those that can still be undone: what they removed is still deleted or dismissed.
+     *
+     * @param  iterable<FactoryEvent>  $events
+     * @return list<int>
+     */
+    public function undoable(iterable $events): array
+    {
+        $pageTargets = [];
+        $itemTargets = [];
+        foreach ($events as $event) {
+            if ($event->kind === 'page.deleted') {
+                $pageTargets[$event->id] = $this->undoTargets($event);
+            } elseif (in_array($event->kind, self::UNDOABLE, true)) {
+                $itemTargets[$event->id] = $this->undoTargets($event);
+            }
+        }
+        $pages = $this->factory->pages()->onlyTrashed()->whereKey(array_merge([], ...array_values($pageTargets)))->pluck('id')->all();
+        $items = $this->factory->workItems()->where('status', 'dismissed')->whereKey(array_merge([], ...array_values($itemTargets)))->pluck('id')->all();
+        $open = fn (array $targets, array $still): array => array_keys(array_filter($targets, fn (array $ids): bool => array_intersect($ids, $still) !== []));
+
+        return [...$open($pageTargets, $pages), ...$open($itemTargets, $items)];
+    }
+
+    /** @return list<int> */
+    private function undoTargets(FactoryEvent $event): array
+    {
+        if ($event->kind === 'work-item.cleared') {
+            return array_values(array_map('intval', (array) data_get($event->payload, 'work_item_ids', [])));
+        }
+
+        return preg_match('/\A(?:page|work-item):(\d+)\z/', (string) $event->subject, $m) ? [(int) $m[1]] : [];
+    }
+
+    /**
+     * Put a deleted page back, with everything that was deleted with it. When the folder it was in has since been deleted
+     * on its own, the page comes back at the top level.
+     */
+    private function pageRestore(Actor $actor, int $id): string
+    {
+        $page = $this->factory->pages()->onlyTrashed()->whereKey($id)->first()
+            ?? throw new OperationException('invalid', 'This page is not deleted any more, or it was deleted for good.');
+
+        $ids = [$page->id];
+        $frontier = [$page->id];
+        while ($frontier) {
+            $frontier = $this->factory->pages()->onlyTrashed()->whereIn('parent_id', $frontier)->where('deleted_at', $page->deleted_at)->pluck('id')->all();
+            $ids = [...$ids, ...$frontier];
+        }
+
+        DB::transaction(function () use ($page, $ids) {
+            $this->factory->pages()->onlyTrashed()->whereKey($ids)->update(['deleted_at' => null]);
+            if ($page->parent_id && ! $this->factory->pages()->whereKey($page->parent_id)->exists()) {
+                $this->factory->pages()->whereKey($page->id)->update(['parent_id' => null]);
+            }
+        });
+
+        $summary = "Restored \"{$page->title}\"".(count($ids) > 1 ? ' and '.(count($ids) - 1).' item(s)' : '');
+        $this->record($actor, 'page.restored', $summary, "page:{$page->id}");
+
+        return $summary;
+    }
+
+    /**
+     * Put dismissed work items back to the status they had before. Items that are no longer dismissed are left alone.
+     *
+     * @param  list<int>  $ids
+     */
+    private function workItemsRestore(Actor $actor, array $ids): string
+    {
+        $items = $this->factory->workItems()->whereKey($ids)->where('status', 'dismissed')->get();
+        if ($items->isEmpty()) {
+            throw new OperationException('invalid', 'These work items are not dismissed any more.');
+        }
+
+        DB::transaction(function () use ($items) {
+            foreach ($items as $item) {
+                $item->update(['status' => $item->status_before_dismiss ?? 'pending', 'status_before_dismiss' => null]);
+            }
+        });
+
+        $first = $items->first();
+        $summary = $items->count() === 1 ? "Work item restored: {$first->title}" : "Restored {$items->count()} work items";
+        $this->record($actor, 'work-item.restored', $summary, $items->count() === 1 ? "work-item:{$first->id}" : null, ['work_item_ids' => $items->pluck('id')->all()]);
+
+        return $summary;
     }
 
     // --- work items ----------------------------------------------------------------------------------------
@@ -512,7 +628,7 @@ final class FactoryOperations
             throw new OperationException('invalid', 'This work item is running. Dismiss it after the run finishes.');
         }
 
-        $item->update(['status' => 'dismissed']);
+        $item->update(['status' => 'dismissed', 'status_before_dismiss' => $item->status]);
         $this->record($actor, 'work-item.dismissed', "Work item dismissed: {$item->title}", "work-item:{$item->id}");
 
         return $item;
@@ -543,9 +659,9 @@ final class FactoryOperations
         return DB::transaction(function () use ($actor, $items) {
             $dismissed = $items()->get();
             foreach ($dismissed as $item) {
-                $item->update(['status' => 'dismissed']);
+                $item->update(['status' => 'dismissed', 'status_before_dismiss' => $item->status]);
             }
-            $dismissed->isNotEmpty() && $this->record($actor, 'work-item.cleared', "Dismissed {$dismissed->count()} work item(s)");
+            $dismissed->isNotEmpty() && $this->record($actor, 'work-item.cleared', "Dismissed {$dismissed->count()} work item(s)", null, ['work_item_ids' => $dismissed->pluck('id')->all()]);
 
             return $dismissed->count();
         });
@@ -2113,15 +2229,20 @@ final class FactoryOperations
 
     private function descendants(Page $page): int
     {
-        $count = 0;
+        return count($this->descendantIds($page));
+    }
+
+    /** @return list<int> the ids of everything inside a folder, at any depth. Deleted pages are left out. */
+    private function descendantIds(Page $page): array
+    {
+        $ids = [];
         $frontier = [$page->id];
 
         while ($frontier) {
-            $children = Page::query()->whereIn('parent_id', $frontier)->pluck('id')->all();
-            $count += count($children);
-            $frontier = $children;
+            $frontier = Page::query()->whereIn('parent_id', $frontier)->pluck('id')->map(fn (mixed $id): int => (int) $id)->values()->all();
+            $ids = [...$ids, ...$frontier];
         }
 
-        return $count;
+        return $ids;
     }
 }

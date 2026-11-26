@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Factories\ActivityController;
 use App\Http\Controllers\Factories\ApprovalController;
 use App\Http\Controllers\Factories\ChangeSetController;
 use App\Http\Controllers\Factories\ConversationController;
@@ -59,6 +60,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('factory.approvals.decide');
         Route::patch('commands', [ProjectCommandsController::class, 'update'])->name('factory.commands');
         Route::post('decisions/{decision}/answer', [DecisionController::class, 'answer'])->whereNumber('decision')->name('factory.decisions.answer');
+        Route::post('activity/{event}/undo', [ActivityController::class, 'undo'])->whereNumber('event')->name('factory.activity.undo');
         Route::post('decisions/{decision}/dismiss', [DecisionController::class, 'dismiss'])->whereNumber('decision')->name('factory.decisions.dismiss');
         Route::post('subagents/{subagent_run}/cancel', [SubagentController::class, 'cancel'])->name('factory.subagents.cancel');
         Route::post('cron', [CronController::class, 'store'])->name('factory.cron.store');

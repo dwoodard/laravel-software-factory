@@ -592,6 +592,13 @@ const cancelSubagent = (run: SubagentView) =>
     router.post(`${props.base}/subagents/${run.id}/cancel`, {}, options);
 const active = (run: SubagentView) =>
     ['pending', 'running'].includes(run.status);
+// A delete or dismissal in the activity log, most often an agent's, put back by a person.
+const undo = (event: ActivityView) =>
+    router.post(
+        `${props.base}/activity/${event.id}/undo`,
+        {},
+        saved('Put back.'),
+    );
 const decide = (approval: ApprovalView, decision: 'approve' | 'deny') =>
     router.post(
         `${props.base}/approvals/${approval.id}/decide`,
@@ -2179,9 +2186,21 @@ const err = (key: string) => props.errors[key];
                             :key="e.id"
                             class="border-b py-2"
                         >
-                            <div>{{ e.summary }}</div>
-                            <div class="text-xs text-muted-foreground">
-                                {{ e.actor }} · {{ e.kind }} · {{ at(e.at) }}
+                            <div class="flex items-start gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div>{{ e.summary }}</div>
+                                    <div class="text-xs text-muted-foreground">
+                                        {{ e.actor }} · {{ e.kind }} ·
+                                        {{ at(e.at) }}
+                                    </div>
+                                </div>
+                                <Button
+                                    v-if="e.undoable && canManage"
+                                    size="sm"
+                                    variant="outline"
+                                    @click="undo(e)"
+                                    >Undo</Button
+                                >
                             </div>
                         </div>
                     </div>

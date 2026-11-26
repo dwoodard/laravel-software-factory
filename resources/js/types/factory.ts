@@ -480,6 +480,7 @@ export type ActivityView = {
     subject: string | null;
     summary: string;
     at: string | null;
+    undoable: boolean;
 };
 
 export type CronView = {

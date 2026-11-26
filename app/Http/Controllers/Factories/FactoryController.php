@@ -135,8 +135,12 @@ class FactoryController extends Controller
     /** @return array<int, array<string, mixed>> */
     public static function activityPayload(FactoryInstance $factory): array
     {
-        return $factory->events()->orderByDesc('id')->limit(100)->get()->map(fn (FactoryEvent $e) => [
+        $events = $factory->events()->orderByDesc('id')->limit(100)->get();
+        $undoable = FactoryOperations::for($factory)->undoable($events);
+
+        return $events->map(fn (FactoryEvent $e) => [
             'id' => $e->id, 'actor' => $e->actor, 'kind' => $e->kind, 'subject' => $e->subject, 'summary' => $e->summary, 'at' => $e->getAttribute('created_at')?->toIso8601String(),
+            'undoable' => in_array($e->id, $undoable, true),
         ])->values()->all();
     }
 
