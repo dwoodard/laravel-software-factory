@@ -6,22 +6,22 @@ import {
     Check,
     Plus,
     RotateCcw,
-} from '@lucide/vue';
-import { Link, router } from '@inertiajs/vue3';
-import { useStorage } from '@vueuse/core';
-import { computed, ref } from 'vue';
-import { toast } from 'vue-sonner';
-import PageTree from '@/components/factory/PageTree.vue';
-import { Badge } from '@/components/ui/badge';
-import { confirmAction } from '@/composables/useConfirm';
-import { ago } from '@/lib/time';
-import { plainTitle } from '@/lib/markdown';
+} from "@lucide/vue";
+import { Link, router } from "@inertiajs/vue3";
+import { useStorage } from "@vueuse/core";
+import { computed, ref } from "vue";
+import { toast } from "vue-sonner";
+import PageTree from "@/components/factory/PageTree.vue";
+import { Badge } from "@/components/ui/badge";
+import { confirmAction } from "@/composables/useConfirm";
+import { ago } from "@/lib/time";
+import { plainTitle } from "@/lib/markdown";
 import type {
     PageNode,
     RoomSummary,
     TeamMember,
     WorkItemSummary,
-} from '@/types/factory';
+} from "@/types/factory";
 
 const props = defineProps<{
     base: string;
@@ -42,13 +42,13 @@ const props = defineProps<{
 // A new conversation, started from the list. Everyone on the team is in it unless unticked, so Start alone is enough.
 // The lead is in every conversation. A first message is optional: without one the conversation opens empty.
 const composing = ref(false);
-const draft = ref('');
+const draft = ref("");
 const draftTo = ref<string[]>([]);
 const sending = ref(false);
 const members = computed(() =>
-    (props.team ?? []).filter((m) => m.role !== 'lead'),
+    (props.team ?? []).filter((m) => m.role !== "lead"),
 );
-const lead = computed(() => (props.team ?? []).find((m) => m.role === 'lead'));
+const lead = computed(() => (props.team ?? []).find((m) => m.role === "lead"));
 const everyone = computed(
     () =>
         members.value.length > 0 &&
@@ -56,7 +56,7 @@ const everyone = computed(
 );
 const compose = () => {
     composing.value = !composing.value;
-    draft.value = '';
+    draft.value = "";
     draftTo.value = members.value.map((m) => m.handle);
 };
 const toggleEveryone = () =>
@@ -75,80 +75,80 @@ const start = () => {
             preserveScroll: true,
             onSuccess: () => (composing.value = false),
             onError: (e) =>
-                toast.error(e.room ?? e.text ?? 'Could not start it.'),
+                toast.error(e.room ?? e.text ?? "Could not start it."),
             onFinish: () => (sending.value = false),
         },
     );
 };
 
 // Close (the work is done), reopen, or archive (out of this list, kept in Settings) straight from the card.
-const setStatus = (r: RoomSummary, status: RoomSummary['status']) =>
+const setStatus = (r: RoomSummary, status: RoomSummary["status"]) =>
     router.patch(
         `${props.base}/rooms/${r.ref}`,
         { status },
         {
             preserveScroll: true,
             onSuccess: () => {
-                if (status === 'archived') {
+                if (status === "archived") {
                     toast.success(`${r.ref} archived. It is kept in Settings.`);
                     // The archived conversation leaves the list, so it stops being the open one too.
                     if (r.ref === props.openRoom)
                         router.visit(
-                            `${props.base}${props.conversationId ? `?conversation=${props.conversationId}` : ''}`,
+                            `${props.base}${props.conversationId ? `?conversation=${props.conversationId}` : ""}`,
                             { preserveScroll: true },
                         );
                 }
             },
-            onError: (e) => toast.error(e.room ?? 'Could not change it.'),
+            onError: (e) => toast.error(e.room ?? "Could not change it."),
         },
     );
 
 // The team's conversations are the chats of this list. Open is still going, Done was closed. Archived ones are in Settings.
-type Bucket = 'all' | 'open' | 'done';
-const bucket = useStorage<Bucket>('factory.teamBucket', 'all');
+type Bucket = "all" | "open" | "done";
+const bucket = useStorage<Bucket>("factory.teamBucket", "all");
 const BUCKETS: [Bucket, string][] = [
-    ['all', 'All'],
-    ['open', 'Open'],
-    ['done', 'Done'],
+    ["all", "All"],
+    ["open", "Open"],
+    ["done", "Done"],
 ];
-const roomBucket = (r: RoomSummary): Exclude<Bucket, 'all'> =>
-    r.status === 'closed' ? 'done' : 'open';
+const roomBucket = (r: RoomSummary): Exclude<Bucket, "all"> =>
+    r.status === "closed" ? "done" : "open";
 const roomsIn = (b: Bucket) =>
-    (props.rooms ?? []).filter((r) => b === 'all' || roomBucket(r) === b);
+    (props.rooms ?? []).filter((r) => b === "all" || roomBucket(r) === b);
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
-const filter = useStorage('factory.workFilter', 'active');
-const STATUSES = ['pending', 'running', 'completed', 'failed', 'dismissed'];
+const filter = useStorage("factory.workFilter", "active");
+const STATUSES = ["pending", "running", "completed", "failed", "dismissed"];
 const count = (status: string) =>
     props.workItems.filter((w) => w.status === status).length;
 // Newest first, with a heading where the time range changes: Today, Yesterday, This week, Older.
 const rangeOf = (iso: string | null) => {
-    if (!iso) return 'Older';
+    if (!iso) return "Older";
     const days = Math.floor(
         (new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) /
             86_400_000,
     );
 
     return days <= 0
-        ? 'Today'
+        ? "Today"
         : days === 1
-          ? 'Yesterday'
+          ? "Yesterday"
           : days < 7
-            ? 'This week'
-            : 'Older';
+            ? "This week"
+            : "Older";
 };
-const sort = useStorage<'newest' | 'oldest'>('factory.workSort', 'newest');
+const sort = useStorage<"newest" | "oldest">("factory.workSort", "newest");
 const toggleSort = () =>
-    (sort.value = sort.value === 'newest' ? 'oldest' : 'newest');
+    (sort.value = sort.value === "newest" ? "oldest" : "newest");
 const shown = computed(() =>
     [...props.workItems]
-        .sort((a, b) => (sort.value === 'newest' ? b.id - a.id : a.id - b.id))
+        .sort((a, b) => (sort.value === "newest" ? b.id - a.id : a.id - b.id))
         .filter(
             (w) =>
                 w.id === props.selectedId ||
-                (filter.value === 'active'
-                    ? w.status !== 'dismissed'
-                    : filter.value === 'all' || w.status === filter.value),
+                (filter.value === "active"
+                    ? w.status !== "dismissed"
+                    : filter.value === "all" || w.status === filter.value),
         )
         .map((item, index, all) => ({
             item,
@@ -164,18 +164,18 @@ const shown = computed(() =>
 const clearable = computed(() =>
     props.workItems.filter(
         (w) =>
-            (filter.value === 'active'
-                ? w.status !== 'dismissed'
-                : filter.value === 'all' || w.status === filter.value) &&
-            !['running', 'dismissed'].includes(w.status),
+            (filter.value === "active"
+                ? w.status !== "dismissed"
+                : filter.value === "all" || w.status === filter.value) &&
+            !["running", "dismissed"].includes(w.status),
     ),
 );
 const clear = async () => {
     const ok = await confirmAction({
-        title: `Clear ${clearable.value.length} work item${clearable.value.length === 1 ? '' : 's'}?`,
+        title: `Clear ${clearable.value.length} work item${clearable.value.length === 1 ? "" : "s"}?`,
         description:
-            'They leave the list without being run. The record keeps them as dismissed.',
-        confirmLabel: 'Clear',
+            "They leave the list without being run. The record keeps them as dismissed.",
+        confirmLabel: "Clear",
     });
     if (ok)
         router.post(
@@ -184,14 +184,14 @@ const clear = async () => {
             {
                 preserveScroll: true,
                 onError: (e) =>
-                    toast.error(e.clear ?? 'Could not clear these work items.'),
+                    toast.error(e.clear ?? "Could not clear these work items."),
             },
         );
 };
 
 const href = (extra: Record<string, string | number | null>) => {
     const query = new URLSearchParams();
-    if (props.conversationId) query.set('conversation', props.conversationId);
+    if (props.conversationId) query.set("conversation", props.conversationId);
     for (const [key, value] of Object.entries(extra))
         if (value) query.set(key, String(value));
     const q = query.toString();
@@ -279,7 +279,7 @@ const href = (extra: Record<string, string | number | null>) => {
                                 class="font-normal text-muted-foreground underline hover:text-foreground"
                                 @click="toggleEveryone"
                             >
-                                {{ everyone ? 'Nobody' : 'Everyone' }}
+                                {{ everyone ? "Nobody" : "Everyone" }}
                             </button>
                         </legend>
                         <label
@@ -396,10 +396,10 @@ const href = (extra: Record<string, string | number | null>) => {
                                                   : 'bg-muted-foreground/50'
                                         "
                                     />{{
-                                        r.working ? 'answering' : r.status
+                                        r.working ? "answering" : r.status
                                     }}</span
                                 >
-                                <span>{{ r.group ? 'group' : 'direct' }}</span>
+                                <span>{{ r.group ? "group" : "direct" }}</span>
                                 <span
                                     :title="`${r.count} message${r.count === 1 ? '' : 's'}`"
                                     >{{ r.count }} msg</span
@@ -478,7 +478,7 @@ const href = (extra: Record<string, string | number | null>) => {
                     class="max-w-full min-w-0 rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground"
                 >
                     <option value="active">
-                        Active ({{ workItems.length - count('dismissed') }})
+                        Active ({{ workItems.length - count("dismissed") }})
                     </option>
                     <option
                         v-for="status in STATUSES"
@@ -523,7 +523,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         :aria-label="`Sort: ${sort} first`"
                         @click="toggleSort"
                     >
-                        {{ sort === 'newest' ? 'Newest' : 'Oldest' }}
+                        {{ sort === "newest" ? "Newest" : "Oldest" }}
                         <ArrowDown v-if="sort === 'newest'" class="size-3" />
                         <ArrowUp v-else class="size-3" />
                     </button>
@@ -534,7 +534,12 @@ const href = (extra: Record<string, string | number | null>) => {
                     class="flex flex-col gap-1.5 border-b px-4 py-3 text-sm hover:bg-muted @[20rem]:flex-row @[20rem]:items-start @[20rem]:justify-between @[20rem]:gap-2"
                     :class="{ 'bg-muted': item.id === selectedId }"
                 >
-                    <span class="line-clamp-2 min-w-0">{{ item.title }}</span>
+                    <span class="line-clamp-2 min-w-0"
+                        ><span
+                            class="mr-1.5 font-mono text-xs text-muted-foreground"
+                            >#{{ item.id }}</span
+                        >{{ item.title }}</span
+                    >
                     <span
                         class="flex shrink-0 items-center gap-2 @[20rem]:gap-2"
                     >
