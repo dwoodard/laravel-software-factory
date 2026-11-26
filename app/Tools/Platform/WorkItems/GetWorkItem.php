@@ -65,7 +65,7 @@ final class GetWorkItem implements FactoryTool
     {
         return [
             'id' => $item->id, 'title' => $item->title, 'description' => $item->description, 'status' => $item->status, 'source' => $item->source,
-            'goal' => $item->goal, 'scope' => $item->scope, 'spec_status' => $item->spec_status, 'spec_approved_by' => $item->specApprovedBy?->name,
+            'goal' => $item->goal, 'scope' => $item->scope, 'spec_status' => $item->spec_status, 'spec_approved_by' => $item->specApprovedBy?->name, 'spec_sent_back_at' => $item->spec_sent_back_at?->toIso8601String(),
             'outcome' => $item->outcome, 'outcome_reason' => $item->outcome_reason,
             'criteria' => $item->criteria()->get()->map(fn ($c) => array_filter([
                 'id' => $c->id, 'position' => $c->position, 'text' => $c->text, 'kind' => $c->kind, 'check_name' => $c->check_name, 'check_arg' => $c->check_arg,

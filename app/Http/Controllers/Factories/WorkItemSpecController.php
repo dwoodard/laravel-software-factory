@@ -14,14 +14,21 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
-/** A person edits, approves or reopens a work item's spec from the work item pane. Only the project's owner may (D1). */
+/** A person edits, approves, sends back or reopens a work item's spec from the work item pane. Only the project's owner may (D1). */
 class WorkItemSpecController extends Controller
 {
     public function update(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse
     {
-        $request->validate(['goal' => 'required|string|max:1000', 'scope' => 'nullable|array', 'criteria' => 'required|array|min:1|max:10']);
+        $request->validate(['goal' => 'required|string|max:1000', 'scope' => 'nullable|array', 'criteria' => 'required|array|min:1|max:10', 'reason' => 'nullable|string|max:500']);
 
-        return $this->act($request, $factory, fn (FactoryOperations $ops, Actor $actor) => $ops->specDraft($actor, $workItem, $request->only(['goal', 'scope', 'criteria'])));
+        return $this->act($request, $factory, fn (FactoryOperations $ops, Actor $actor) => $ops->specDraft($actor, $workItem, $request->only(['goal', 'scope', 'criteria']), $request->input('reason')));
+    }
+
+    public function sendBack(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse
+    {
+        $request->validate(['note' => 'required|string|max:2000']);
+
+        return $this->act($request, $factory, fn (FactoryOperations $ops, Actor $actor) => $ops->specSendBack($actor, $workItem, (string) $request->input('note')));
     }
 
     public function approve(Request $request, FactoryInstance $factory, WorkItem $workItem): RedirectResponse

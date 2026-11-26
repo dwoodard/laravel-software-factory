@@ -11,6 +11,7 @@ use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Project;
+use App\Models\SpecFeedback;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\Actor;
@@ -347,6 +348,11 @@ class FactoryController extends Controller
             'created_at' => $item->created_at?->toIso8601String(),
             'spec' => [
                 'status' => $item->spec_status, 'goal' => $item->goal, 'scope' => $item->scope, 'approved_by' => $item->specApprovedBy?->name, 'source' => $item->source,
+                'drafted_by' => $item->spec_drafted_by, 'sent_back_at' => $item->spec_sent_back_at?->toIso8601String(),
+                // What a person changed in the lead's drafts or sent back, newest first, so the pane shows the spec's history.
+                'feedback' => $item->specFeedback()->with('user:id,name')->latest('id')->limit(20)->get()->map(fn (SpecFeedback $f) => [
+                    'id' => $f->id, 'kind' => $f->kind, 'note' => $f->note, 'by' => $f->user?->name, 'at' => $f->created_at?->toIso8601String(),
+                ] + $f->diff())->values(),
                 'criteria' => $item->criteria()->get(['id', 'position', 'text', 'kind', 'check_name', 'check_arg', 'files', 'status', 'detail'])->toArray(),
                 'checks' => array_keys(FactoryOperations::for($item->factoryInstance)->checks()),
             ],

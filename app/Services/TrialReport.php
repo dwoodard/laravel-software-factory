@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ChangeSet;
 use App\Models\FactoryInstance;
+use App\Models\SpecFeedback;
 use App\Models\WorkflowRun;
 use App\Models\WorkItem;
 use App\Pipeline\CodeChangeJob;
@@ -60,6 +61,33 @@ final class TrialReport
             self::row('Escaped defect', 'by hand', 'count and describe every one', null, 'accepted changes reverted or fixed within 14 days: see the Trial log page'),
             self::row('Triage hit rate', self::ratio($triage->whereNotNull('spec_approved_at')->count(), $triage->count()), 'reported', null, "{$triage->whereNotNull('spec_approved_at')->count()} of {$triage->count()} night drafts approved"),
         ];
+    }
+
+    /**
+     * What a person changed in the lead's specs and why, and the drafts they sent back: the evidence for the day-7 changes
+     * to how the lead drafts. Empty when there was none.
+     */
+    public static function specFeedback(FactoryInstance $factory, CarbonInterface $from, CarbonInterface $to): string
+    {
+        $rows = SpecFeedback::query()->where('factory_id', $factory->id)->whereBetween('created_at', [$from, $to])->with('workItem:id,title')->orderBy('id')->get();
+        if ($rows->isEmpty()) {
+            return '';
+        }
+
+        $lines = ['## Spec feedback', '', "{$rows->where('kind', 'edit')->count()} edits and {$rows->where('kind', 'send_back')->count()} send-backs of the lead's drafts.", ''];
+        foreach ($rows as $f) {
+            $diff = $f->diff();
+            $what = $f->kind === 'send_back' ? 'sent back' : implode('; ', array_filter([
+                $diff['removed'] ? 'removed '.implode(', ', array_map(fn ($t) => "\"{$t}\"", $diff['removed'])) : null,
+                $diff['added'] ? 'added '.implode(', ', array_map(fn ($t) => "\"{$t}\"", $diff['added'])) : null,
+                $diff['changed'] ? 'changed how '.count($diff['changed']).' are proven' : null,
+                $diff['goal_changed'] ? 'rewrote the goal' : null,
+                $diff['scope_changed'] ? 'changed the scope' : null,
+            ]));
+            $lines[] = "- #{$f->work_item_id} {$f->workItem?->title}: {$what}".($f->note ? ". Why: {$f->note}" : '. No reason given');
+        }
+
+        return implode("\n", $lines)."\n";
     }
 
     /** @param  list<array{metric: string, value: string, target: string, ok: ?bool, detail: string}>  $rows */

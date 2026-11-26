@@ -29,7 +29,7 @@ class FactoryTrialReport extends Command
         $to = Carbon::parse((string) ($this->option('to') ?: 'today'))->endOfDay();
         $from = Carbon::parse((string) ($this->option('from') ?: $to->copy()->subDays(13)->toDateString()))->startOfDay();
         $title = "Trial report {$from->toDateString()} to {$to->toDateString()}";
-        $markdown = TrialReport::markdown($report->metrics($factory, $from, $to), $title);
+        $markdown = rtrim(TrialReport::markdown($report->metrics($factory, $from, $to), $title)."\n".TrialReport::specFeedback($factory, $from, $to))."\n";
         $this->line($markdown);
 
         // Kept as a page, so it is visible in the client. A report for the same period is replaced, not duplicated.

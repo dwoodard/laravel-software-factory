@@ -13,7 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
-/** A work item's spec through the API, for the CLI. Members read it; only the project's owner writes, approves or reopens it (D1). */
+/** A work item's spec through the API, for the CLI. Members read it; only the project's owner writes, approves, sends back or reopens it (D1). */
 class WorkItemSpecController extends Controller
 {
     public function show(WorkItem $workItem): JsonResponse
@@ -26,9 +26,17 @@ class WorkItemSpecController extends Controller
     public function update(Request $request, WorkItem $workItem): JsonResponse
     {
         Gate::authorize('update', $workItem);
-        $request->validate(['goal' => 'required|string|max:1000', 'scope' => 'nullable|array', 'criteria' => 'required|array|min:1|max:10']);
+        $request->validate(['goal' => 'required|string|max:1000', 'scope' => 'nullable|array', 'criteria' => 'required|array|min:1|max:10', 'reason' => 'nullable|string|max:500']);
 
-        return $this->act(fn (FactoryOperations $ops) => $ops->specDraft(Actor::human($request->user()), $workItem, $request->only(['goal', 'scope', 'criteria'])), $workItem);
+        return $this->act(fn (FactoryOperations $ops) => $ops->specDraft(Actor::human($request->user()), $workItem, $request->only(['goal', 'scope', 'criteria']), $request->input('reason')), $workItem);
+    }
+
+    public function sendBack(Request $request, WorkItem $workItem): JsonResponse
+    {
+        Gate::authorize('update', $workItem);
+        $request->validate(['note' => 'required|string|max:2000']);
+
+        return $this->act(fn (FactoryOperations $ops) => $ops->specSendBack(Actor::human($request->user()), $workItem, (string) $request->input('note')), $workItem);
     }
 
     public function approve(Request $request, WorkItem $workItem): JsonResponse

@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $spec_drafted_at
  * @property Carbon|null $spec_opened_at
  * @property Carbon|null $spec_approved_at
+ * @property Carbon|null $spec_sent_back_at
  */
 final class WorkItem extends Model implements ProjectScoped
 {
@@ -35,6 +36,7 @@ final class WorkItem extends Model implements ProjectScoped
             'spec_drafted_at' => 'datetime',
             'spec_opened_at' => 'datetime',
             'spec_approved_at' => 'datetime',
+            'spec_sent_back_at' => 'datetime',
         ];
     }
 
@@ -48,6 +50,12 @@ final class WorkItem extends Model implements ProjectScoped
     public function runs(): HasMany
     {
         return $this->hasMany(WorkflowRun::class, 'work_item_id');
+    }
+
+    /** @return HasMany<SpecFeedback, $this> */
+    public function specFeedback(): HasMany
+    {
+        return $this->hasMany(SpecFeedback::class, 'work_item_id');
     }
 
     /** @return HasMany<Criterion, $this> */

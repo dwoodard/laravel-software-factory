@@ -58,6 +58,7 @@ final class FactoryInstance extends Model implements ProjectScoped
             $own('factory_change_sets')->delete();
             DB::table('factory_step_runs')->whereIn('id', $steps)->delete();
             DB::table('factory_workflow_runs')->whereIn('id', $runs)->delete();
+            $own('factory_spec_feedback')->delete();
             DB::table('factory_work_item_criteria')->whereIn('work_item_id', $items)->delete();
             $own('factory_work_items')->delete();
             $rooms = $own('factory_rooms')->pluck('id');

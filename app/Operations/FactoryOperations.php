@@ -18,6 +18,7 @@ use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Preference;
+use App\Models\SpecFeedback;
 use App\Models\StepRun;
 use App\Models\SubagentRun;
 use App\Models\ToolCall;
@@ -1295,9 +1296,12 @@ final class FactoryOperations
      * Write a work item's spec: its goal, what it may and may not touch, and the criteria that say when it is done. The
      * criteria are replaced as a whole. A person or an agent may draft; the spec is then a draft until a person approves it.
      *
+     * A person who changes a draft an agent wrote may say why. The change and the reason are kept as spec feedback, so the
+     * trial can show what the lead keeps getting wrong.
+     *
      * @param  array{goal?: string|null, scope?: array{in?: list<string>, out?: list<string>}|null, criteria?: list<array<string, mixed>>}  $spec
      */
-    public function specDraft(Actor $actor, WorkItem $item, array $spec): WorkItem
+    public function specDraft(Actor $actor, WorkItem $item, array $spec, ?string $reason = null): WorkItem
     {
         $this->ownItem($item);
         if ($item->runs()->whereIn('status', ['pending', 'running'])->exists()) {
@@ -1313,13 +1317,21 @@ final class FactoryOperations
 
         // A person rewriting an agent's draft is what the trial counts as an edited spec.
         $by = $actor->isAgent() ? 'agent' : 'person';
-        $edited = $item->spec_edited || ($item->spec_drafted_by === 'agent' && $by === 'person');
-        DB::transaction(function () use ($item, $goal, $scope, $criteria, $by, $edited) {
+        $editsAgentDraft = $by === 'person' && $item->spec_drafted_by === 'agent' && $item->spec_status !== 'none';
+        $before = $editsAgentDraft ? $this->specSnapshot($item) : null;
+        $edited = $item->spec_edited || $editsAgentDraft;
+        DB::transaction(function () use ($actor, $item, $goal, $scope, $criteria, $by, $edited, $before, $reason) {
+            // A new draft, from anyone, answers a send-back.
             $item->update(['goal' => $goal, 'scope' => $scope, 'spec_status' => 'draft', 'spec_approved_by_user_id' => null, 'spec_approved_at' => null, 'spec_opened_at' => $by === 'person' ? ($item->spec_opened_at ?? now()) : $item->spec_opened_at,
-                'spec_drafted_by' => $item->spec_drafted_by === 'agent' ? 'agent' : $by, 'spec_drafted_at' => $item->spec_drafted_at ?? now(), 'spec_edited' => $edited]);
+                'spec_drafted_by' => $item->spec_drafted_by === 'agent' ? 'agent' : $by, 'spec_drafted_at' => $item->spec_drafted_at ?? now(), 'spec_edited' => $edited, 'spec_sent_back_at' => null]);
             $item->criteria()->delete();
             foreach ($criteria as $i => $criterion) {
                 $item->criteria()->create(['position' => $i + 1] + $criterion);
+            }
+            $after = $before === null ? null : $this->specSnapshot($item);
+            if ($before !== null && $after != $before) {
+                SpecFeedback::query()->create(['factory_id' => $this->factory->id, 'work_item_id' => $item->id, 'user_id' => $actor->user?->id, 'kind' => 'edit',
+                    'note' => trim((string) $reason) ?: null, 'before' => $before, 'after' => $after, 'created_at' => now()]);
             }
         });
         $this->record($actor, 'spec.drafted', "Spec drafted for \"{$item->title}\" with ".count($criteria).' criteria', "work-item:{$item->id}");
@@ -1327,6 +1339,57 @@ final class FactoryOperations
         $actor->isHuman() || Notifier::notify($this->factory, 'spec', "A spec waits for your approval: {$item->title}", $item->id);
 
         return $item->refresh();
+    }
+
+    /**
+     * A person sends an agent's draft back to the lead with a note saying what to change. The lead is asked in a new
+     * conversation, given the request, its draft and the note, so it does not depend on an earlier conversation. The spec
+     * stays a draft; the lead's next draft_spec answers it. Only a person may, and only for a draft.
+     */
+    public function specSendBack(Actor $actor, WorkItem $item, string $note): WorkItem
+    {
+        $this->ownItem($item);
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person can send a spec back.');
+        }
+        if ($item->spec_status !== 'draft') {
+            throw new OperationException('invalid', $item->spec_status === 'ready' ? 'This spec is approved. Reopen it first.' : 'This work item has no spec to send back.');
+        }
+        $note = trim($note);
+        if (mb_strlen($note) < 3 || mb_strlen($note) > 2000) {
+            throw new OperationException('invalid', 'Say what the lead should change, in at most 2000 characters.');
+        }
+        $lead = $this->factory->lead() ?? throw new OperationException('invalid', 'This factory has no lead to redraft the spec.');
+
+        // Recorded before the lead is asked: on a sync queue its new draft lands at once, and that draft ends the send-back.
+        $before = $this->specSnapshot($item);
+        $feedback = SpecFeedback::query()->create(['factory_id' => $this->factory->id, 'work_item_id' => $item->id, 'user_id' => $actor->user?->id, 'kind' => 'send_back',
+            'note' => $note, 'before' => $before, 'after' => null, 'created_at' => now()]);
+        $item->update(['spec_sent_back_at' => now(), 'spec_opened_at' => $item->spec_opened_at ?? now()]);
+
+        $draft = collect($before['criteria'])->map(fn (array $c, int $i) => ($i + 1).'. '.$c['text'])->implode("\n");
+        try {
+            $conversation = $this->conversationStart($actor, $lead);
+            $this->conversationSend($actor, $conversation, "Redraft the spec for work item {$item->id} with draft_spec. Do not start the work. {$actor->label()} sent your draft back with this note:\n\n{$note}\n\n"
+                ."The request, in the person's words:\n\n".($item->description ?: $item->title)."\n\nYour draft's goal: {$before['goal']}\nYour draft's criteria:\n{$draft}");
+        } catch (OperationException $e) {
+            $feedback->delete();
+            $item->update(['spec_sent_back_at' => null]);
+
+            throw $e;
+        }
+        $this->record($actor, 'spec.sent_back', "Spec sent back to {$lead->name} for \"{$item->title}\": ".Str::limit($note, 120), "work-item:{$item->id}");
+
+        return $item->refresh();
+    }
+
+    /** @return array{goal: string, scope: mixed, criteria: list<array{text: string, kind: string, check_name: ?string, check_arg: ?string, files: list<string>}>} */
+    private function specSnapshot(WorkItem $item): array
+    {
+        return [
+            'goal' => (string) $item->goal, 'scope' => $item->scope,
+            'criteria' => array_values($item->criteria()->orderBy('position')->get()->map(fn ($c) => ['text' => (string) $c->text, 'kind' => (string) $c->kind, 'check_name' => $c->check_name, 'check_arg' => $c->check_arg, 'files' => (array) $c->files])->all()),
+        ];
     }
 
     /** A person approves a drafted spec, which lets the work item run against it. */

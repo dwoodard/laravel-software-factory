@@ -55,6 +55,7 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::put('work-items/{work_item}/spec', [WorkItemSpecController::class, 'update']);
     Route::post('work-items/{work_item}/spec/approve', [WorkItemSpecController::class, 'approve']);
     Route::post('work-items/{work_item}/spec/reopen', [WorkItemSpecController::class, 'reopen']);
+    Route::post('work-items/{work_item}/spec/send-back', [WorkItemSpecController::class, 'sendBack']);
     Route::get('work-items/{work_item}/change-set', [WorkItemChangeSetController::class, 'show']);
     Route::get('work-items/{work_item}/change-set/patch', [WorkItemChangeSetController::class, 'patch']);
     Route::post('work-items/{work_item}/change-set/decide', [WorkItemChangeSetController::class, 'decide']);

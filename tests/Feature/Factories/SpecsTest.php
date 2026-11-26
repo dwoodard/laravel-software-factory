@@ -1,8 +1,10 @@
 <?php
 
 use App\Agents\FactoryAgent;
+use App\Jobs\ReplyToConversation;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\SpecFeedback;
 use App\Models\ToolCall;
 use App\Models\ToolDefinition;
 use App\Models\User;
@@ -10,10 +12,12 @@ use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Services\TrialReport;
 use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -276,4 +280,115 @@ test('the work item pane shows the spec, and only the owner edits, approves and 
     expect($item->refresh()->spec_status)->toBe('ready');
     $this->actingAs($owner)->post("{$base}/reopen")->assertSessionHasNoErrors();
     expect($item->refresh()->spec_status)->toBe('draft');
+});
+
+test('a person who changes the lead\'s draft leaves a record of what changed and why, and their own drafts leave none', function () {
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+
+    $trimmed = goodSpec();
+    unset($trimmed['criteria'][0]);
+    $trimmed['criteria'] = array_values($trimmed['criteria']);
+    $trimmed['criteria'][2]['text'] = 'The wording is polite and short';
+    $ops->specDraft(Actor::human($owner), $item, $trimmed, '  The pipeline already runs the suite.  ');
+
+    $feedback = $item->specFeedback()->sole();
+    expect($feedback)->kind->toBe('edit')->note->toBe('The pipeline already runs the suite.')->user_id->toBe($owner->id)
+        ->and($feedback->diff())->toMatchArray(['removed' => ['The test suite passes', 'The wording is polite'], 'added' => ['The wording is polite and short'], 'changed' => [], 'goal_changed' => false])
+        ->and($item->refresh()->spec_edited)->toBeTrue();
+
+    // Saving the same spec again changes nothing, so it records nothing. A spec the person wrote from the start records nothing either.
+    $ops->specDraft(Actor::human($owner), $item, $trimmed);
+    $own = $ops->workItemCreate(Actor::human($owner), ['title' => 'Mine']);
+    $ops->specDraft(Actor::human($owner), $own, goodSpec());
+    $ops->specDraft(Actor::human($owner), $own, $trimmed, 'changed my mind');
+    expect(SpecFeedback::query()->count())->toBe(1);
+});
+
+test('a person sends the lead\'s draft back with a note, the lead is asked to redraft, and its new draft ends the send-back', function () {
+    Queue::fake();
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+
+    $ops->specSendBack(Actor::human($owner), $item, 'Drop the whole-suite criterion: the pipeline runs it anyway.');
+
+    expect($item->refresh()->spec_sent_back_at)->not->toBeNull()->and($item->spec_status)->toBe('draft')
+        ->and($item->specFeedback()->sole())->kind->toBe('send_back')->note->toBe('Drop the whole-suite criterion: the pipeline runs it anyway.')
+        ->and(data_get($item->specFeedback()->sole()->before, 'criteria.0.text'))->toBe('The test suite passes');
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => str_contains($job->message, "Redraft the spec for work item {$item->id} with draft_spec")
+        && str_contains($job->message, 'Drop the whole-suite criterion') && str_contains($job->message, '1. The test suite passes'));
+
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec(array_slice(goodSpec()['criteria'], 1)));
+    expect($item->refresh()->spec_sent_back_at)->toBeNull()->and($item->specFeedback()->count())->toBe(1);
+});
+
+test('only a person sends back a spec, only a draft, and only with a note', function () {
+    Queue::fake();
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    $refused = function (Closure $send, string $message) {
+        try {
+            $send();
+        } catch (OperationException $e) {
+            return expect($e->getMessage())->toContain($message);
+        }
+        throw new RuntimeException('Not refused');
+    };
+
+    $refused(fn () => $ops->specSendBack(Actor::human($owner), $item, 'Too broad.'), 'no spec');
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+    $refused(fn () => $ops->specSendBack(Actor::agent($factory->lead()), $item, 'Too broad.'), 'Only a person');
+    $refused(fn () => $ops->specSendBack(Actor::human($owner), $item, ' x '), 'Say what the lead should change');
+    $ops->specApprove(Actor::human($owner), $item);
+    $refused(fn () => $ops->specSendBack(Actor::human($owner), $item, 'Too broad.'), 'Reopen it first');
+
+    expect(SpecFeedback::query()->count())->toBe(0)->and($item->refresh()->spec_sent_back_at)->toBeNull();
+    Queue::assertNotPushed(ReplyToConversation::class);
+});
+
+test('the pane shows a spec\'s history, the owner sends it back there and through the API, and a member cannot', function () {
+    Queue::fake();
+    [$owner, $factory, $item] = specFactory();
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    FactoryOperations::for($factory)->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+    $base = "/factories/{$factory->uuid}/work-items/{$item->id}/spec";
+
+    $this->actingAs($member)->post("{$base}/send-back", ['note' => 'Too broad.'])->assertForbidden();
+    $this->actingAs($owner)->post("{$base}/send-back", ['note' => 'Too broad.'])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?item={$item->id}")->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('selectedItem.spec.drafted_by', 'agent')->whereNot('selectedItem.spec.sent_back_at', null)
+        ->has('selectedItem.spec.feedback', 1)->where('selectedItem.spec.feedback.0.kind', 'send_back')->where('selectedItem.spec.feedback.0.note', 'Too broad.')
+        ->where('selectedItem.spec.feedback.0.by', $owner->name));
+
+    $url = "/api/v1/work-items/{$item->id}/spec";
+    Sanctum::actingAs($member);
+    $this->postJson("{$url}/send-back", ['note' => 'Again.'])->assertForbidden();
+    Sanctum::actingAs($owner);
+    $this->postJson("{$url}/send-back", ['note' => ''])->assertUnprocessable();
+    $this->postJson("{$url}/send-back", ['note' => 'Still too broad.'])->assertOk()->assertJsonPath('data.spec_status', 'draft');
+    expect($item->specFeedback()->count())->toBe(2);
+
+    // A factory's feedback goes with it (L10).
+    $factory->delete();
+    expect(SpecFeedback::query()->count())->toBe(0);
+});
+
+test('the trial report lists what the person changed in the lead\'s specs and why, and leaves the section out when there was nothing', function () {
+    Queue::fake();
+    [$owner, $factory, $item] = specFactory();
+    $ops = FactoryOperations::for($factory);
+    expect(TrialReport::specFeedback($factory, now()->subDay(), now()->addDay()))->toBe('');
+
+    $ops->specDraft(Actor::agent($factory->lead()), $item, goodSpec());
+    $ops->specDraft(Actor::human($owner), $item, goodSpec(array_slice(goodSpec()['criteria'], 1)), 'The pipeline runs the suite.');
+    $ops->specSendBack(Actor::human($owner), $item, 'Do not name the test.');
+
+    $section = TrialReport::specFeedback($factory, now()->subDay(), now()->addDay());
+    expect($section)->toContain('1 edits and 1 send-backs')
+        ->toContain("#{$item->id} Greet politely: removed \"The test suite passes\". Why: The pipeline runs the suite.")
+        ->toContain('sent back. Why: Do not name the test.');
+    $this->artisan('factory:trial-report', ['factory' => $factory->id, '--from' => now()->subDay()->toDateString()])->expectsOutputToContain('## Spec feedback')->assertSuccessful();
 });
