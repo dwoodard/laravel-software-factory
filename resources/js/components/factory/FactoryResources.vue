@@ -56,7 +56,9 @@ const blueprintRows = computed(() =>
     props.agentList?.kind === 'blueprints' ? props.agentList.blueprints : [],
 );
 const changeList = computed(() =>
-    props.agentList?.kind === 'changes' ? props.agentList : null,
+    props.agentList?.kind === 'changes' && props.agentList.factory
+        ? { ...props.agentList, factory: props.agentList.factory }
+        : null,
 );
 
 // A new conversation, started from the list. Everyone on the team is in it unless unticked, so Start alone is enough.

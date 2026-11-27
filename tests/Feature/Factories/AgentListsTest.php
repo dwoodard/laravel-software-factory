@@ -154,3 +154,15 @@ test('a blueprint shows every harness, with exactly the tools its team starts wi
     expect($metaHarnesses['Meta factory']['agents'])->toEqualCanonicalizing(['Lead', 'Blueprint keeper'])
         ->and($metaHarnesses['Factory control']['on'])->toContain('focus_ui');
 });
+
+test('an owner whose factory is gone gets an empty change list with no factory, not a half list the page cannot draw', function () {
+    $owner = User::factory()->create();
+    [$meta, $dev, $ownerAgent] = metaWithOwner($owner);
+    $dev->purge();
+    $dev->delete();
+
+    $this->actingAs($owner)->get("/factories/{$meta->uuid}?m={$ownerAgent->handle}")->assertInertia(fn (Assert $p) => $p
+        ->where('agentList.kind', 'changes')
+        ->where('agentList.factory', null)
+        ->where('agentList.changes', []));
+});

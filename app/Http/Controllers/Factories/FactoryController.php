@@ -262,6 +262,10 @@ class FactoryController extends Controller
         if ($list === 'changes' && $factory->isMeta() && ($owned = MetaFactory::for($factory)->factories()->whereKey((int) data_get($agent->settings, 'owns_factory_id'))->first())) {
             return ['kind' => 'changes', 'factory' => ['name' => $owned->name, 'uuid' => $owned->uuid], 'changes' => FactoryOperations::for($owned)->changes(50)];
         }
+        if ($list === 'changes') {
+            // The owner's factory is gone or out of reach: the pane says so instead of showing a list it cannot fill.
+            return ['kind' => 'changes', 'factory' => null, 'changes' => []];
+        }
 
         return $list ? ['kind' => $list] : null;
     }

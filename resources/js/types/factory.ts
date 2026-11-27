@@ -735,7 +735,8 @@ export type AgentListPayload =
     | { kind: 'blueprints'; blueprints: BlueprintListRow[] }
     | {
           kind: 'changes';
-          factory: { name: string; uuid: string };
+          /** Null when the owner's factory is gone or out of reach. */
+          factory: { name: string; uuid: string } | null;
           changes: ChangeView[];
       }
     | { kind: Exclude<AgentListKind, 'blueprints' | 'changes'> };
