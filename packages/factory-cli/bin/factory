@@ -299,8 +299,16 @@ function serverIsLocal(): bool
 function registerProject(): array
 {
     global $root, $configDir, $projectFile;
-    if (! is_dir($root.'/.git')) {
-        fail("Not a Git project root: {$root}. Run this from the project's folder.");
+    // A worktree's .git is a file, so check for either.
+    if (! file_exists($root.'/.git')) {
+        $top = trim((string) shell_exec('git -C '.escapeshellarg($root).' rev-parse --show-toplevel 2>/dev/null'));
+        if ($top !== '') {
+            fail("This folder is inside the Git project {$top}. Run factory init from there.");
+        }
+        // A new project: make this folder its Git root.
+        exec('git -C '.escapeshellarg($root).' init --quiet 2>&1', $out, $code);
+        $code === 0 || fail("Could not run git init in {$root}: ".implode("\n", $out));
+        fwrite(STDERR, "Started a Git project in {$root}.\n");
     }
 
     $remote = trim((string) shell_exec('git -C '.escapeshellarg($root).' remote get-url origin 2>/dev/null'));
