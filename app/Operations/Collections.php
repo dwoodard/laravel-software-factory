@@ -148,6 +148,21 @@ final class Collections
         $missing && $lead->tools()->attach(array_fill_keys($missing, ['enabled' => true]));
     }
 
+    /**
+     * What an agent is told about its factory's collections: each one's tools, and where people see them, so it can
+     * answer "how do I see these notes?". Empty when the factory has none.
+     */
+    public static function promptNote(int $factoryId): string
+    {
+        $collections = FactoryCollection::query()->where('factory_id', $factoryId)->orderBy('id')->get(['key', 'name']);
+        if ($collections->isEmpty()) {
+            return '';
+        }
+
+        return "This factory keeps these collections. Its agents use each one's own tools. The people here see each one in Settings, on its own tab named after it (also in Cmd+K), where they read and delete records. When someone asks how to see or manage them, point them there.\n"
+            .$collections->map(fn (FactoryCollection $c): string => "- {$c->name}: {$c->key}_save, {$c->key}_list, {$c->key}_read, {$c->key}_delete. People see it in Settings, {$c->name}.")->implode("\n");
+    }
+
     /** @return list<array{key: string, name: string, about: ?string, fields: list<array<string, mixed>>, records: int}> */
     public function list(): array
     {

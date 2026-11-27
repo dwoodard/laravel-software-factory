@@ -5,6 +5,7 @@ namespace App\Agents;
 use App\Models\Agent as AgentRecord;
 use App\Models\Conversation;
 use App\Models\Preference;
+use App\Operations\Collections;
 use App\Pipeline\PipelineTools;
 use App\Services\ModelCapabilities;
 use App\Tools\AgentToolAdapter;
@@ -59,6 +60,7 @@ class FactoryAgent implements Agent, Conversational, HasTools
             ['key' => 'spec', 'title' => 'Writing a spec', 'source' => 'From resources/prompts/spec.md, for an agent with draft_spec', 'text' => $record->specRules()],
             ['key' => 'conversation', 'title' => 'Conversation prompt', 'source' => 'From Settings, Convo Prompt', 'text' => $record->conversationRules()],
             ['key' => 'preferences', 'title' => 'Preferences', 'source' => 'From Settings, Preferences', 'text' => $preferences->isEmpty() ? '' : "How the people here like things done. Follow these unless the person says otherwise in this conversation:\n".$preferences->map(fn (string $p) => "- {$p}")->implode("\n")],
+            ['key' => 'collections', 'title' => 'Collections', 'source' => "From the factory's blueprint", 'text' => Collections::promptNote($record->factory_id)],
             ['key' => 'summary', 'title' => 'Conversation summary', 'source' => 'Written when this conversation was compacted', 'text' => $summary === '' ? '' : "Summary of the earlier part of this conversation, which you no longer see word for word:\n{$summary}"],
         ], fn (array $section) => $section['key'] === 'custom' || $section['text'] !== ''));
     }

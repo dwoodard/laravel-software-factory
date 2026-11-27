@@ -9,9 +9,12 @@ use App\Models\CronJob;
 use App\Models\Decision;
 use App\Models\Room;
 use App\Models\SubagentRun;
+use App\Models\ToolCall;
 use App\Operations\TeamRooms;
 use App\Services\ImageUploads;
 use App\Workspaces\Workspace;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 use Laravel\Ai\Models\ConversationMessage;
 
@@ -79,7 +82,8 @@ final class MessagePresenter
         }
 
         $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->jobRun($content) ?? $this->roomDelivery($content)) : null;
-        $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
+        // A CLI runtime stores its reply without the SDK's steps; its calls are in the executor's records for that turn.
+        $tools = $message->role === 'assistant' ? ($this->tools((array) $message->steps, self::storedAt($message)) ?: $this->recorded($message)) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {
             return null;
         }
@@ -227,9 +231,9 @@ final class MessagePresenter
 
     /**
      * @param  array<int, array<string, mixed>>  $steps
-     * @return list<array{name: string, arguments: array<string, mixed>, status: string, summary: string}>
+     * @return list<array{name: string, arguments: array<string, mixed>, status: string, summary: string, duration_ms: int|null}>
      */
-    private function tools(array $steps): array
+    private function tools(array $steps, ?CarbonInterface $at = null): array
     {
         $tools = [];
         foreach ($steps as $step) {
@@ -245,11 +249,107 @@ final class MessagePresenter
                     'status' => $failed ? 'failed' : 'completed',
                     'gist' => $this->gist($name, is_array($decoded) ? $decoded : null, $result),
                     'summary' => Str::limit($failed ? (string) $decoded['error'] : $result, 300),
+                    'duration_ms' => $this->duration($name, (array) ($call['arguments'] ?? []), $at),
                 ];
             }
         }
 
         return array_slice($tools, 0, 60);
+    }
+
+    /** When a message was stored. The SDK's model does not declare the column, so it is read and parsed here. */
+    private static function storedAt(ConversationMessage $message): ?CarbonInterface
+    {
+        $at = $message->getAttribute('created_at');
+
+        return $at ? Carbon::parse($at) : null;
+    }
+
+    /** @var list<int>|null when each assistant reply in this conversation was stored, oldest first, loaded once */
+    private ?array $replies = null;
+
+    /**
+     * The calls an agent made for one reply, from the executor's records: those made after the reply before it and by the
+     * time this one was stored. For a CLI runtime this is the only record of what it did, and it carries each duration.
+     *
+     * @return list<array{name: string, arguments: array<string, mixed>, status: string, gist: string, summary: string, duration_ms: int|null}>
+     */
+    private function recorded(ConversationMessage $message): array
+    {
+        $at = self::storedAt($message)?->getTimestamp();
+        if ($at === null) {
+            return [];
+        }
+        $this->replies ??= array_values(ConversationMessage::query()->where('conversation_id', $this->conversation->id)->where('role', 'assistant')
+            ->orderBy('created_at')->pluck('created_at')->map(fn ($t): int => (int) Carbon::parse($t)->getTimestamp())->all());
+        $before = array_values(array_filter($this->replies, fn (int $t): bool => $t < $at));
+        $from = $before === [] ? 0 : end($before);
+
+        return array_values(ToolCall::query()->where('conversation_id', $this->conversation->id)->where('agent_id', $this->conversation->agent_id)
+            ->where('created_at', '>', Carbon::createFromTimestamp($from))->where('created_at', '<=', Carbon::createFromTimestamp($at))
+            ->where('status', '!=', 'running')->orderBy('id')->limit(60)->get()
+            ->map(function (ToolCall $c): array {
+                $failed = $c->status !== 'completed';
+                $output = $failed ? ['error' => (string) ($c->error ?? $c->status)] : (array) ($c->output ?? []);
+                // A call that asked for a person's approval did not fail: it waits on them.
+                $status = match ($c->status) {
+                    'completed' => 'completed',
+                    'approval_required' => 'waiting',
+                    default => 'failed',
+                };
+
+                return ['name' => $c->tool, 'arguments' => (array) ($c->input ?? []), 'status' => $status,
+                    'gist' => $this->gist($c->tool, $output, ''), 'summary' => Str::limit($failed ? (string) $output['error'] : (string) json_encode($output), 300), 'duration_ms' => (int) $c->duration_ms];
+            })->all());
+    }
+
+    /** @var list<array{id: int, tool: string, input: string, duration_ms: int, at: int}>|null this conversation's recorded calls, loaded once */
+    private ?array $calls = null;
+
+    /** @var array<int, true> recorded calls already matched to a step, so two identical calls each get their own */
+    private array $matched = [];
+
+    /**
+     * How long a call took, from the executor's record of it. A message's steps do not carry the record's id, so the
+     * record is matched by tool and arguments: the latest unmatched one made by this point in the conversation. Null when
+     * there is none, such as a CLI's own file tools, which the executor never sees.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function duration(string $tool, array $arguments, ?CarbonInterface $at): ?int
+    {
+        $this->calls ??= array_values(ToolCall::query()->where('conversation_id', $this->conversation->id)->orderByDesc('id')->limit(2000)
+            ->get(['id', 'tool', 'input', 'duration_ms', 'created_at'])
+            ->map(fn (ToolCall $c): array => ['id' => $c->id, 'tool' => $c->tool, 'input' => self::canonical($c->input ?? []), 'duration_ms' => (int) $c->duration_ms, 'at' => $c->created_at->getTimestamp()])->all());
+        $input = self::canonical($arguments);
+        $limit = $at ? $at->getTimestamp() + 5 : PHP_INT_MAX;
+        foreach ([true, false] as $exact) {
+            foreach ($this->calls as $c) {
+                if (! isset($this->matched[$c['id']]) && $c['tool'] === $tool && $c['at'] <= $limit && (! $exact || $c['input'] === $input)) {
+                    $this->matched[$c['id']] = true;
+
+                    return $c['duration_ms'];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** Arguments as JSON with every object's keys sorted, so the same call compares equal however it was stored. */
+    private static function canonical(mixed $value): string
+    {
+        $sort = function (mixed $v) use (&$sort): mixed {
+            if (! is_array($v)) {
+                return $v;
+            }
+            $v = array_map($sort, $v);
+            array_is_list($v) || ksort($v);
+
+            return $v;
+        };
+
+        return (string) json_encode($sort($value));
     }
 
     /**

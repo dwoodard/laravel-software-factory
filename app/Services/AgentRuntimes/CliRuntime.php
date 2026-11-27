@@ -7,9 +7,11 @@ use App\Models\Agent;
 use App\Models\Conversation;
 use App\Models\StepRun;
 use App\Models\User;
+use App\Operations\Collections;
 use App\Pipeline\PipelineTools;
 use App\Services\AgentToolServer;
 use App\Services\ImageUploads;
+use App\Tools\CollectionTool;
 use App\Tools\FactoryTool;
 use App\Workspaces\WorkingCopy;
 use App\Workspaces\Workspace;
@@ -83,6 +85,11 @@ abstract class CliRuntime implements AgentRuntime
         // A lead with nobody on its team has nothing to be told.
         if ($agent->exists && $agent->isLead() && Agent::query()->where('factory_id', $agent->factory_id)->whereKeyNot($agent->id)->exists()) {
             $notes[] = $agent->teamFacts(isset($tools['update_team_member']));
+        }
+        // The factory's collections, for an agent that has any of their tools. Here, not in the instructions, because a
+        // resumed CLI session keeps the instructions it started with.
+        if ($agent->exists && array_filter($tools, fn (FactoryTool $t): bool => $t instanceof CollectionTool)) {
+            $notes[] = Collections::promptNote($agent->factory_id);
         }
 
         return $notes === [] ? $message : "[Note from the factory, not from the person. It is correct even where it differs from what you said earlier.\n".implode("\n", $notes)."]\n\n{$message}";

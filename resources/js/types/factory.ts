@@ -151,9 +151,12 @@ export type ChatMessage = {
 export type ToolActivity = {
     name: string;
     arguments: Record<string, unknown>;
-    status: 'completed' | 'failed';
+    /** waiting: it asked for a person's approval. */
+    status: 'completed' | 'failed' | 'waiting';
     gist: string;
     summary: string;
+    /** How long it ran, from the executor's record of it. Null when there is none. */
+    duration_ms: number | null;
 };
 
 /** A file reference the server checked against the project's workspace. */

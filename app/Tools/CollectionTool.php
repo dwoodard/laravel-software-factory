@@ -46,7 +46,7 @@ final class CollectionTool implements FactoryTool, NamedByInstance
 
         return match ($this->action) {
             'save' => "Save a record in {$what}. Without id it is new and needs every required field; with id, only the fields you give change. Fields: {$fields}. A date is written as 2026-11-27. Never store a secret.",
-            'list' => "List the records in {$what}, newest change first, each with its id and who wrote it. Markdown fields are cut short: read one record with {$this->collection->key}_read for all of it.",
+            'list' => "List the records in {$what}, newest change first, each with its id and who wrote it. Markdown fields are cut short: read one record with {$this->collection->key}_read for all of it. People see and delete them in Settings, {$this->collection->name}.",
             'read' => "Read one record of {$what} in full, with who wrote it, who changed it last and how many times.",
             default => "Delete one record of {$what}. It cannot be undone: delete only what the person asked for or what is plainly wrong.",
         };

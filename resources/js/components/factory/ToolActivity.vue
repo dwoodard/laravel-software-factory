@@ -61,6 +61,10 @@ const SAY: Record<string, Say> = {
         `Set the theme${c[0].arguments.theme ? ` to ${c[0].arguments.theme}` : ''}`,
 };
 
+/** A call's duration: milliseconds under a second, else seconds. */
+const took = (ms: number) =>
+    ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
+
 // One row per call, the way it ran. A long turn shows its first calls and a button for the rest.
 const FIRST = 6;
 const all = ref(false);
@@ -125,7 +129,9 @@ const args = (tool: ToolActivity) =>
                         :class="
                             tool.status === 'failed'
                                 ? 'text-destructive'
-                                : 'text-muted-foreground'
+                                : tool.status === 'waiting'
+                                  ? 'text-amber-600'
+                                  : 'text-muted-foreground'
                         "
                         :aria-label="tool.status"
                     />
@@ -140,6 +146,11 @@ const args = (tool: ToolActivity) =>
                     <code
                         class="shrink-0 font-mono text-[11px] text-muted-foreground"
                         >{{ tool.name }}</code
+                    >
+                    <span
+                        v-if="typeof tool.duration_ms === 'number'"
+                        class="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
+                        >{{ took(tool.duration_ms) }}</span
                     >
                     <ChevronRight
                         class="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"

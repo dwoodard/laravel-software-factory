@@ -1,21 +1,29 @@
 <?php
 
+use App\Agents\FactoryAgent;
 use App\Models\Agent;
 use App\Models\CollectionRecord;
 use App\Models\FactoryCollection;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\ToolCall;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\Collections;
 use App\Operations\FactoryOperations;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
+use App\Services\AgentRuntimes\ClaudeCliRuntime;
+use App\Services\AgentRuntimes\CliRuntime;
 use App\Services\AgentToolServer;
 use App\Support\Blueprints;
+use App\Support\MessagePresenter;
 use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Laravel\Ai\Models\ConversationMessage;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -261,4 +269,47 @@ test('every page knows each factory\'s collections, for their hotkeys and Cmd+K 
     $this->actingAs($owner)->get('/factories')->assertInertia(fn ($page) => $page
         ->where('factoryLinks', fn ($links) => collect($links)->firstWhere('uuid', $factory->uuid)['collections'] === [['key' => 'notes', 'name' => 'Notes']]
             && collect($links)->firstWhere('uuid', $meta->uuid)['collections'] === []));
+});
+
+test('an agent is told where people see its collections, in its prompt and with every CLI message', function () {
+    $owner = User::factory()->create();
+    [$meta, $keeper] = collectionsMeta($owner);
+    notesBlueprint($owner, $keeper, $meta);
+    $lead = factoryFrom($owner, 'notes')->lead();
+    $lead->update(['runtime' => 'claude-cli', 'model' => 'haiku']);
+
+    $section = collect(FactoryAgent::sections($lead->fresh()))->firstWhere('key', 'collections');
+    expect($section['text'])->toContain('- Notes: notes_save, notes_list, notes_read, notes_delete. People see it in Settings, Notes.');
+
+    $sent = (new ReflectionMethod(CliRuntime::class, 'withTeam'))->invoke(app(ClaudeCliRuntime::class), $lead->fresh(), 'How do I see these notes?');
+    expect($sent)->toContain('People see it in Settings, Notes.')->toEndWith("\n\nHow do I see these notes?");
+
+    // A factory without collections is told nothing about them.
+    $dev = factoryFrom($owner, 'dev-team', 'Dev')->lead();
+    expect(collect(FactoryAgent::sections($dev))->firstWhere('key', 'collections'))->toBeNull();
+});
+
+test('a CLI reply shows the calls made for it, each with its duration, and an approval as waiting', function () {
+    $owner = User::factory()->create();
+    [$meta, $keeper] = collectionsMeta($owner);
+    notesBlueprint($owner, $keeper, $meta);
+    $factory = factoryFrom($owner, 'notes');
+    $lead = $factory->lead();
+    $conversation = $factory->conversations()->create(['agent_id' => $lead->id, 'started_by_user_id' => $owner->id, 'title' => 'c']);
+    $call = fn (string $tool, string $status, int $ms, $at) => ToolCall::query()->create(['factory_id' => $factory->id, 'agent_id' => $lead->id, 'conversation_id' => $conversation->id,
+        'tool' => $tool, 'status' => $status, 'input' => ['title' => 'x'], 'output' => $status === 'completed' ? ['record' => ['id' => 1], 'saved' => 'new'] : null, 'duration_ms' => $ms, 'created_at' => $at]);
+    $reply = fn ($at) => DB::table('agent_conversation_messages')->insert(['id' => (string) Str::uuid7(), 'conversation_id' => $conversation->id, 'agent' => 'x', 'role' => 'assistant', 'content' => 'ok',
+        'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => $at, 'updated_at' => $at]);
+
+    $call('notes_list', 'completed', 9, now()->subMinutes(10));
+    $reply(now()->subMinutes(9));
+    $call('notes_save', 'completed', 41, now()->subMinutes(5));
+    $call('update_team_member', 'approval_required', 7, now()->subMinutes(5));
+    $reply(now()->subMinutes(4));
+
+    $presenter = new MessagePresenter($conversation);
+    $rows = ConversationMessage::query()->where('conversation_id', $conversation->id)->orderBy('created_at')->get()->map(fn ($m) => $presenter->present($m, [])['tools']);
+    expect(array_column($rows[0], 'name'))->toBe(['notes_list'])
+        ->and(array_map(fn (array $t): array => [$t['name'], $t['status'], $t['duration_ms']], $rows[1]))->toBe([['notes_save', 'completed', 41], ['update_team_member', 'waiting', 7]])
+        ->and($rows[1][0]['gist'])->toBe('saved notes record 1');
 });
