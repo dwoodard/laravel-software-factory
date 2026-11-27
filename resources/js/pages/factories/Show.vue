@@ -96,8 +96,19 @@ const props = defineProps<{
     runningJob: { name: string; detail: string; blueprint: string } | null;
 }>();
 
-const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } =
-    useFactoryLayout();
+const {
+    panels,
+    sizes,
+    resize,
+    reset,
+    startResize,
+    dragResize,
+    split,
+    resizeSplit,
+    resetSplit,
+    startSplit,
+    dragSplit,
+} = useFactoryLayout();
 const { currentFactory, lastFactory, openSettings } = useSettingsDialog();
 
 // Tell the app-wide settings popup which factory this page is.
@@ -717,12 +728,16 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <PaneResizer
                     v-if="panels.focus"
                     class="col-start-2 row-start-1"
+                    @start="startResize('list')"
+                    @drag="dragResize('list', $event)"
                     @move="resize('list', $event)"
                     @reset="reset('list')"
                 />
                 <PaneResizer
                     v-else-if="panels.agent"
                     class="col-start-2 row-start-1"
+                    @start="startSplit"
+                    @drag="dragSplit"
                     @move="resizeSplit"
                     @reset="resetSplit"
                 />
@@ -768,6 +783,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <PaneResizer
                 v-if="panels.agent && panels.focus"
                 class="col-start-4 row-start-1"
+                @start="startResize('agent')"
+                @drag="dragResize('agent', -$event)"
                 @move="resize('agent', -$event)"
                 @reset="reset('agent')"
             />

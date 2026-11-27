@@ -1,23 +1,30 @@
 <script setup lang="ts">
-// A draggable divider. It reports movement and does not know which pane it sizes.
-const emit = defineEmits<{ move: [delta: number]; reset: [] }>();
+// A draggable divider. It does not know which pane it sizes. A drag reports how far the pointer is from where it started,
+// so a pane that stopped at its limit follows the pointer again as soon as the pointer comes back, instead of drifting
+// away from it. A step from the keyboard reports the step.
+const emit = defineEmits<{ start: []; drag: [offset: number]; move: [delta: number]; reset: [] }>();
 
 function down(event: PointerEvent) {
     const target = event.currentTarget as HTMLElement;
     target.setPointerCapture(event.pointerId);
-    let last = event.clientX;
+    const from = event.clientX;
+    emit('start');
+    document.body.style.userSelect = 'none';
 
-    const move = (e: PointerEvent) => {
-        emit('move', e.clientX - last);
-        last = e.clientX;
-    };
-    const up = () => {
+    const move = (e: PointerEvent) => emit('drag', e.clientX - from);
+    // However the drag ends, released, cancelled or the capture lost, it ends once and leaves nothing behind.
+    const end = () => {
         target.removeEventListener('pointermove', move);
-        target.removeEventListener('pointerup', up);
+        target.removeEventListener('pointerup', end);
+        target.removeEventListener('pointercancel', end);
+        target.removeEventListener('lostpointercapture', end);
+        document.body.style.userSelect = '';
     };
 
     target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', up);
+    target.addEventListener('pointerup', end);
+    target.addEventListener('pointercancel', end);
+    target.addEventListener('lostpointercapture', end);
 }
 
 function key(event: KeyboardEvent) {
