@@ -112,6 +112,10 @@ return [
     'decisions' => [
         'max_pending_per_agent' => (int) env('FACTORY_DECISIONS_MAX_PENDING', 5),
     ],
+    // Factory-to-factory messages: how many one factory may send in an hour, so two leads cannot message each other in circles.
+    'mailbox' => [
+        'max_per_hour' => (int) env('FACTORY_MAILBOX_MAX_PER_HOUR', 20),
+    ],
     // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
     'codex' => [
         'binary' => env('FACTORY_CODEX_BINARY', 'codex'),

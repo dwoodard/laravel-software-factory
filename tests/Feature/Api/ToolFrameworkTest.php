@@ -54,7 +54,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(44)->and(ToolDefinition::where('approved', true)->count())->toBe(44)
+    expect(ToolDefinition::count())->toBe(57)->and(ToolDefinition::where('approved', true)->count())->toBe(57)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -66,7 +66,7 @@ test('a sync leaves a revoked tool revoked', function () {
     ToolRegistry::sync();
 
     expect(ToolDefinition::where('name', 'write_page')->value('approved'))->toBeFalse()
-        ->and(ToolDefinition::where('approved', true)->count())->toBe(43);
+        ->and(ToolDefinition::where('approved', true)->count())->toBe(56);
 });
 
 test('a new factory agent starts with every tool but the coding tools while the default is the wildcard', function () {
@@ -77,8 +77,9 @@ test('a new factory agent starts with every tool but the coding tools while the 
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'F', 'slug' => 'f'])->assertCreated()->json('data.id');
     $enabled = FactoryInstance::find($id)->agents()->first()->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
 
-    // Every tool but the coding tools, which a person switches on for the agent that should have them.
-    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff(ToolRegistry::OPT_IN)->sort()->values()->all());
+    // Every tool but the coding tools, which a person switches on for the agent that should have them, and the
+    // meta-factory's tools, which only the meta blueprint switches on.
+    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff([...ToolRegistry::OPT_IN, ...ToolRegistry::META])->sort()->values()->all());
 
     // A named list limits it again.
     config(['factory.default_tools' => ['list_pages']]);
@@ -142,7 +143,8 @@ test('a tool cannot reach another factory even when the model names one', functi
 });
 
 test('no tool lets the model choose which factory or project it acts on', function () {
-    foreach (ToolRegistry::all() as $name => $tool) {
+    // The meta-factory's tools name other factories by design. Their reach is checked in the operations (MetaFactoryTest).
+    foreach (array_diff_key(ToolRegistry::all(), array_flip(ToolRegistry::META)) as $name => $tool) {
         $keys = array_keys($tool->schema(new JsonSchemaTypeFactory));
         expect(array_intersect($keys, ['factory', 'factory_id', 'project', 'project_id', 'agent_id', 'user_id']))->toBe([], "{$name} exposes a scope argument");
     }

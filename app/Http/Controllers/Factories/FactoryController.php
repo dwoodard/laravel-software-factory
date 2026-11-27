@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\MetaFactory;
 use App\Operations\OperationException;
 use App\Operations\TeamRooms;
 use App\Services\Activity;
@@ -23,9 +24,9 @@ use App\Services\Compaction;
 use App\Services\Cost;
 use App\Services\ModelCatalog;
 use App\Support\AgentPresets;
+use App\Support\Blueprints;
 use App\Support\CommandExplainer;
 use App\Support\Evidence;
-use App\Support\FactoryTemplates;
 use App\Support\MessagePresenter;
 use App\Support\SelectedAgent;
 use App\Workspaces\WorkingCopy;
@@ -60,8 +61,9 @@ class FactoryController extends Controller
                 ])->values(),
             ])->values(),
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values(),
-            // Teams a factory can start from, besides a lead alone.
-            'templates' => collect(FactoryTemplates::all())->map(fn (array $t, string $key) => ['key' => $key, 'name' => $t['name'], 'description' => $t['description']])->values(),
+            // Teams a factory can start from, besides a lead alone: the active version of each blueprint, which the
+            // meta-factory keeps. The meta-factory itself is offered until the server has one.
+            'templates' => collect(Blueprints::activeKeys())->reject(fn (string $key) => $key === 'meta' && MetaFactory::find())->map(fn (string $key) => Blueprints::active($key))->filter()->map(fn ($b) => ['key' => $b->key, 'name' => $b->name, 'description' => $b->description, 'version' => $b->version])->values(),
         ]);
     }
 
@@ -73,21 +75,15 @@ class FactoryController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'mission' => ['nullable', 'string', 'max:2000'],
             'preset' => ['nullable', Rule::in(array_keys(AgentPresets::all()))],
-            'template' => ['nullable', Rule::in(array_keys(FactoryTemplates::all()))],
+            'template' => ['nullable', Rule::in(Blueprints::activeKeys())],
         ]);
         $preset = $data['preset'] ?? null;
         $template = $data['template'] ?? null;
         $from = $preset ? AgentPresets::get($preset) : null;
 
-        // Two factories in a project may share a name, so the slug gets a number when it is taken.
-        $base = Str::slug($data['name']) ?: 'factory';
-        for ($slug = $base, $n = 2; $project->factories()->where('slug', $slug)->exists(); $n++) {
-            $slug = "{$base}-{$n}";
-        }
-
         $factory = $project->factories()->create([
-            'name' => $data['name'], 'slug' => $slug,
-            'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? ($template ? FactoryTemplates::get($template)['mission'] : null)),
+            'name' => $data['name'], 'slug' => $project->uniqueFactorySlug($data['name']),
+            'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? ($template ? Blueprints::active($template)?->body['mission'] ?? null : null)),
             'lifecycle' => $from['lifecycle'] ?? 'persistent',
             'settings' => $preset ? ['preset' => $preset] : null,
         ]);

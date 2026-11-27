@@ -21,7 +21,7 @@ final class Notifier
     /** @var array<string, class-string<Channel>> */
     public const CHANNELS = ['ntfy' => NtfyChannel::class];
 
-    public const KINDS = ['spec', 'review', 'decision', 'limit'];
+    public const KINDS = ['spec', 'review', 'decision', 'limit', 'blueprint'];
 
     public const BATCH_MINUTES = 15;
 

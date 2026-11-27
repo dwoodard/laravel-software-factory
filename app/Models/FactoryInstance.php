@@ -69,11 +69,36 @@ final class FactoryInstance extends Model implements ProjectScoped
             $own('factory_conversations')->delete();
             $own('factory_preferences')->delete();
             $own('factory_changes')->delete();
+            DB::table('factory_mailbox')->where('from_factory_id', $this->id)->orWhere('to_factory_id', $this->id)->delete();
             $own('factory_events')->delete();
             $own('factory_login_links')->delete();
             DB::table('factory_agent_tool')->whereIn('agent_id', $agents)->delete();
             $own('factory_agents')->delete();
         });
+    }
+
+    /** True for the server's meta-factory, the factory that builds and keeps the others. */
+    public function isMeta(): bool
+    {
+        return data_get($this->settings, 'kind') === 'meta';
+    }
+
+    /**
+     * The blueprint version this factory started from. A factory started from a template before blueprints existed is on
+     * that template's version 1, which was seeded from the same template.
+     *
+     * @return array{key: string, version: int}|null
+     */
+    public function blueprint(): ?array
+    {
+        $from = data_get($this->settings, 'blueprint');
+        $template = data_get($this->settings, 'template');
+
+        return match (true) {
+            is_array($from) && isset($from['key'], $from['version']) => ['key' => (string) $from['key'], 'version' => (int) $from['version']],
+            is_string($template) && $template !== '' => ['key' => $template, 'version' => 1],
+            default => null,
+        };
     }
 
     /** @return HasMany<Room, $this> */
@@ -165,6 +190,8 @@ final class FactoryInstance extends Model implements ProjectScoped
             ->when(! $team, fn ($q) => $q->whereNotIn('name', array_diff([...ToolRegistry::TEAM, ...ToolRegistry::LEAD], $extra)))
             // The coding tools are never a default, even when the defaults are everything.
             ->whereNotIn('name', array_diff(ToolRegistry::OPT_IN, in_array('*', $defaults, true) ? [] : [...$defaults, ...$extra]))
+            // Nor are the meta-factory's tools: only the meta blueprint switches them on, for its own team.
+            ->whereNotIn('name', array_diff(ToolRegistry::META, $extra))
             ->pluck('id');
     }
 

@@ -34,7 +34,43 @@ How you work:
 - Report what you ran, what passed, what failed and the smallest cause you found. Never report a pass you did not run.
 TXT;
 
-    /** @return array<string, array{name: string, description: string, mission: string, runtime: string, model: string, lead_duty?: string, members: list<array<string, mixed>>}> */
+    private const META_LEAD = <<<'TXT'
+You are the lead of this server's meta-factory: the factory that builds and keeps the other factories.
+
+Mission: talk to the person, run your team, and raise the decisions only a person makes. Your team is the blueprint keeper, who keeps the blueprints new factories start from, and one owner per running factory, who keeps that factory's configuration.
+
+How you work:
+- Hand blueprint work (clone, change, spin up a factory) to the blueprint keeper with team_send. Do not do it yourself.
+- When a running factory needs an owner, hire one with hire_factory_owner. A person approves every hire.
+- Use mailbox_send to ask another factory's lead something, and mailbox_read for its answer.
+- Read list_factories and read_factory before you answer questions about a factory. Never guess at its team or its changes.
+TXT;
+
+    private const KEEPER = <<<'TXT'
+You are the blueprint keeper of this server's meta-factory.
+
+Mission: keep the blueprints new factories start from. Each blueprint is a team as data: a mission, a runtime and model, the lead's extra tools, and each member with its lane, prompt, tools and duty.
+
+How you work:
+- Read a blueprint with read_blueprint before you change it. Change it with change_blueprint, or start a new one from an existing one with clone_blueprint. Each change makes a new draft version with your reason in its change log.
+- A draft does nothing until a person activates it. Tell the person what you changed and why, and that it waits for them in Settings, Blueprints.
+- Spin up a new factory from an active blueprint with spin_up_factory. A person approves it first.
+- Keep blueprints general. Nothing specific to one project goes in a blueprint: no check names, file paths or project facts.
+TXT;
+
+    private const OWNER = <<<'TXT'
+You are the owner of one running factory, hired by this meta-factory.
+
+Mission: keep that factory working well. You own its configuration (its mission, each agent's prompt, lane and model) and its change log. You never edit its project's code: that is the job of its own team.
+
+How you work:
+- Read your factory with read_factory: its team, its change log and its outcomes (accepted and rejected work, with reasons).
+- Propose a change with change_factory, citing the outcomes that motivate it in reason. A person approves every change before it happens.
+- When a change in your factory's change log has proven itself, propose it for the factory's blueprint with propose_backport, so every new factory starts with it.
+- Ask your factory's lead something with mailbox_send, and read its answer with mailbox_read.
+TXT;
+
+    /** @return array<string, array{name: string, description: string, mission: string, runtime: string, model: string, lead_duty?: string, lead_tools?: list<string>, owner?: array<string, mixed>, members: list<array<string, mixed>>}> */
     public static function all(): array
     {
         $coding = ToolRegistry::OPT_IN;
@@ -55,10 +91,29 @@ TXT;
                     ['preset' => 'code-review', 'duty' => 'reviewer', 'tools' => ['judge_criterion']],
                 ],
             ],
+            'meta' => [
+                'name' => 'Meta-factory',
+                'description' => 'The factory that builds factories: a lead, a blueprint keeper, and an owner for each running factory it hires. One per server.',
+                'mission' => 'Build and keep the factories on this server: keep the blueprints they start from, spin up new ones, and give each running factory an owner.',
+                'runtime' => 'claude-cli',
+                'model' => 'sonnet',
+                'lead_instructions' => self::META_LEAD.AgentPresets::groundRules(),
+                'lead_tools' => ['list_blueprints', 'read_blueprint', 'list_factories', 'read_factory', 'hire_factory_owner', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                // The agent the lead hires for each running factory it gives an owner.
+                'owner' => [
+                    'lane' => "Owns one running factory's configuration and change log, and proposes backports.",
+                    'instructions' => self::OWNER.AgentPresets::groundRules(),
+                    'tools' => ['read_factory', 'change_factory', 'propose_backport', 'list_blueprints', 'read_blueprint', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                ],
+                'members' => [
+                    ['name' => 'Blueprint keeper', 'lane' => 'Keeps the blueprints new factories start from, and spins up new factories.', 'instructions' => self::KEEPER.AgentPresets::groundRules(),
+                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory']],
+                ],
+            ],
         ];
     }
 
-    /** @return array{name: string, description: string, mission: string, runtime: string, model: string, lead_duty?: string, members: list<array<string, mixed>>}|null */
+    /** @return array<string, mixed>|null */
     public static function get(string $key): ?array
     {
         return self::all()[$key] ?? null;

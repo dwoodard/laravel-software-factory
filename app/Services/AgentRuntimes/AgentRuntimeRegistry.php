@@ -15,6 +15,12 @@ final class AgentRuntimeRegistry
         'pi-durable' => PiDurableRuntime::class,
     ];
 
+    /** @return list<string> */
+    public static function names(): array
+    {
+        return array_keys(self::RUNTIMES);
+    }
+
     public function for(string $name): AgentRuntime
     {
         $class = self::RUNTIMES[$name] ?? throw new InvalidArgumentException("Unknown agent runtime [{$name}].");

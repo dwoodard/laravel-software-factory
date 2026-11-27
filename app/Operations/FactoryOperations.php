@@ -33,7 +33,7 @@ use App\Services\CronRunner;
 use App\Services\ModelCatalog;
 use App\Services\Notifier;
 use App\Support\AgentPresets;
-use App\Support\FactoryTemplates;
+use App\Support\Blueprints;
 use App\Tools\ToolContext;
 use App\Tools\ToolRegistry;
 use App\Workspaces\WorkingCopy;
@@ -813,6 +813,52 @@ final class FactoryOperations
         $this->record($actor, 'work-item.deleted', "Work item deleted: {$item->title}");
     }
 
+    /**
+     * A message from another factory reaches this factory's lead: it starts a new conversation with the lead, in the name of
+     * the person the turn runs for, and the lead answers it there. It carries no approval or permission of the sender's.
+     */
+    public function mailboxDeliver(Actor $actor, User $for, string $text): Conversation
+    {
+        $lead = $this->factory->lead() ?? throw new OperationException('invalid', 'That factory has no lead to receive the message.');
+        $conversation = $this->factory->conversations()->create(['agent_id' => $lead->id, 'started_by_user_id' => $for->id, 'title' => 'New conversation']);
+        app(ConversationStore::class)->storeConversation(SdkConversation::participantType($for), SdkConversation::participantKey($for), $conversation->title, $conversation->id);
+
+        $this->claimTurn($conversation, $text, 'The lead is still answering.');
+        ReplyToConversation::dispatch($conversation->id, $for->id, $text);
+        $this->record($actor, 'mailbox.received', 'Mailbox message from '.$actor->label().': '.Str::limit($text, 80), "conversation:{$conversation->id}");
+
+        return $conversation;
+    }
+
+    /** The factory's mission, changed in its change log. An agent says why. */
+    public function missionSet(Actor $actor, string $mission, ?string $reason = null): void
+    {
+        $mission = trim($mission);
+        if ($mission === '' || mb_strlen($mission) > 2000) {
+            throw new OperationException('invalid', 'A mission is one to 2000 characters.');
+        }
+        if ($mission === (string) $this->factory->mission) {
+            return;
+        }
+        $this->requireReason($actor, $reason, ['mission']);
+        $before = $this->factory->mission;
+        $this->factory->update(['mission' => $mission]);
+        $this->recordChange($actor, 'mission', 'project', ['mission' => $before], ['mission' => $mission], $reason);
+        $this->record($actor, 'factory.mission', 'Mission changed: '.Str::limit($mission, 120));
+    }
+
+    /**
+     * A row in this factory's change log that says it moved to a newer blueprint version. Written by the meta-factory's
+     * upgrade, after the team changes it made, which have rows of their own.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     */
+    public function blueprintUpgraded(Actor $actor, array $before, array $after, ?string $reason): void
+    {
+        $this->recordChange($actor, 'blueprint_upgrade', 'project', $before, $after, $reason);
+    }
+
     /** Only one answer is in progress in a conversation. Whoever sets it to thinking owns the next turn. */
     private function claimTurn(Conversation $conversation, string $message, string $busy): void
     {
@@ -907,17 +953,29 @@ final class FactoryOperations
         if (! $actor->isHuman()) {
             throw new OperationException('denied', 'Only a person starts a factory from a template.');
         }
-        $template = FactoryTemplates::get($key) ?? throw new OperationException('invalid', 'Unknown template. Use one of: '.implode(', ', array_keys(FactoryTemplates::all())).'.');
+        // A template is the active version of a blueprint. The templates in code are only its first version's seed.
+        $blueprint = Blueprints::active($key) ?? throw new OperationException('invalid', 'Unknown template. Use one of: '.implode(', ', Blueprints::activeKeys()).'.');
+        $template = ['name' => $blueprint->name] + $blueprint->body;
         if ($this->factory->agents()->where('role', Agent::MEMBER)->exists()) {
             throw new OperationException('invalid', 'This factory already has a team.');
+        }
+        if ($key === 'meta' && FactoryInstance::query()->whereKeyNot($this->factory->id)->where('settings->kind', 'meta')->exists()) {
+            throw new OperationException('invalid', 'This server already has a meta-factory. There is one per server.');
         }
 
         // The whole team runs on the template's runtime and model. A model name belongs to one runtime, so no provider is kept.
         $runs = ['runtime' => $template['runtime'], 'provider' => null, 'model' => $template['model']];
         $lead = $this->factory->lead();
         $why = "Started from the {$template['name']} template";
-        $lead && $this->agentSettingsUpdate($actor, $lead, $runs + ['reason' => $why]);
+        $lead && $this->agentSettingsUpdate($actor, $lead, $runs + (isset($template['lead_instructions']) ? ['instructions' => $template['lead_instructions']] : []) + ['reason' => $why]);
         $lead && isset($template['lead_duty']) && $this->agentDutySet($actor, $lead, $template['lead_duty'], $why);
+        if ($lead && filled($template['lead_tools'] ?? null)) {
+            $before = $lead->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+            $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', $template['lead_tools'])->pluck('id');
+            $lead->tools()->syncWithoutDetaching($ids->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
+            $after = $lead->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+            $before !== $after && $this->recordChange($actor, 'tools', "agent:{$lead->id}", ['enabled' => $before], ['enabled' => $after], $why);
+        }
 
         $members = [];
         foreach ($template['members'] as $spec) {
@@ -927,8 +985,9 @@ final class FactoryOperations
             $members[] = $member;
         }
 
-        $this->factory->update(['settings' => (array) $this->factory->settings + ['template' => $key]]);
-        $this->record($actor, 'factory.template', "Started from the {$template['name']} template: ".implode(', ', array_map(fn (Agent $m): string => $m->name, $members)));
+        // Which blueprint version it started from, so its owner can propose a backport and a person can see what it missed since.
+        $this->factory->update(['settings' => ['template' => $key, 'blueprint' => ['key' => $key, 'version' => $blueprint->version]] + ($key === 'meta' ? ['kind' => 'meta'] : []) + (array) $this->factory->settings]);
+        $this->record($actor, 'factory.template', "Started from the {$template['name']} template ({$blueprint->ref()}): ".implode(', ', array_map(fn (Agent $m): string => $m->name, $members)));
 
         return $members;
     }

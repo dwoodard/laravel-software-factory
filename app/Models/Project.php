@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * @property array<string, string>|null $commands The named commands an owner set for the project, such as setup and test.
@@ -60,6 +61,17 @@ final class Project extends Model implements ProjectScoped
     public function factories(): HasMany
     {
         return $this->hasMany(FactoryInstance::class, 'project_id');
+    }
+
+    /** A slug for a new factory here. Two factories in a project may share a name, so the slug gets a number when it is taken. */
+    public function uniqueFactorySlug(string $name): string
+    {
+        $base = Str::slug($name) ?: 'factory';
+        for ($slug = $base, $n = 2; $this->factories()->where('slug', $slug)->exists(); $n++) {
+            $slug = "{$base}-{$n}";
+        }
+
+        return $slug;
     }
 
     /** @return list<string> */

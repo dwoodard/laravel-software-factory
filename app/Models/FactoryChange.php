@@ -17,7 +17,7 @@ use LogicException;
  */
 final class FactoryChange extends Model implements ProjectScoped
 {
-    public const KINDS = ['prompt', 'tools', 'model', 'duty', 'checks', 'budget', 'blueprint_upgrade'];
+    public const KINDS = ['prompt', 'tools', 'model', 'duty', 'checks', 'budget', 'blueprint_upgrade', 'mission'];
 
     public const UPDATED_AT = null;
 

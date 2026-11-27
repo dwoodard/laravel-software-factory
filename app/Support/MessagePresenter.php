@@ -268,6 +268,9 @@ final class MessagePresenter
         if (array_key_exists('error', $r)) {
             return Str::limit((string) $r['error'], 140);
         }
+        if (! empty($r['approval_required'])) {
+            return 'waiting for a person to approve: '.Str::limit((string) ($r['summary'] ?? ''), 120);
+        }
 
         $n = fn (string $key) => count((array) ($r[$key] ?? []));
         $s = fn (string $key) => (string) ($r[$key] ?? '');
@@ -305,6 +308,17 @@ final class MessagePresenter
             'interrupt_member' => $n('stopped') ? 'stopped '.$s('member') : $s('member').' was not answering',
             'ask_person' => 'asked the person (question '.$s('decision_id').')'.($s('assumed') !== '' ? ', going ahead with "'.$s('assumed').'"' : ''),
             'set_theme' => $s('theme'),
+            'list_blueprints' => $plural($n('blueprints'), 'blueprint'),
+            'read_blueprint' => data_get($r, 'blueprint.key').' v'.data_get($r, 'blueprint.version').' ('.data_get($r, 'blueprint.status').')',
+            'clone_blueprint', 'change_blueprint', 'propose_backport' => $s('blueprint').' drafted, waiting for a person',
+            'spin_up_factory' => 'started '.data_get($r, 'factory.name').' from '.data_get($r, 'factory.blueprint.key'),
+            'list_factories' => $plural($n('factories'), 'factory'),
+            'read_factory' => data_get($r, 'factory.name').': '.$plural(count((array) ($r['team'] ?? [])), 'agent').', '.$plural(count((array) ($r['changes'] ?? [])), 'change'),
+            'hire_factory_owner' => 'hired '.$s('owner'),
+            'change_factory' => 'changed '.$s('factory').': '.implode(', ', (array) ($r['changed'] ?? [])),
+            'mailbox_send' => 'sent mailbox message '.$s('mailbox_id'),
+            'mailbox_list' => $plural($n('messages'), 'message'),
+            'mailbox_read' => 'message '.$s('id').' '.$s('status'),
             'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
             'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),
             'search_files' => isset($r['results']) ? $plural(collect((array) $r['results'])->sum(fn ($x) => count((array) ($x['matches'] ?? []))), 'match') : $plural($n('matches'), 'match'),
