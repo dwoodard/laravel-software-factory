@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { buildFrameHtml, isFrameEscape, parseFrameMessage } from '@/lib/frame';
-import { plainTitle } from '@/lib/markdown';
+import { plainTitle, renderMarkdown } from '@/lib/markdown';
 import type {
     AgentSummary,
     FactorySummary,
@@ -158,7 +158,12 @@ const draft = ref({ title: '', html: '' });
 const doc = computed(() => {
     if (!props.page || props.page.kind !== 'page') return null;
     const style = getComputedStyle(document.body);
-    return buildFrameHtml(props.page.html, {
+    // A page is HTML, or Markdown when it does not start with a tag.
+    const source = props.page.html;
+    const body = source.trimStart().startsWith('<')
+        ? source
+        : renderMarkdown(source);
+    return buildFrameHtml(body, {
         fg: style.color,
         accent: style.color,
         bg: style.backgroundColor,
