@@ -343,16 +343,46 @@ final class WorkingCopy
         // A temporary folder of the copy's own, inside its .git where no tool writes and which goes when the copy goes. With
         // none set, every copy shared the system's, and a tool that caches there (PHPStan) used another copy's paths.
         $tmp = ($this->isWorktree() ? trim($this->git(['rev-parse', '--absolute-git-dir'], $this->root)) : $this->root.'/.git').'/factory-tmp';
+
+        return self::runIn($this->root, $command, $timeout, $home, $tmp);
+    }
+
+    /**
+     * Run a check the project's owner set to run in their own checkout (its command starts with "checkout:"), such as
+     * seeding the database or deploying to a device, which needs the checkout's .env. Only an owner's exact command gets
+     * here; the agent never reads the .env, the command does. It runs with the same stripped environment as in a copy.
+     *
+     * @return array{exit_code: int|null, output: string, truncated: bool, timed_out: bool}
+     */
+    public function runInCheckout(string $command, int $timeout = 120): array
+    {
+        $project = $this->factory->project;
+        if (! $project->followsFolder()) {
+            throw new OperationException('invalid', 'This project has no checkout on this machine, so a checkout: check cannot run.');
+        }
+        @mkdir($this->home, 0775, true);
+
+        return self::runIn((string) $project->local_path, $command, $timeout, $this->home, $this->home.'/checkout-tmp');
+    }
+
+    /**
+     * One shell command in a folder with none of the server's environment but a home, a temporary folder and a PATH.
+     *
+     * @return array{exit_code: int|null, output: string, truncated: bool, timed_out: bool}
+     */
+    private static function runIn(string $dir, string $command, int $timeout, string $home, string $tmp): array
+    {
         @mkdir($tmp, 0775, true);
 
         // Every variable the server has is taken away, then the few a command needs are given back.
         $env = array_fill_keys(array_keys(getenv()), false);
         // The PHP that runs the server comes first, so `php` in a check is that PHP even where `php` on the PATH is a shim
-        // that needs the server user's own home (Flock's does).
-        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
+        // that needs the server user's own home (Flock's does). The places tools such as just install to come after it.
+        $path = implode(PATH_SEPARATOR, array_unique([dirname(PHP_BINARY), ...explode(PATH_SEPARATOR, (string) getenv('PATH')), '/opt/homebrew/bin', '/usr/local/bin']));
+        $env = ['PATH' => $path, 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
 
         try {
-            $result = Process::path($this->root)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);
+            $result = Process::path($dir)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);
         } catch (ProcessTimedOutException $e) {
             return ['exit_code' => null, 'output' => self::clip((string) $e->result->output().$e->result->errorOutput())[0], 'truncated' => true, 'timed_out' => true];
         }

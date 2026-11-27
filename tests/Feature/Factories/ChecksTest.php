@@ -73,14 +73,14 @@ test('an owner sets the project commands, and a member who is not an owner canno
     unset($member);
 });
 
-test('a command must be one short line, under a plain name, and there are at most six', function () {
+test('a command must be one short line, under a plain name, and there are at most ten', function () {
     [$owner, $factory] = checkFactory();
     $patch = fn (array $commands) => $this->actingAs($owner)->patch("/factories/{$factory->uuid}/commands", ['commands' => $commands]);
 
     $patch(['test' => "php artisan test\nrm -rf ~"])->assertSessionHasErrors('commands');
     $patch(['Test!' => 'php artisan test'])->assertSessionHasErrors('commands');
     $patch(['test' => str_repeat('x', 501)])->assertSessionHasErrors('commands.test');
-    $patch(['a' => 'x', 'b' => 'x', 'c' => 'x', 'd' => 'x', 'e' => 'x', 'f' => 'x', 'g' => 'x'])->assertSessionHasErrors('commands');
+    $patch(array_combine(array_map(fn ($i) => "c{$i}", range(1, 11)), array_fill(0, 11, 'x')))->assertSessionHasErrors('commands');
     expect($factory->project->fresh()->commands)->toBeNull();
 });
 

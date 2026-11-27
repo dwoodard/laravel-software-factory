@@ -19,7 +19,7 @@ class ProjectCommandsController extends Controller
     {
         Gate::authorize('update', $factory->project);
         $data = $request->validate([
-            'commands' => ['required', 'array', 'max:6'],
+            'commands' => ['required', 'array', 'max:'.FactoryOperations::MAX_CHECKS],
             'commands.*' => ['nullable', 'string', 'max:500'],
         ]);
 

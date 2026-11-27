@@ -1863,8 +1863,11 @@ final class FactoryOperations
             }
             $current[$name] = $command;
         }
-        if (count($current) > 6) {
-            throw new OperationException('invalid', 'A project has at most 6 checks.');
+        if (count($current) > self::MAX_CHECKS) {
+            throw new OperationException('invalid', 'A project has at most '.self::MAX_CHECKS.' checks.');
+        }
+        if (! $this->factory->project->followsFolder() && array_filter($current, fn (string $c): bool => str_starts_with($c, self::CHECKOUT_PREFIX))) {
+            throw new OperationException('invalid', 'A checkout: check runs in the project\'s checkout on this machine, and this project has none.');
         }
 
         $before = $this->checks();
@@ -1875,10 +1878,17 @@ final class FactoryOperations
         return $current;
     }
 
+    /** A project has at most this many checks. */
+    public const MAX_CHECKS = 10;
+
+    /** A check whose command starts with this runs in the person's checkout, not in the agent's copy. */
+    public const CHECKOUT_PREFIX = 'checkout:';
+
     /**
-     * Run one of the project's named checks in this factory's working copy. It needs no approval each time, because the
-     * owner wrote the command. What it runs is the working copy, so the code an agent changed runs too: that is why an owner sets
-     * these only for a project they trust, and why they are never given to an agent that was not switched on for them.
+     * Run one of the project's named checks in this factory's working copy, or in the person's checkout when the owner marked
+     * it checkout:. It needs no approval each time, because the owner wrote the command. What it runs is the working copy, so
+     * the code an agent changed runs too: that is why an owner sets these only for a project they trust, and why they are
+     * never given to an agent that was not switched on for them.
      *
      * @return array<string, mixed>
      */
@@ -1886,8 +1896,11 @@ final class FactoryOperations
     {
         $command = $this->checkCommand($name, $arg);
 
-        $result = $this->copy()->run($command, (int) config('factory.checks.timeout_seconds'));
-        $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
+        // A check the owner marked "checkout:" runs in their own checkout, with its .env; any other runs in the agent's copy.
+        $inCheckout = str_starts_with($command, self::CHECKOUT_PREFIX);
+        $timeout = (int) config('factory.checks.timeout_seconds');
+        $result = $inCheckout ? $this->copy()->runInCheckout(trim(substr($command, strlen(self::CHECKOUT_PREFIX))), $timeout) : $this->copy()->run($command, $timeout);
+        $this->record($actor, 'check.ran', "Check {$name} ran".($inCheckout ? ' in the checkout' : '').' (exit '.($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
 
         return ['check' => $name, 'command' => $command] + $result;
     }

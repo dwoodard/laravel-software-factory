@@ -9,6 +9,7 @@ use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CliRuntime;
 use App\Workspaces\SiteUrls;
@@ -409,4 +410,29 @@ test('a merge is refused, and main left alone, when the branch is behind, uncomm
     gitIn($checkout, 'add', 'theirs.txt');
     gitIn($checkout, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Person work');
     expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('run the sync-main check');
+});
+
+test('a check the owner marks checkout: runs in their checkout with its .env, and any other in the agent\'s own worktree', function () {
+    [$owner, $factory, $checkout] = worktreeFactory();
+    file_put_contents("{$checkout}/.env", "ROKU_IP=192.168.68.2\n");
+    $dev = grantTools(equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer'])), 'run_check', 'list_checks');
+    putenv('FACTORY_SERVER_SECRET=hunter2');
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), [
+        'where' => 'pwd',
+        'deploy' => 'checkout: pwd && grep ROKU_IP .env && echo "server=[$FACTORY_SERVER_SECRET]"',
+    ]);
+
+    $here = callTool('run_check', $dev, ['name' => 'deploy']);
+    expect($here['exit_code'])->toBe(0)->and($here['output'])->toContain((string) realpath($checkout))->toContain('ROKU_IP=192.168.68.2')
+        ->and($here['output'])->toContain('server=[]')
+        ->and($factory->events()->where('kind', 'check.ran')->latest('id')->value('summary'))->toContain('in the checkout');
+    expect(callTool('run_check', $dev, ['name' => 'where'])['output'])->toContain((string) realpath(WorkingCopy::forAgent($dev)->root));
+    putenv('FACTORY_SERVER_SECRET');
+
+    // At most ten checks, and a checkout: check only where the project has a checkout here.
+    expect(fn () => FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), array_combine(array_map(fn ($i) => "c{$i}", range(1, 9)), array_fill(0, 9, 'true'))))
+        ->toThrow(OperationException::class, 'at most 10');
+    [$owner2, $remote] = worktreeFactory(followsFolder: false);
+    expect(fn () => FactoryOperations::for($remote)->checksUpdate(Actor::human($owner2), ['deploy' => 'checkout: just roku-deploy']))
+        ->toThrow(OperationException::class, 'has none');
 });
