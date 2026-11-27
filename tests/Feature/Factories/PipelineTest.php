@@ -7,6 +7,7 @@ use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\StepRun;
+use App\Models\ToolCall;
 use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Models\WorkflowRun;
@@ -505,6 +506,34 @@ test('a step that runs out of tool calls is refused the next one, and told on it
 
     [$first, $second, $third] = $runtime->results['implement-1'];
     expect($first)->not->toHaveKey('note')->and($second['note'])->toContain('last tool call')->and($third['error'])->toContain('used all 2');
+});
+
+test('a CLI agent\'s own reads do not use up a step\'s tool calls', function () {
+    config(['factory.pipeline.max_tool_calls_per_step' => 2]);
+    [$owner, $factory] = devTeam();
+    $item = readyItem($owner, $factory);
+    $results = [];
+    scripted([
+        'plan' => ['text' => 'Plan.'],
+        'implement-1' => function (Agent $agent, StepRun $step) use (&$results): string {
+            foreach (range(1, 5) as $i) {
+                ToolCall::query()->create(['factory_id' => $agent->factory_id, 'agent_id' => $agent->id, 'step_run_id' => $step->id, 'tool' => 'cli_read', 'status' => 'completed', 'input' => ['path' => "f{$i}.php"], 'duration_ms' => 0]);
+            }
+            $context = new ToolContext($agent->factoryInstance, $agent, stepRun: $step);
+            foreach ([1, 2] as $n) {
+                $results[] = app(ToolExecutor::class)->execute(ToolRegistry::find('show_diff'), $context, []);
+            }
+
+            return 'Done.';
+        },
+        'test-1' => ['text' => 'Ok.'],
+        'review-1' => reviewer(),
+    ]);
+
+    app(StartWorkItemRun::class)->handle($item, $owner);
+
+    expect($results)->toHaveCount(2)->and($results[0])->not->toHaveKey('error')->and($results[1])->not->toHaveKey('error')
+        ->and($results[1]['note'] ?? '')->toContain('last tool call');
 });
 
 test('reconcile picks up a code-change run whose steps stopped moving, and fails one whose step keeps dying', function () {

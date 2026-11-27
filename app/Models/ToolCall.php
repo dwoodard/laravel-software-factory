@@ -13,6 +13,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 final class ToolCall extends Model
 {
+    /**
+     * A CLI agent's own reads (Claude's Read, Grep and Glob), put on the record as they happen. They are evidence of what it
+     * looked at, never factory tool calls, so no budget or limit counts them.
+     */
+    public const CLI_READS = ['cli_read', 'cli_grep', 'cli_glob'];
+
     public const UPDATED_AT = null;
 
     protected $table = 'factory_tool_calls';

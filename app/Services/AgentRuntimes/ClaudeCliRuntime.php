@@ -4,6 +4,7 @@ namespace App\Services\AgentRuntimes;
 
 use App\Models\Agent;
 use App\Models\StepRun;
+use App\Models\ToolCall;
 use App\Services\AgentToolServer;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -96,7 +97,8 @@ final class ClaudeCliRuntime extends CliRuntime
     protected function command(Agent $agent, ?string $session, array $images, bool $persist): array
     {
         // Only the three read tools, no MCP servers, no user or project settings (so no hooks), and nothing that asks for permission.
-        $command = [$this->binary(), '-p', '--output-format', 'json', '--tools', self::TOOLS, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--setting-sources', ''];
+        // Events stream as they happen, so the CLI's own reads go on the record before the agent messages the team.
+        $command = [$this->binary(), '-p', '--output-format', 'stream-json', '--verbose', '--tools', self::TOOLS, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--setting-sources', ''];
         // The factory tools the agent has been given, served for this turn by a tool server the CLI starts itself.
         if ($this->toolToken) {
             array_push($command, '--mcp-config', $this->toolServerConfig($this->toolToken), '--allowedTools', 'mcp__'.AgentToolServer::SERVER);
@@ -115,9 +117,7 @@ final class ClaudeCliRuntime extends CliRuntime
 
     protected function parse(string $output, bool $ok, string $stderr): array
     {
-        $events = json_decode($output, true);
-        // Print mode returns a list of events (or, in older versions, only the result object).
-        $result = is_array($events) ? (array_is_list($events) ? collect($events)->firstWhere('type', 'result') : $events) : null;
+        $result = collect(self::events($output))->firstWhere('type', 'result');
 
         if (! $ok || ! is_array($result) || ($result['is_error'] ?? false) || ! isset($result['result'])) {
             throw new RuntimeException('Claude could not answer: '.Str::limit((string) ($result['result'] ?? '') ?: trim($stderr) ?: 'no reply', 300));
@@ -126,5 +126,107 @@ final class ClaudeCliRuntime extends CliRuntime
         $usage = array_map(intval(...), array_filter((array) ($result['usage'] ?? []), is_numeric(...)));
 
         return ['text' => (string) $result['result'], 'session' => $result['session_id'] ?? null, 'usage' => $usage];
+    }
+
+    /**
+     * What the CLI printed, as events: one JSON object a line when it streams, or one JSON list (or, in older versions,
+     * only the result object) when it does not.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function events(string $output): array
+    {
+        $whole = json_decode($output, true);
+        if (is_array($whole)) {
+            return array_is_list($whole) ? array_values(array_filter($whole, 'is_array')) : [$whole];
+        }
+
+        return array_values(array_filter(array_map(fn (string $line): mixed => json_decode($line, true), explode("\n", $output)), 'is_array'));
+    }
+
+    /** The CLI's own read tools, and the name each goes on the record under (ToolCall::CLI_READS). */
+    private const RECORDED = ['Read' => 'cli_read', 'Grep' => 'cli_grep', 'Glob' => 'cli_glob'];
+
+    private string $pending = '';
+
+    /** @var array<string, array{name: string, input: array<string, mixed>}> tool calls the CLI started, by id */
+    private array $started = [];
+
+    /** @var array<string, true> */
+    private array $recorded = [];
+
+    protected function beforeOutput(): void
+    {
+        $this->pending = '';
+        $this->started = $this->recorded = [];
+    }
+
+    protected function onOutput(string $chunk): void
+    {
+        $this->pending .= $chunk;
+        while (($end = strpos($this->pending, "\n")) !== false) {
+            $line = substr($this->pending, 0, $end);
+            $this->pending = substr($this->pending, $end + 1);
+            is_array($event = json_decode($line, true)) && $this->see($event);
+        }
+    }
+
+    protected function afterOutput(string $output): void
+    {
+        foreach (self::events($output) as $event) {
+            $this->see($event);
+        }
+        $this->beforeOutput();
+    }
+
+    /**
+     * A read the CLI started is remembered, and goes on the record once its result comes back, failed or not. Each once,
+     * whether it was seen as it streamed or only in the whole output afterwards.
+     *
+     * @param  array<string, mixed>  $event
+     */
+    private function see(array $event): void
+    {
+        foreach ((array) data_get($event, 'message.content', []) as $part) {
+            if (! is_array($part)) {
+                continue;
+            }
+            $id = (string) ($part['id'] ?? $part['tool_use_id'] ?? '');
+            if (($event['type'] ?? '') === 'assistant' && ($part['type'] ?? '') === 'tool_use' && isset(self::RECORDED[$part['name'] ?? ''])) {
+                $this->started[$id] = ['name' => (string) $part['name'], 'input' => (array) ($part['input'] ?? [])];
+            } elseif (($event['type'] ?? '') === 'user' && ($part['type'] ?? '') === 'tool_result' && isset($this->started[$id]) && ! isset($this->recorded[$id])) {
+                $this->recorded[$id] = true;
+                $this->record($this->started[$id]['name'], $this->started[$id]['input'], (bool) ($part['is_error'] ?? false));
+            }
+        }
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private function record(string $name, array $input, bool $failed): void
+    {
+        if ($this->turn === null) {
+            return;
+        }
+        $path = fn (mixed $p): ?string => is_string($p) && $p !== '' ? $this->relative($p) : null;
+        $kept = array_filter(match ($name) {
+            'Read' => ['path' => $path($input['file_path'] ?? null), 'start_line' => $input['offset'] ?? null, 'limit' => $input['limit'] ?? null],
+            default => ['pattern' => is_string($input['pattern'] ?? null) ? Str::limit($input['pattern'], 200) : null, 'path' => $path($input['path'] ?? null)],
+        }, fn (mixed $v): bool => $v !== null);
+
+        ToolCall::query()->create([
+            'factory_id' => $this->turn['agent']->factory_id, 'agent_id' => $this->turn['agent']->id, 'step_run_id' => $this->turn['step']?->id,
+            'conversation_id' => $this->turn['conversation']?->id, 'user_id' => $this->turn['user']?->id,
+            'tool' => self::RECORDED[$name], 'status' => $failed ? 'failed' : 'completed', 'input' => $kept, 'duration_ms' => 0,
+            'error' => $failed ? 'The CLI could not do this.' : null,
+        ]);
+    }
+
+    /** A path inside the folder the CLI works in, relative to it; anything else only by its name. */
+    private function relative(string $path): string
+    {
+        $root = rtrim((string) (realpath($this->turn['directory'] ?? '') ?: ($this->turn['directory'] ?? '')), '/');
+        $full = realpath($path) ?: $path;
+
+        return $root !== '' && str_starts_with($full, $root.'/') ? substr($full, strlen($root) + 1) : 'outside the project: '.basename($path);
     }
 }

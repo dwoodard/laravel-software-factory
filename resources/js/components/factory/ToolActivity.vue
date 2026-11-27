@@ -56,6 +56,13 @@ const SAY: Record<string, Say> = {
         c.length > 1 ? `Listed files ×${c.length}` : 'Listed files',
     read_file: (i) => `Read ${count(i, 'file')}`,
     search_files: (i) => `Searched for ${count(i, 'term')}`,
+    // The CLI's own reads, put on the record as they happened.
+    cli_read: (_i, c) =>
+        c.length === 1 && c[0].arguments.path
+            ? `Read ${c[0].arguments.path}`
+            : `Read ${count(c.length, 'file')}`,
+    cli_grep: (_i, c) => `Searched ${count(c.length, 'time')}`,
+    cli_glob: (_i, c) => `Listed files ×${c.length}`,
     list_models: () => 'Listed models',
     get_settings: () => 'Read its settings',
     update_settings: () => 'Changed its settings',

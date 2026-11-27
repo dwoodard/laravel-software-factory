@@ -224,9 +224,15 @@ abstract class CliRuntime implements AgentRuntime
         // The agent's factory tools are open for this turn only, and closed again however it ends.
         $this->toolToken = $this->toolsFor($agent, $step) === [] ? null : AgentToolServer::grant($agent, $conversation, $user, $step, $seconds + 60);
 
+        $this->turn = ['agent' => $agent, 'conversation' => $conversation, 'user' => $user, 'step' => $step, 'directory' => $directory];
+        $this->beforeOutput();
+
         try {
             $turn = fn (?string $session) => Process::path($directory)->env($this->environment())->timeout($seconds)
-                ->input($this->prompt($agent, $this->withTeam($agent, $message), $session, $images))->run($this->command($agent, $session, $images, $persist));
+                ->input($this->prompt($agent, $this->withTeam($agent, $message), $session, $images))
+                ->run($this->command($agent, $session, $images, $persist), function (string $type, string $chunk): void {
+                    $type === 'out' && $this->onOutput($chunk);
+                });
             $process = $turn($session);
             // A CLI keeps its sessions by the folder it started in. A conversation whose folder changed (its factory's copy
             // was made since its last turn) starts a fresh session instead of failing on every turn.
@@ -240,6 +246,12 @@ abstract class CliRuntime implements AgentRuntime
             $this->toolToken = null;
             $this->step = null;
             $this->afterTurn();
+        }
+
+        try {
+            $this->afterOutput($process->output());
+        } finally {
+            $this->turn = null;
         }
 
         return $this->parse($process->output(), $process->successful(), $process->errorOutput());
@@ -279,6 +291,22 @@ abstract class CliRuntime implements AgentRuntime
 
     /** Clean up anything a subclass made for the turn. */
     protected function afterTurn(): void {}
+
+    /**
+     * Who and where the turn in progress is for, so a subclass can put what the CLI does on the record as it happens.
+     *
+     * @var array{agent: Agent, conversation: ?Conversation, user: ?User, step: ?StepRun, directory: string}|null
+     */
+    protected ?array $turn = null;
+
+    /** A new turn starts: nothing a turn before left half done carries over. */
+    protected function beforeOutput(): void {}
+
+    /** A piece of what the CLI printed, as it prints it. */
+    protected function onOutput(string $chunk): void {}
+
+    /** Everything the CLI printed, once it has finished, for whatever the pieces missed. */
+    protected function afterOutput(string $output): void {}
 
     private function emptyDirectory(): string
     {

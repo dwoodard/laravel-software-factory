@@ -18,7 +18,7 @@ final class Evidence
     public static function for(ToolContext $context): array
     {
         $calls = ToolCall::query()->where('factory_id', $context->factory->id)->where('agent_id', $context->agent->id)->where('status', 'completed')
-            ->whereIn('tool', ['read_file', 'search_files', 'list_files', 'read_page']);
+            ->whereIn('tool', ['read_file', 'search_files', 'list_files', 'read_page', ...ToolCall::CLI_READS]);
 
         // One turn: a subagent run, a work item step, or the answer a conversation is waiting for now.
         match (true) {
@@ -34,8 +34,8 @@ final class Evidence
         return [
             'files' => array_slice($files, 0, 20),
             'files_read' => count($files),
-            'searches' => $calls->where('tool', 'search_files')->count(),
-            'listings' => $calls->where('tool', 'list_files')->count(),
+            'searches' => $calls->whereIn('tool', ['search_files', 'cli_grep'])->count(),
+            'listings' => $calls->whereIn('tool', ['list_files', 'cli_glob'])->count(),
             'pages_read' => $calls->where('tool', 'read_page')->count(),
         ];
     }
@@ -63,7 +63,7 @@ final class Evidence
         $files = array_map(fn (string $path): string => Str::limit((string) preg_replace('/[^\w\-.\/ ]/', '', $path), 120), self::files($done));
         $read = match (true) {
             $files !== [] => 'Files read: '.implode(', ', array_slice($files, 0, 10)).(count($files) > 10 ? ', and '.(count($files) - 10).' more' : ''),
-            $done->whereIn('tool', ['search_files', 'read_page'])->isNotEmpty() => null,
+            $done->whereIn('tool', ['search_files', 'read_page', 'cli_grep'])->isNotEmpty() => null,
             default => 'It read no files or pages.',
         };
 
@@ -71,7 +71,8 @@ final class Evidence
     }
 
     /**
-     * The paths the read_file calls among these asked for, each once, whether one at a time or as a batch.
+     * The paths the read_file calls among these asked for, and those a CLI agent read itself, each once, whether one at a
+     * time or as a batch.
      *
      * @param  iterable<ToolCall>  $calls
      * @return list<string>
@@ -80,7 +81,7 @@ final class Evidence
     {
         $files = [];
         foreach ($calls as $call) {
-            $input = $call->tool === 'read_file' ? ($call->input ?? []) : [];
+            $input = in_array($call->tool, ['read_file', 'cli_read'], true) ? ($call->input ?? []) : [];
             foreach ([$input, ...array_filter((array) ($input['files'] ?? []), 'is_array')] as $file) {
                 $path = $file['path'] ?? null;
                 is_string($path) && $path !== '' && $files[$path] = true;

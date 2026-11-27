@@ -45,7 +45,7 @@ class ToolExecutor
 
         // A pipeline step has a budget of tool calls, counted on the server, so a model that loops stops.
         $budget = (int) config('factory.pipeline.max_tool_calls_per_step');
-        $used = $context->stepRun && $budget > 0 ? ToolCall::query()->where('step_run_id', $context->stepRun->id)->where('status', '!=', 'denied')->count() : 0;
+        $used = $context->stepRun && $budget > 0 ? ToolCall::query()->where('step_run_id', $context->stepRun->id)->where('status', '!=', 'denied')->whereNotIn('tool', ToolCall::CLI_READS)->count() : 0;
         if ($context->stepRun && $budget > 0 && $used >= $budget) {
             return $this->finish($context, $name, 'denied', $input, null, "This step has used all {$budget} of its tool calls. Call no more tools: say in your answer what you did and what is left.", $started);
         }
@@ -99,7 +99,7 @@ class ToolExecutor
 
         $limit = match (true) {
             $run->deadline_at !== null && $run->deadline_at->isPast() => 'time',
-            ToolCall::query()->where('subagent_run_id', $run->id)->count() >= $run->max_tool_calls => 'tool_calls',
+            ToolCall::query()->where('subagent_run_id', $run->id)->whereNotIn('tool', ToolCall::CLI_READS)->count() >= $run->max_tool_calls => 'tool_calls',
             default => null,
         };
 

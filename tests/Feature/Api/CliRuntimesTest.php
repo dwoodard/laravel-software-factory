@@ -5,6 +5,7 @@ use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\ToolCall;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\ApprovalRequired;
@@ -12,6 +13,7 @@ use App\Operations\FactoryOperations;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CodexCliRuntime;
+use App\Support\Evidence;
 use App\Support\MessagePresenter;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
@@ -337,4 +339,60 @@ test('the model picker offers the models of the chosen cli, not the factory defa
 
     $claude = $this->actingAs($owner)->getJson("{$url}?runtime=claude-cli")->json('models');
     expect(array_column($claude, 'id'))->toBe(['fable', 'opus', 'sonnet', 'haiku']);
+});
+
+/** A Claude turn as it streams: one event a line, its own reads with their results, then the answer. */
+function claudeStream(string $text, array $reads): string
+{
+    $lines = [['type' => 'system', 'subtype' => 'init', 'tools' => ['Read', 'Grep', 'Glob']]];
+    foreach ($reads as $i => [$name, $input, $failed]) {
+        $lines[] = ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => "t{$i}", 'name' => $name, 'input' => $input]]]];
+        $lines[] = ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => "t{$i}", 'is_error' => $failed, 'content' => 'x']]]];
+    }
+    $lines[] = ['type' => 'result', 'subtype' => 'success', 'is_error' => false, 'result' => $text, 'session_id' => 'c-1', 'usage' => ['input_tokens' => 5, 'output_tokens' => 1]];
+
+    return implode("\n", array_map('json_encode', $lines))."\n";
+}
+
+test('a claude agent\'s own reads go on the record, so its work line shows what it read', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $agent->update(['runtime' => 'claude-cli']);
+    $dir = storage_path('app/factory/cli-empty');
+    Process::fake(['*' => Process::result(claudeStream('It is in User.php.', [
+        ['Read', ['file_path' => "{$dir}/app/Models/User.php", 'offset' => 10], false],
+        ['Grep', ['pattern' => 'class User', 'path' => "{$dir}/app"], false],
+        ['Glob', ['pattern' => '**/*.php'], true],
+        ['Read', ['file_path' => '/etc/hosts'], false],
+    ]))]);
+
+    expect(app(ClaudeCliRuntime::class)->reply($agent->fresh(), $conversation->id, $user, 'Where is the user model?'))->toBe('It is in User.php.');
+    Process::assertRan(fn (PendingProcess $p) => $p->command[array_search('--output-format', $p->command, true) + 1] === 'stream-json' && in_array('--verbose', $p->command, true));
+
+    $calls = ToolCall::query()->where('conversation_id', $conversation->id)->orderBy('id')->get();
+    expect($calls->pluck('tool')->all())->toBe(['cli_read', 'cli_grep', 'cli_glob', 'cli_read'])
+        ->and($calls[0]->input)->toHaveCount(2)->and($calls[0]->input['path'])->toBe('app/Models/User.php')->and($calls[0]->input['start_line'])->toBe(10)
+        ->and($calls[1]->input)->toHaveCount(2)->and($calls[1]->input['pattern'])->toBe('class User')->and($calls[1]->input['path'])->toBe('app')
+        ->and($calls[2]->status)->toBe('failed')
+        // A path outside the folder it works in is kept by its name only.
+        ->and($calls[3]->input)->toBe(['path' => 'outside the project: hosts'])
+        ->and(Evidence::work($conversation->fresh()))->toContain('cli_read 2')->toContain('Files read: app/Models/User.php')->not->toContain('unchecked');
+});
+
+test('a read seen as it streamed and again in the whole output is recorded once, and nothing is recorded outside a turn', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $runtime = app(ClaudeCliRuntime::class);
+    $stream = claudeStream('Done.', [['Read', ['file_path' => storage_path('app/factory/cli-empty/a.txt')], false]]);
+    $call = fn (string $method, ...$args) => (new ReflectionMethod($runtime, $method))->invoke($runtime, ...$args);
+    (new ReflectionProperty($runtime, 'turn'))->setValue($runtime, ['agent' => $agent, 'conversation' => $conversation, 'user' => $user, 'step' => null, 'directory' => storage_path('app/factory/cli-empty')]);
+
+    $call('beforeOutput');
+    foreach (str_split($stream, 37) as $chunk) {
+        $call('onOutput', $chunk);
+    }
+    $call('afterOutput', $stream);
+    expect(ToolCall::query()->where('conversation_id', $conversation->id)->count())->toBe(1);
+
+    (new ReflectionProperty($runtime, 'turn'))->setValue($runtime, null);
+    $call('afterOutput', claudeStream('Done.', [['Read', ['file_path' => '/tmp/b.txt'], false]]));
+    expect(ToolCall::query()->count())->toBe(1);
 });
