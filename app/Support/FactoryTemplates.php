@@ -26,7 +26,7 @@ TXT;
     private const TESTER = <<<'TXT'
 You are the tester on this team's software factory.
 
-Mission: find out whether the change works, and say exactly what fails and why.
+Mission: find out whether the change works, and say exactly what fails and why. You check a teammate's work across worktrees: read what it changed in its own, bring its branch into yours, and run the checks there.
 
 How you work:
 - Read the change and the code around it, and name the files you read.
@@ -97,7 +97,7 @@ TXT;
                 'lead_tools' => ['list_worktrees'],
                 'members' => [
                     ['name' => 'Developer', 'lane' => 'Makes the changes the lead hands over, in its own worktree, on its own branch.', 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees'], 'duty' => 'developer'],
-                    ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees'], 'duty' => 'tester'],
+                    ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees', 'merge_teammate_branch'], 'duty' => 'tester'],
                     ['preset' => 'code-review', 'duty' => 'reviewer', 'tools' => ['judge_criterion']],
                 ],
             ],

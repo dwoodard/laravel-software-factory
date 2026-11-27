@@ -214,3 +214,74 @@ test('a dev team starts with its developer and tester on worktrees and its lead 
         ->and($agents['Lead']->hasWorktrees())->toBeTrue()->and($agents['Lead']->worksInOwnCopy())->toBeFalse()
         ->and($agents->first(fn (Agent $a) => $a->duty === 'reviewer')?->hasWorktrees())->toBeFalse();
 });
+
+/** Switch more tools on for an agent, such as the read tools every agent starts with in a real factory. */
+function grantTools(Agent $agent, string ...$names): Agent
+{
+    foreach (ToolDefinition::query()->whereIn('name', $names)->pluck('id') as $tool) {
+        DB::table('factory_agent_tool')->insertOrIgnore(['agent_id' => $agent->id, 'tool_id' => $tool, 'enabled' => true]);
+    }
+
+    return $agent;
+}
+
+/** A tester with the coding tools, the read tools, the Worktrees harness and merge_teammate_branch. */
+function tester(FactoryInstance $factory): Agent
+{
+    return grantTools(equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'tester'])), 'merge_teammate_branch', 'show_diff', 'read_file', 'list_files', 'search_files');
+}
+
+test('a tester reads a teammate\'s worktree as it is, brings in its committed branch, and is told what stayed behind', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    $tester = tester($factory);
+    callTool('write_file', $dev, ['path' => 'routes/brand.php', 'content' => "<?php // brand\n"]);
+    WorkingCopy::forAgent($dev)->commitAll('Brand route');
+    callTool('write_file', $dev, ['path' => 'draft.txt', 'content' => "not yet\n"]);
+    callTool('write_file', $tester, ['path' => 'tests/BrandTest.php', 'content' => "<?php // test\n"]);
+
+    // Reading: committed and uncommitted, against the person's checkout branch, without changing the developer's worktree.
+    $diff = callTool('show_diff', $tester, ['worktree' => 'developer']);
+    expect($diff['branch'])->toBe('factory/ruckus/developer')
+        ->and(array_column($diff['files'], 'path'))->toContain('routes/brand.php', 'draft.txt')
+        ->and(json_encode(callTool('read_file', $tester, ['path' => 'draft.txt', 'worktree' => 'developer'])))->toContain('not yet')
+        ->and(json_encode(callTool('list_files', $tester, ['worktree' => 'developer'])))->toContain('routes');
+
+    $merged = callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
+    $mine = WorkingCopy::forAgent($tester)->root;
+
+    expect($merged['branch'])->toBe('factory/ruckus/developer')
+        ->and($merged['commits'])->toHaveCount(1)->and($merged['commits'][0])->toContain('Brand route')
+        ->and($merged['not_brought'])->toBe(['draft.txt'])
+        ->and(file_exists("{$mine}/routes/brand.php"))->toBeTrue()->and(file_exists("{$mine}/draft.txt"))->toBeFalse()
+        // The tester's own test was kept, committed on its branch before the merge.
+        ->and(file_exists("{$mine}/tests/BrandTest.php"))->toBeTrue()->and(gitIn($mine, 'status', '--porcelain'))->toBe('')
+        // The developer's worktree and the person's checkout are as they were.
+        ->and(file_get_contents(WorkingCopy::forAgent($dev)->root.'/draft.txt'))->toBe("not yet\n")
+        ->and(gitIn($checkout, 'status', '--porcelain'))->toBe('')
+        ->and($factory->events()->where('kind', 'worktree.merged')->exists())->toBeTrue()
+        ->and($tester->worktreeRules())->toContain("You check your teammates' work")
+        ->and($dev->worktreeRules())->not->toContain("You check your teammates' work");
+});
+
+test('a clash changes nothing, and reading or merging is refused without the harness, for a stranger or for oneself', function () {
+    [, $factory] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    $tester = tester($factory);
+    $plain = grantTools(equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'planner']), worktrees: false), 'read_file');
+    callTool('write_file', $dev, ['path' => 'README.md', 'content' => "dev\n"]);
+    WorkingCopy::forAgent($dev)->commitAll('Dev readme');
+    callTool('write_file', $tester, ['path' => 'README.md', 'content' => "tester\n"]);
+    $before = WorkingCopy::forAgent($tester)->head();
+
+    $clash = callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
+    expect($clash['error'])->toContain('does not merge cleanly')->toContain('README.md')
+        ->and(file_get_contents(WorkingCopy::forAgent($tester)->root.'/README.md'))->toBe("tester\n")
+        ->and(gitIn(WorkingCopy::forAgent($tester)->root, 'status', '--porcelain'))->toBe('')
+        ->and(WorkingCopy::forAgent($tester)->head())->not->toBe($before); // only its own work was committed
+
+    expect(callTool('read_file', $plain, ['path' => 'README.md', 'worktree' => 'developer'])['error'])->toContain('Worktrees harness')
+        ->and(callTool('show_diff', $tester, ['worktree' => 'nobody'])['error'])->toContain('No teammate')
+        ->and(callTool('merge_teammate_branch', $tester, ['member' => 'tester'])['error'])->toContain('your own worktree')
+        ->and(callTool('merge_teammate_branch', $plain, ['member' => 'developer'])['error'])->toContain('not enabled');
+});

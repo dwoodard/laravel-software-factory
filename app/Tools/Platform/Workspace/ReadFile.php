@@ -45,6 +45,7 @@ final class ReadFile implements FactoryTool
     {
         return [
             'path' => $schema->string()->description('One file, such as "app/Models/User.php".'),
+            'worktree' => $schema->string()->description("A teammate's handle, to read its worktree as it is now instead of your own copy. It never changes it."),
             'start_line' => $schema->integer()->description('The first line to read. The default is 1.'),
             'limit' => $schema->integer()->description('How many lines, up to 200. The default is 120.'),
             'files' => $schema->array()->items($schema->object([
@@ -59,6 +60,7 @@ final class ReadFile implements FactoryTool
     public function rules(): array
     {
         return [
+            'worktree' => ['sometimes', 'nullable', 'string', 'max:100'],
             'path' => ['required_without:files', 'nullable', 'string', 'max:500'],
             'start_line' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:200'],
@@ -75,7 +77,7 @@ final class ReadFile implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = WorkingCopy::reader($context->factory, $context->stepRun, $context->agent);
+        $workspace = WorkingCopy::readerOf($context->factory, $context->stepRun, $context->agent, isset($input['worktree']) ? (string) $input['worktree'] : null);
 
         if (! isset($input['files'])) {
             return ['snapshot' => $workspace->snapshot()] + $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));

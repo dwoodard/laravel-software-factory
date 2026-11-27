@@ -41,6 +41,7 @@ final class ListFiles implements FactoryTool
     public function schema(JsonSchema $schema): array
     {
         return [
+            'worktree' => $schema->string()->description("A teammate's handle, to read its worktree as it is now instead of your own copy. It never changes it."),
             'path' => $schema->string()->description('A folder inside the project, such as "app/Models". Leave out for the top level.'),
             'paths' => $schema->array()->items($schema->string())->description('Several folders to list together.'),
             'depth' => $schema->integer()->description('How many levels to show, 1 to 3. The default is 1.'),
@@ -51,6 +52,7 @@ final class ListFiles implements FactoryTool
     public function rules(): array
     {
         return [
+            'worktree' => ['sometimes', 'nullable', 'string', 'max:100'],
             'path' => ['sometimes', 'nullable', 'string', 'max:500'],
             'paths' => ['sometimes', 'nullable', 'array', 'min:1', 'max:8'],
             'paths.*' => ['string', 'max:500'],
@@ -64,7 +66,7 @@ final class ListFiles implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = WorkingCopy::reader($context->factory, $context->stepRun, $context->agent);
+        $workspace = WorkingCopy::readerOf($context->factory, $context->stepRun, $context->agent, isset($input['worktree']) ? (string) $input['worktree'] : null);
 
         $depth = (int) ($input['depth'] ?? 1);
 

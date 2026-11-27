@@ -872,6 +872,35 @@ final class FactoryOperations
         });
     }
 
+    /**
+     * An agent brings a teammate's committed work into its own worktree, to run checks on it. Their uncommitted changes
+     * are listed, not brought. Only an agent that works in its own copy, outside a run.
+     *
+     * @return array<string, mixed>
+     */
+    public function worktreeMerge(Actor $actor, string $handle): array
+    {
+        $agent = $actor->agent ?? throw new OperationException('denied', "Only an agent brings a teammate's branch into its own worktree.");
+        $this->ownAgent($agent);
+        if ($this->run) {
+            throw new OperationException('invalid', "A run works only in its own copy and does not bring in a teammate's branch.");
+        }
+        if (! $agent->worksInOwnCopy()) {
+            throw new OperationException('invalid', 'You have no worktree of your own: that needs the Worktrees harness and a tool that writes code.');
+        }
+        $from = WorkingCopy::ofTeammate($agent, $handle);
+        $mine = WorkingCopy::forAgent($agent);
+        if ($from->root === $mine->root) {
+            throw new OperationException('invalid', 'That is your own worktree.');
+        }
+
+        $result = $mine->mergeFrom($from);
+        $result['not_brought'] = array_column($from->changes()['files'] ?? [], 'path');
+        $this->record($actor, 'worktree.merged', "{$agent->name} brought {$handle}'s branch {$result['branch']} into its worktree (".count($result['commits']).' commits)', "agent:{$agent->id}", ['from' => $handle, 'commits' => count($result['commits'])]);
+
+        return $result;
+    }
+
     // --- conversations -------------------------------------------------------------------------------------
 
     /** Start a conversation with one of this factory's agents: the lead unless another is named. A person starts it, so their name is on it. */

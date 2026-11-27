@@ -129,6 +129,67 @@ final class WorkingCopy
         return $this->exists() ? trim($this->git(['rev-parse', '--abbrev-ref', 'HEAD'], $this->root)) : null;
     }
 
+    /**
+     * A teammate's own copy, by handle, for an agent with the Worktrees harness to read or bring into its own. Only an
+     * agent of the same factory, and only once it has a copy.
+     */
+    public static function ofTeammate(Agent $reader, string $handle): self
+    {
+        if (! $reader->hasWorktrees()) {
+            throw new OperationException('denied', "Reading a teammate's worktree needs the Worktrees harness (list_worktrees).");
+        }
+        $mate = Agent::query()->where('factory_id', $reader->factory_id)->where('handle', trim($handle))->first()
+            ?? throw new OperationException('not_found', "No teammate \"{$handle}\". list_worktrees shows who has a worktree.");
+        $copy = self::forAgent($mate);
+        if (! $mate->worksInOwnCopy() || ! $copy->exists()) {
+            throw new OperationException('not_found', "{$mate->name} has no worktree yet, so there is nothing of theirs to read.");
+        }
+
+        return $copy;
+    }
+
+    /** What a read tool reads: a teammate's worktree when one is named, otherwise the agent's own copy or the snapshot. */
+    public static function readerOf(FactoryInstance $factory, ?StepRun $step, Agent $agent, ?string $worktree): Workspace
+    {
+        if ($worktree === null || trim($worktree) === '') {
+            return self::reader($factory, $step, $agent);
+        }
+        if ($step !== null) {
+            throw new OperationException('invalid', "A run reads only its own copy, not a teammate's worktree.");
+        }
+
+        return Workspace::at(self::ofTeammate($agent, $worktree)->root);
+    }
+
+    /**
+     * Bring another copy's committed work into this one: this copy's own changes are committed first, then the other's
+     * branch is fetched from its folder and merged. A merge that conflicts is undone and the conflicting files are named.
+     * Work the other has not committed does not come with it.
+     *
+     * @return array{branch: string, commits: list<string>, files: list<array{path: string, insertions: int, deletions: int}>}
+     */
+    public function mergeFrom(self $other): array
+    {
+        $this->prepare();
+        $branch = (string) $other->currentBranch();
+        $this->commitAll("Work in progress, kept before bringing in {$branch}");
+        $before = $this->head();
+        $this->git(['fetch', '--quiet', $other->root, $branch], $this->root);
+
+        $merged = Process::path($this->root)->env(['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'])->timeout(300)
+            ->run(['git', '-c', 'user.name=Software Factory', '-c', 'user.email=factory@localhost', '-c', 'commit.gpgsign=false', 'merge', '--no-edit', '--no-verify', 'FETCH_HEAD']);
+        if (! $merged->successful()) {
+            $conflicts = trim($this->git(['diff', '--name-only', '--diff-filter=U'], $this->root));
+            Process::path($this->root)->run(['git', 'merge', '--abort']);
+            throw new OperationException('invalid', "{$branch} does not merge cleanly into your worktree".($conflicts !== '' ? ', in: '.str_replace("\n", ', ', $conflicts) : ': '.trim($merged->errorOutput() ?: $merged->output()))
+                .'. Nothing was changed. Tell the teammate which files clash, or check their work by reading it with worktree set.');
+        }
+
+        $commits = array_values(array_filter(explode("\n", trim($this->git(['log', '--oneline', '--no-merges', "{$before}..HEAD"], $this->root)))));
+
+        return ['branch' => $branch, 'commits' => $commits, 'files' => $this->filesSince($before)];
+    }
+
     /** What the read tools read: the copy the agent writes in once there is one, otherwise the project's snapshot. */
     public static function reader(FactoryInstance $factory, ?StepRun $step = null, ?Agent $agent = null): Workspace
     {

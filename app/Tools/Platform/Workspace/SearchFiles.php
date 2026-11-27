@@ -42,6 +42,7 @@ final class SearchFiles implements FactoryTool
     {
         return [
             'pattern' => $schema->string()->description('The text to find.'),
+            'worktree' => $schema->string()->description("A teammate's handle, to read its worktree as it is now instead of your own copy. It never changes it."),
             'patterns' => $schema->array()->items($schema->string())->description('Several texts to find, each searched separately.'),
             'path' => $schema->string()->description('Limit the search to this folder or file. Leave out to search everything.'),
             'regex' => $schema->boolean()->description('Treat the patterns as extended regular expressions. The default is false.'),
@@ -52,6 +53,7 @@ final class SearchFiles implements FactoryTool
     public function rules(): array
     {
         return [
+            'worktree' => ['sometimes', 'nullable', 'string', 'max:100'],
             'pattern' => ['required_without:patterns', 'nullable', 'string', 'max:200'],
             'patterns' => ['required_without:pattern', 'nullable', 'array', 'min:1', 'max:5'],
             'patterns.*' => ['string', 'max:200'],
@@ -66,7 +68,7 @@ final class SearchFiles implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = WorkingCopy::reader($context->factory, $context->stepRun, $context->agent);
+        $workspace = WorkingCopy::readerOf($context->factory, $context->stepRun, $context->agent, isset($input['worktree']) ? (string) $input['worktree'] : null);
 
         $path = (string) ($input['path'] ?? '');
         $literal = ! ($input['regex'] ?? false);

@@ -49,6 +49,7 @@ const SAY: Record<string, Say> = {
     show_diff: () => 'Looked at the diff',
     list_cron_jobs: () => 'Listed scheduled jobs',
     list_worktrees: () => 'Listed the worktrees',
+    merge_teammate_branch: () => "Brought in a teammate's branch",
     create_cron_job: (i) => `Scheduled ${count(i, 'job')}`,
     delete_cron_job: (i) => `Removed ${count(i, 'scheduled job')}`,
     list_files: (_i, c) =>

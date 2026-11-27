@@ -95,7 +95,7 @@ final class Agent extends Model implements ProjectScoped
     }
 
     /** Tools that change code or run commands in a copy. Only an agent with one of them needs a worktree of its own. */
-    public const WRITING_TOOLS = ['write_file', 'edit_file', 'bash', 'run_check'];
+    public const WRITING_TOOLS = ['write_file', 'edit_file', 'bash', 'run_check', 'merge_teammate_branch'];
 
     /** True when the agent has the Worktrees harness, whether or not it writes code itself. */
     public function hasWorktrees(): bool
@@ -224,10 +224,12 @@ final class Agent extends Model implements ProjectScoped
 
         $text = (string) file_get_contents(resource_path('prompts/worktrees.md'));
         [$head, $rest] = explode('<!-- member -->', $text, 2);
-        [$member, $lead] = explode('<!-- lead -->', $rest, 2);
+        [$member, $rest] = explode('<!-- checking -->', $rest, 2);
+        [$checking, $lead] = explode('<!-- lead -->', $rest, 2);
+        $checks = in_array('merge_teammate_branch', $on, true);
         $checkout = $this->factoryInstance->project;
         $current = $checkout->followsFolder() ? trim((string) Process::path((string) $checkout->local_path)->run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])->output()) : '';
-        $parts = array_filter([trim($head), $writes ? trim($member) : '', $leads ? trim($lead) : '']);
+        $parts = array_filter([trim($head), $writes ? trim($member) : '', $checks ? trim($checking) : '', $leads ? trim($lead) : '']);
 
         return strtr(implode("\n\n", $parts), ['{{branch}}' => ($copy = WorkingCopy::forAgent($this))->currentBranch() ?? $copy->branch, '{{checkout_branch}}' => $current !== '' ? $current : 'main']);
     }
