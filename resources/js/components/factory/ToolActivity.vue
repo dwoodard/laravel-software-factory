@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ChevronDown } from '@lucide/vue';
-import { computed } from 'vue';
+import { ChevronRight, Wrench } from '@lucide/vue';
+import { computed, ref } from 'vue';
 import type { ToolActivity } from '@/types/factory';
 
 const props = defineProps<{ tools: ToolActivity[] }>();
@@ -61,22 +61,20 @@ const SAY: Record<string, Say> = {
         `Set the theme${c[0].arguments.theme ? ` to ${c[0].arguments.theme}` : ''}`,
 };
 
-// One phrase per tool, in the order the agent first used it, counting only what worked.
-const summary = computed(() => {
-    const done = props.tools.filter((t) => t.status === 'completed');
-    const names = [...new Set(done.map((t) => t.name))];
-    const parts = names.map((name) => {
-        const calls = done.filter((t) => t.name === name);
-        const items = calls.reduce((sum, t) => sum + itemsIn(t), 0);
+// One row per call, the way it ran. A long turn shows its first calls and a button for the rest.
+const FIRST = 6;
+const all = ref(false);
+const shown = computed(() =>
+    all.value ? props.tools : props.tools.slice(0, FIRST),
+);
+const hidden = computed(() => props.tools.length - shown.value.length);
 
-        return (
-            SAY[name]?.(items, calls) ??
-            `${name}${calls.length > 1 ? ` ×${calls.length}` : ''}`
-        );
-    });
-
-    return parts.join(' · ') || 'Tried to use tools';
-});
+/** What one call did, in plain words: the server's gist of its result, else a phrase for the tool, else its name. */
+const line = (tool: ToolActivity) =>
+    tool.gist ||
+    SAY[tool.name]?.(itemsIn(tool), [tool]) ||
+    args(tool) ||
+    tool.name;
 
 const SHORT = 36;
 const clip = (text: string, max = SHORT) =>
@@ -116,74 +114,67 @@ const args = (tool: ToolActivity) =>
 </script>
 
 <template>
-    <details class="group rounded-md border text-xs">
-        <summary
-            class="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-1.5 select-none [&::-webkit-details-marker]:hidden"
-        >
-            <span class="min-w-0 truncate" :title="summary">
-                {{ summary
+    <ul class="space-y-1 text-xs" data-testid="tool-activity">
+        <li v-for="(tool, i) in shown" :key="i">
+            <details class="group rounded-md border">
+                <summary
+                    class="flex cursor-pointer list-none items-center gap-2 px-2 py-1 select-none [&::-webkit-details-marker]:hidden"
+                >
+                    <Wrench
+                        class="size-3.5 shrink-0"
+                        :class="
+                            tool.status === 'failed'
+                                ? 'text-destructive'
+                                : 'text-muted-foreground'
+                        "
+                        :aria-label="tool.status"
+                    />
+                    <span
+                        class="min-w-0 flex-1 truncate"
+                        :class="{
+                            'text-destructive': tool.status === 'failed',
+                        }"
+                        :title="line(tool)"
+                        >{{ line(tool) }}</span
+                    >
+                    <code
+                        class="shrink-0 font-mono text-[11px] text-muted-foreground"
+                        >{{ tool.name }}</code
+                    >
+                    <ChevronRight
+                        class="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+                    />
+                </summary>
+                <div
+                    class="space-y-1 border-t bg-muted/40 px-2 py-1 font-mono text-[11px]"
+                >
+                    <p
+                        v-if="args(tool)"
+                        class="truncate text-muted-foreground"
+                        :title="args(tool)"
+                    >
+                        {{ args(tool) }}
+                    </p>
+                    <pre class="overflow-x-auto whitespace-pre-wrap">{{
+                        JSON.stringify(tool.arguments, null, 2)
+                    }}</pre>
+                    <pre
+                        class="overflow-x-auto whitespace-pre-wrap text-muted-foreground"
+                        >{{ tool.summary }}</pre>
+                </div>
+            </details>
+        </li>
+        <li v-if="hidden">
+            <button
+                type="button"
+                class="px-2 text-muted-foreground hover:text-foreground"
+                @click="all = true"
+            >
+                {{ hidden }} more {{ hidden === 1 ? 'call' : 'calls'
                 }}<span v-if="failed" class="text-destructive">
                     · {{ failed }} failed</span
                 >
-            </span>
-            <span
-                class="flex shrink-0 items-center gap-1 text-muted-foreground"
-            >
-                {{ tools.length }} call{{ tools.length === 1 ? '' : 's' }}
-                <ChevronDown
-                    class="size-3.5 transition-transform group-open:rotate-180"
-                />
-            </span>
-        </summary>
-        <ul class="divide-y border-t">
-            <li v-for="(tool, i) in tools" :key="i">
-                <details>
-                    <summary class="cursor-pointer px-2.5 py-1">
-                        <span class="flex items-center gap-2">
-                            <span
-                                :class="
-                                    tool.status === 'failed'
-                                        ? 'text-destructive'
-                                        : 'text-emerald-600 dark:text-emerald-400'
-                                "
-                                :aria-label="tool.status"
-                                >{{
-                                    tool.status === 'failed' ? '✗' : '✓'
-                                }}</span
-                            >
-                            <code class="shrink-0 font-mono">{{
-                                tool.name
-                            }}</code>
-                            <span
-                                class="truncate font-mono text-muted-foreground"
-                                :title="args(tool)"
-                                >{{ args(tool) }}</span
-                            >
-                        </span>
-                        <span
-                            v-if="tool.gist"
-                            class="mt-0.5 block truncate pl-5 text-[11px]"
-                            :class="
-                                tool.status === 'failed'
-                                    ? 'text-destructive'
-                                    : 'text-muted-foreground'
-                            "
-                            :title="tool.gist"
-                            >→ {{ tool.gist }}</span
-                        >
-                    </summary>
-                    <div
-                        class="space-y-1 border-t bg-muted/40 px-2.5 py-1 font-mono text-[11px]"
-                    >
-                        <pre class="overflow-x-auto whitespace-pre-wrap">{{
-                            JSON.stringify(tool.arguments, null, 2)
-                        }}</pre>
-                        <pre
-                            class="overflow-x-auto whitespace-pre-wrap text-muted-foreground"
-                            >{{ tool.summary }}</pre>
-                    </div>
-                </details>
-            </li>
-        </ul>
-    </details>
+            </button>
+        </li>
+    </ul>
 </template>
