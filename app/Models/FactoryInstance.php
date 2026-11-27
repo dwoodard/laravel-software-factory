@@ -213,7 +213,8 @@ final class FactoryInstance extends Model implements ProjectScoped
         $defaults = config('factory.default_tools');
 
         return ToolDefinition::query()
-            ->when(! in_array('*', $defaults, true), fn ($q) => $q->whereIn('name', [...$defaults, ...$extra]))
+            // '*' is the core list, not every registered tool: a tool outside it starts off unless named in $extra.
+            ->whereIn('name', [...(in_array('*', $defaults, true) ? ToolRegistry::CORE : $defaults), ...$extra])
             ->when(! $team, fn ($q) => $q->whereNotIn('name', array_diff([...ToolRegistry::TEAM, ...ToolRegistry::LEAD], $extra)))
             // The coding tools are never a default, even when the defaults are everything.
             ->whereNotIn('name', array_diff(ToolRegistry::OPT_IN, in_array('*', $defaults, true) ? [] : [...$defaults, ...$extra]))

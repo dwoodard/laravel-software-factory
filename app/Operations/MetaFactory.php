@@ -293,8 +293,7 @@ final class MetaFactory
         $members = $body['members'] ?? [];
         // What a new agent starts with, as FactoryInstance::defaultToolIds gives it, then the tools the blueprint adds.
         $start = function (array $extra, bool $lead) use ($all, $defaults, $wild): array {
-            $names = array_keys($all);
-            $names = $wild ? $names : array_intersect($names, [...$defaults, ...$extra]);
+            $names = array_intersect(array_keys($all), [...($wild ? ToolRegistry::CORE : $defaults), ...$extra]);
             $names = array_diff($names, $lead ? [] : array_diff([...ToolRegistry::TEAM, ...ToolRegistry::LEAD], $extra));
             $names = array_diff($names, array_diff(ToolRegistry::OPT_IN, $wild ? [] : [...$defaults, ...$extra]), array_diff([...ToolRegistry::META, ...ToolRegistry::INTERFACE], $extra));
 
@@ -767,7 +766,7 @@ final class MetaFactory
                 match ($change->kind) {
                     'prompt' => $body['lead_instructions'] = (string) ($after['instructions'] ?? ''),
                     'duty' => $body['lead_duty'] = (string) ($after['duty'] ?? 'none'),
-                    'tools' => $body['lead_tools'] = array_values(array_intersect((array) ($after['enabled'] ?? []), [...ToolRegistry::META, ...ToolRegistry::OPT_IN, ...ToolRegistry::LEAD, ...ToolRegistry::TEAM])),
+                    'tools' => $body['lead_tools'] = array_values(array_intersect((array) ($after['enabled'] ?? []), [...ToolRegistry::optional(), ...ToolRegistry::LEAD, ...ToolRegistry::TEAM])),
                 };
 
                 continue;

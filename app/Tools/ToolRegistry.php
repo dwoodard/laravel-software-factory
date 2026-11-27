@@ -80,6 +80,14 @@ final class ToolRegistry
     /** @var list<class-string<FactoryTool>> */
     private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class];
 
+    /**
+     * The tools a new agent starts with when config('factory.default_tools') is '*'. Every other registered tool starts
+     * off for every agent: a blueprint or preset names it, or a person switches it on in Settings, Tools. A new tool
+     * belongs here only when every agent in every factory should have it, so a new harness reaches only the factories
+     * whose blueprint names it.
+     */
+    public const CORE = ['list_work_items', 'create_work_item', 'clear_work_items', 'get_work_item', 'list_pages', 'read_page', 'write_page', 'delete_page', 'move_page', 'create_folder', 'list_cron_jobs', 'create_cron_job', 'delete_cron_job', 'set_theme', 'get_settings', 'update_settings', 'list_models', 'list_files', 'read_file', 'search_files', 'delegate_task', 'get_subagent_run', 'list_team', 'add_team_member', 'update_team_member', 'remove_team_member', 'interrupt_member', 'update_team_conversation', 'team_send', 'team_read', 'team_status', 'team_withdraw', 'ask_person', 'create_user_preference', 'read_user_preferences', 'update_user_preference', 'delete_user_preference', 'draft_spec', 'show_diff', 'agent_identity'];
+
     /** Tools for changing the team. A new factory gives them to its lead only, and the operations refuse a member that calls them. Every agent can message the team. */
     public const TEAM = ['list_team', 'add_team_member', 'update_team_member', 'remove_team_member', 'interrupt_member', 'update_team_conversation'];
 
@@ -129,6 +137,16 @@ final class ToolRegistry
         }
 
         return $tools;
+    }
+
+    /**
+     * The registered tools outside the core: no agent has one unless a blueprint, a preset or a person turned it on.
+     *
+     * @return list<string>
+     */
+    public static function optional(): array
+    {
+        return array_values(array_diff(array_keys(self::all()), self::CORE));
     }
 
     public static function find(string $name): ?FactoryTool
