@@ -10,6 +10,7 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
+import NavBar from '@/components/factory/NavBar.vue';
 import { confirmAction } from '@/composables/useConfirm';
 import type { PageNode } from '@/types/factory';
 
@@ -437,8 +438,12 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
             @dragover="onDragOver($event, 'root')"
             @drop="onDrop($event, 'root')"
         >
-            Pages
-            <span class="flex gap-2 text-xs font-normal">
+            <NavBar bar="list" class="min-w-0 flex-1 font-normal">
+                <template #title
+                    ><span class="font-semibold">Pages</span></template
+                >
+            </NavBar>
+            <span class="ml-3 flex shrink-0 gap-2 text-xs font-normal">
                 <button class="underline" @click="startCreate('page', null)">
                     page
                 </button>

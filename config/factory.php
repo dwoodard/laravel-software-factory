@@ -160,6 +160,7 @@ return [
         ['R J G L', 'Settings: cron, jobs, subagents, preferences'],
         ['A O X E U N D', 'Settings: approvals, activity, changes, traces, usage, harness, commands'],
         ['H', 'Settings: theme. Each agent has its own'],
+        ['Y', 'Settings: nav bars, what sits in the top bar and each pane header'],
         ['← →', 'In settings: the previous or next agent on the team'],
         ['?', 'Show this list'],
         ['Esc', 'Leave the message box or close settings'],

@@ -29,6 +29,7 @@ export type SettingsTab =
     | 'harness'
     | 'commands'
     | 'theme'
+    | 'navbars'
     | 'hotkeys';
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
@@ -92,5 +93,53 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     u: 'usage',
     e: 'traces',
     h: 'theme',
+    y: 'navbars',
     '?': 'hotkeys',
 };
+
+/** The settings popup's sections, in order, with each tab's label and hotkey. */
+export const SETTINGS_SECTIONS: {
+    group: string;
+    items: [SettingsTab, string, string][];
+}[] = [
+    { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
+    // The team as a whole: these are the same whichever agent is open.
+    {
+        group: 'Team',
+        items: [
+            ['collaboration', 'Collaboration', 'I'],
+            ['conversations', 'Conversations', 'V'],
+            ['convo', 'Convo Prompt', 'K'],
+        ],
+    },
+    // The four things that decide what an agent does: what it remembers, what answers, what it is told, what it can call.
+    {
+        group: 'Core four',
+        items: [
+            ['context', 'Context', 'C'],
+            ['model', 'Model', 'M'],
+            ['prompt', 'Prompt', 'P'],
+            ['tools', 'Tools', 'T'],
+        ],
+    },
+    {
+        group: 'Advanced',
+        items: [
+            ['cron', 'Cron', 'R'],
+            ['jobs', 'Jobs', 'J'],
+            ['subagents', 'Subagents', 'G'],
+            ['preferences', 'Preferences', 'L'],
+            ['approvals', 'Approvals', 'A'],
+            ['activity', 'Activity', 'O'],
+            ['changes', 'Changes', 'X'],
+            ['blueprints', 'Blueprints', 'B'],
+            ['traces', 'Traces', 'E'],
+            ['usage', 'Usage', 'U'],
+            ['harness', 'Harness', 'N'],
+            ['commands', 'Commands', 'D'],
+            ['theme', 'Theme', 'H'],
+            ['navbars', 'Nav Bars', 'Y'],
+            ['hotkeys', 'Hotkeys', '?'],
+        ],
+    },
+];

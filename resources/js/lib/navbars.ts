@@ -1,0 +1,150 @@
+import type { SettingsTab } from '@/composables/useFactoryLayout';
+import { SETTINGS_SECTIONS } from '@/composables/useFactoryLayout';
+
+/** The four bars of the factory page: the strip across the top and the header of each pane. */
+export type BarId = 'global' | 'list' | 'focus' | 'agent';
+
+export const BARS: { id: BarId; label: string; title: string }[] = [
+    { id: 'global', label: 'Global nav', title: 'Factory' },
+    { id: 'list', label: 'Resources', title: 'Pages' },
+    { id: 'focus', label: 'Focus', title: 'Page title' },
+    { id: 'agent', label: 'Agent', title: 'Agent' },
+];
+
+export type NavItem = {
+    id: string;
+    group: 'Layout' | 'Agent controls' | 'Usage' | 'Settings shortcuts';
+    label: string;
+    description: string;
+    /** A spacer can sit in a bar more than once. Everything else only once across all bars. */
+    repeatable?: boolean;
+};
+
+export const SPACER = 'spacer';
+
+const settingsItems: NavItem[] = SETTINGS_SECTIONS.flatMap((g) => g.items)
+    .filter(([id]) => id !== 'navbars')
+    .map(([id, label]) => ({
+        id: `settings:${id}`,
+        group: 'Settings shortcuts',
+        label: `${label} settings`,
+        description: `Opens settings at ${label}.`,
+    }));
+
+export const NAV_ITEMS: NavItem[] = [
+    {
+        id: SPACER,
+        group: 'Layout',
+        label: 'Spacer',
+        description: 'Pushes what comes after it to the far end of the bar.',
+        repeatable: true,
+    },
+    {
+        id: 'panel-toggles',
+        group: 'Layout',
+        label: 'Panel toggles',
+        description: 'Show or hide the resources, focus and agent panes.',
+    },
+    {
+        id: 'unselect',
+        group: 'Layout',
+        label: 'Unselect page',
+        description: 'Closes the open page, work item or team conversation.',
+    },
+    {
+        id: 'team-status',
+        group: 'Agent controls',
+        label: 'Agent status',
+        description:
+            'Who is working, who needs you, and the next scheduled job.',
+    },
+    {
+        id: 'turn-status',
+        group: 'Agent controls',
+        label: 'Turn status',
+        description: 'Whether this agent is working, stopping, failed or idle.',
+    },
+    {
+        id: 'switch-agent',
+        group: 'Agent controls',
+        label: 'Switch agent',
+        description: 'Opens the agent team to switch agents or add one.',
+    },
+    {
+        id: 'new-conversation',
+        group: 'Agent controls',
+        label: 'New conversation',
+        description: 'Starts a new conversation with this agent.',
+    },
+    {
+        id: 'compact',
+        group: 'Agent controls',
+        label: 'Compact now',
+        description:
+            'Summarizes the open conversation to free context, after you confirm.',
+    },
+    {
+        id: 'waiting',
+        group: 'Agent controls',
+        label: 'Waiting for you',
+        description:
+            'Approvals and decisions that wait for you. Hidden when there are none.',
+    },
+    {
+        id: 'commands',
+        group: 'Agent controls',
+        label: 'Commands',
+        description: 'Opens the command palette (⌘K).',
+    },
+    {
+        id: 'settings',
+        group: 'Agent controls',
+        label: 'Settings',
+        description: 'Opens settings (⌘,).',
+    },
+    {
+        id: 'spend-today',
+        group: 'Usage',
+        label: 'Spend today',
+        description: "Today's spend across the factory.",
+    },
+    {
+        id: 'tokens-today',
+        group: 'Usage',
+        label: 'Tokens today',
+        description: 'Tokens used today, including ones without a price.',
+    },
+    {
+        id: 'context',
+        group: 'Usage',
+        label: 'Context used',
+        description: "How full the open conversation's context window is.",
+    },
+    {
+        id: 'next-job',
+        group: 'Usage',
+        label: 'Next job',
+        description: 'The next scheduled job and how long until it runs.',
+    },
+    ...settingsItems,
+];
+
+export const navItem = (id: string) => NAV_ITEMS.find((i) => i.id === id);
+
+/** What each bar holds after its title until a person changes it. It matches the page as it was before bars were editable. */
+export const DEFAULT_BARS: Record<BarId, string[]> = {
+    global: [
+        'team-status',
+        SPACER,
+        'spend-today',
+        'waiting',
+        'commands',
+        'settings',
+    ],
+    list: [SPACER, 'unselect'],
+    focus: [],
+    agent: [SPACER, 'turn-status'],
+};
+
+export const settingsTabOf = (id: string): SettingsTab | null =>
+    id.startsWith('settings:') ? (id.slice(9) as SettingsTab) : null;

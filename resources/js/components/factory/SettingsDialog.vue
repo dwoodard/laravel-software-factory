@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { router, usePage } from '@inertiajs/vue3';
-import { ChevronLeft, ChevronRight } from '@lucide/vue';
+import {
+    CalendarClock,
+    ChevronLeft,
+    ChevronRight,
+    Pencil,
+    Play,
+    Plus,
+} from '@lucide/vue';
 import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
 import DecisionCard from '@/components/factory/DecisionCard.vue';
 import ContextMarkers from '@/components/factory/ContextMarkers.vue';
+import CronPromptForm from '@/components/factory/CronPromptForm.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
+import NavBarsSettings from '@/components/factory/NavBarsSettings.vue';
 import TeamSettings from '@/components/factory/TeamSettings.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +29,7 @@ import {
 } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
+import { SETTINGS_SECTIONS } from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
@@ -154,47 +164,7 @@ const visibleTraces = computed(() => {
     });
 });
 
-const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
-    { group: 'Essentials', items: [['agent', 'Agent', 'S']] },
-    // The team as a whole: these are the same whichever agent is open.
-    {
-        group: 'Team',
-        items: [
-            ['collaboration', 'Collaboration', 'I'],
-            ['conversations', 'Conversations', 'V'],
-            ['convo', 'Convo Prompt', 'K'],
-        ],
-    },
-    // The four things that decide what an agent does: what it remembers, what answers, what it is told, what it can call.
-    {
-        group: 'Core four',
-        items: [
-            ['context', 'Context', 'C'],
-            ['model', 'Model', 'M'],
-            ['prompt', 'Prompt', 'P'],
-            ['tools', 'Tools', 'T'],
-        ],
-    },
-    {
-        group: 'Advanced',
-        items: [
-            ['cron', 'Cron', 'R'],
-            ['jobs', 'Jobs', 'J'],
-            ['subagents', 'Subagents', 'G'],
-            ['preferences', 'Preferences', 'L'],
-            ['approvals', 'Approvals', 'A'],
-            ['activity', 'Activity', 'O'],
-            ['changes', 'Changes', 'X'],
-            ['blueprints', 'Blueprints', 'B'],
-            ['traces', 'Traces', 'E'],
-            ['usage', 'Usage', 'U'],
-            ['harness', 'Harness', 'N'],
-            ['commands', 'Commands', 'D'],
-            ['theme', 'Theme', 'H'],
-            ['hotkeys', 'Hotkeys', '?'],
-        ],
-    },
-];
+const sections = SETTINGS_SECTIONS;
 
 const FACTORY_TABS: SettingsTab[] = [
     'agent',
@@ -571,15 +541,33 @@ const toggleHarness = (group: string, enabled: boolean) =>
         })),
     );
 
-const addCron = () =>
-    router.post(`${props.base}/cron`, cronForm.value, {
+// The cron form: null is closed, 'new' adds a prompt, a number edits that one.
+const cronEditing = ref<'new' | number | null>(null);
+const openCronForm = (job?: CronView) => {
+    cronEditing.value = job ? job.id : 'new';
+    cronForm.value = job
+        ? { name: job.name, schedule: job.schedule, prompt: job.prompt }
+        : { name: '', schedule: '*/15 * * * *', prompt: '' };
+};
+const closeCronForm = () => (cronEditing.value = null);
+const saveCron = () => {
+    const after = {
         ...options,
         onSuccess: () => {
-            cronForm.value.name = '';
-            cronForm.value.prompt = '';
+            closeCronForm();
             emit('refresh');
         },
-    });
+    };
+    if (cronEditing.value === 'new') {
+        router.post(`${props.base}/cron`, cronForm.value, after);
+    } else if (cronEditing.value !== null) {
+        router.patch(
+            `${props.base}/cron/${cronEditing.value}`,
+            cronForm.value,
+            after,
+        );
+    }
+};
 const toggleCron = (job: CronView) =>
     router.patch(
         `${props.base}/cron/${job.id}`,
@@ -1936,112 +1924,167 @@ const err = (key: string) => props.errors[key];
                     </div>
 
                     <!-- Cron -->
-                    <div v-else-if="tab === 'cron'" class="space-y-4">
+                    <div v-else-if="tab === 'cron'" class="space-y-6">
                         <p class="text-muted-foreground">
-                            Scheduled prompts become work items on a schedule
-                            (UTC). The scheduler must be running (<code
-                                >just schedule</code
-                            >).
+                            Work on a schedule, in UTC. On every run the prompt
+                            goes to the agent as a work item. The scheduler must
+                            be running (<code>just schedule</code>).
                         </p>
-                        <article
-                            v-for="job in cron ?? []"
-                            :key="job.id"
-                            class="rounded-md border p-3"
-                        >
-                            <div
-                                class="flex items-center justify-between gap-2"
-                            >
+                        <section class="space-y-3">
+                            <div class="flex items-start justify-between gap-4">
                                 <div>
-                                    <span class="font-medium"
-                                        >{{ job.name }}
-                                        <code
-                                            class="text-xs text-muted-foreground"
-                                            >{{ job.schedule }}</code
-                                        ></span
+                                    <h3
+                                        class="flex items-center gap-1.5 font-medium"
                                     >
-                                    <p
-                                        v-if="describeCron(job.schedule)"
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        {{ describeCron(job.schedule) }}
+                                        <CalendarClock class="size-4" />
+                                        Cron Prompts
+                                    </h3>
+                                    <p class="text-xs text-muted-foreground">
+                                        Quick, free form agent work. On every
+                                        run the prompt goes to the agent.
                                     </p>
                                 </div>
-                                <span class="flex items-center gap-2">
-                                    <label
-                                        class="flex items-center gap-1 text-xs"
-                                        ><input
-                                            type="checkbox"
-                                            :checked="job.enabled"
-                                            :disabled="!canManage"
-                                            @change="toggleCron(job)"
-                                        />
-                                        on</label
-                                    >
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        @click="runCron(job)"
-                                        >Run now</Button
-                                    >
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        :disabled="!canManage"
-                                        @click="removeCron(job)"
-                                        >Delete</Button
-                                    >
-                                </span>
+                                <Button
+                                    size="sm"
+                                    :disabled="!canManage"
+                                    data-testid="new-cron-prompt"
+                                    @click="openCronForm()"
+                                    ><Plus />New cron prompt</Button
+                                >
                             </div>
-                            <p class="mt-1 text-muted-foreground">
-                                {{ job.prompt }}
-                            </p>
-                            <p class="mt-1 text-xs text-muted-foreground">
-                                Last run: {{ atUtc(job.last_run_at) }}
-                            </p>
-                        </article>
-                        <p
-                            v-if="!(cron ?? []).length"
-                            class="text-muted-foreground"
-                        >
-                            No scheduled jobs.
-                        </p>
-                        <form
-                            class="space-y-2 border-t pt-4"
-                            @submit.prevent="addCron"
-                        >
-                            <h3 class="font-medium">New scheduled job</h3>
-                            <input
-                                v-model="cronForm.name"
-                                placeholder="Name"
-                                class="w-full rounded-md border bg-background px-2 py-1"
-                                required
-                            />
-                            <input
-                                v-model="cronForm.schedule"
-                                placeholder="Cron expression"
-                                class="w-full rounded-md border bg-background px-2 py-1 font-mono"
-                                required
-                            />
-                            <p class="text-xs text-muted-foreground">
-                                {{
-                                    describeCron(cronForm.schedule) ??
-                                    'A cron expression: minute, hour, day of the month, month, day of the week.'
-                                }}
-                            </p>
-                            <textarea
-                                v-model="cronForm.prompt"
-                                rows="3"
-                                placeholder="Prompt"
-                                class="w-full rounded-md border bg-background px-2 py-1"
-                                required
-                            />
-                            <p v-if="err('schedule')" class="text-destructive">
-                                {{ err('schedule') }}
-                            </p>
-                            <Button type="submit" :disabled="!canManage"
-                                >Add</Button
+                            <div
+                                v-if="cronEditing === 'new'"
+                                class="rounded-md border p-3"
                             >
-                        </form>
+                                <CronPromptForm
+                                    v-model="cronForm"
+                                    submit-label="Add"
+                                    :disabled="!canManage"
+                                    :error="err('schedule')"
+                                    @submit="saveCron"
+                                    @cancel="closeCronForm"
+                                />
+                            </div>
+                            <p
+                                v-if="
+                                    !(cron ?? []).length &&
+                                    cronEditing !== 'new'
+                                "
+                                class="py-2 text-muted-foreground"
+                            >
+                                No cron prompts yet. Create one here, or ask the
+                                agent: "every weekday at 9:00, check the open
+                                TODOs and keep a page of them".
+                            </p>
+                            <article
+                                v-for="job in cron ?? []"
+                                :key="job.id"
+                                class="rounded-md border p-3"
+                            >
+                                <CronPromptForm
+                                    v-if="cronEditing === job.id"
+                                    v-model="cronForm"
+                                    submit-label="Save"
+                                    :disabled="!canManage"
+                                    :error="err('schedule')"
+                                    @submit="saveCron"
+                                    @cancel="closeCronForm"
+                                />
+                                <template v-else>
+                                    <div class="flex items-center gap-3">
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            :aria-checked="job.enabled"
+                                            :aria-label="`${job.name} enabled`"
+                                            :disabled="!canManage"
+                                            class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed"
+                                            :class="
+                                                job.enabled
+                                                    ? 'bg-primary'
+                                                    : 'bg-muted-foreground/40'
+                                            "
+                                            @click="toggleCron(job)"
+                                        >
+                                            <span
+                                                class="absolute top-0.5 left-0.5 size-4 rounded-full bg-background transition-transform"
+                                                :class="
+                                                    job.enabled
+                                                        ? 'translate-x-3.5'
+                                                        : ''
+                                                "
+                                            />
+                                        </button>
+                                        <span class="font-medium">{{
+                                            job.name
+                                        }}</span>
+                                        <Badge
+                                            v-if="describeCron(job.schedule)"
+                                            variant="outline"
+                                            >{{
+                                                describeCron(job.schedule)
+                                            }}</Badge
+                                        >
+                                        <span
+                                            class="ml-auto text-xs text-muted-foreground"
+                                            >{{
+                                                job.enabled ? 'On' : 'Off'
+                                            }}</span
+                                        >
+                                    </div>
+                                    <p
+                                        class="mt-2 whitespace-pre-line text-muted-foreground"
+                                    >
+                                        {{ job.prompt }}
+                                    </p>
+                                    <p
+                                        class="mt-2 text-xs text-muted-foreground"
+                                    >
+                                        Cron
+                                        <code class="font-mono">{{
+                                            job.schedule
+                                        }}</code>
+                                        ·
+                                        {{
+                                            job.last_run_at
+                                                ? `Last run ${atUtc(job.last_run_at)}`
+                                                : 'Never run'
+                                        }}<template v-if="job.next_run_at">
+                                            · Next run
+                                            {{
+                                                new Date(job.next_run_at)
+                                                    .toISOString()
+                                                    .slice(0, 16)
+                                                    .replace('T', ' ')
+                                            }}
+                                            UTC</template
+                                        >
+                                    </p>
+                                    <div class="mt-2 flex gap-1">
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            @click="runCron(job)"
+                                            ><Play />Run now</Button
+                                        >
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            :disabled="!canManage"
+                                            @click="openCronForm(job)"
+                                            ><Pencil />Edit</Button
+                                        >
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            :disabled="!canManage"
+                                            @click="removeCron(job)"
+                                            >Delete</Button
+                                        >
+                                    </div>
+                                </template>
+                            </article>
+                        </section>
                     </div>
 
                     <!-- Subagents -->
@@ -2329,7 +2372,9 @@ const err = (key: string) => props.errors[key];
                                     ></span
                                 >
                                 <Badge
-                                    :variant="b.active ? 'secondary' : 'outline'"
+                                    :variant="
+                                        b.active ? 'secondary' : 'outline'
+                                    "
                                     >{{
                                         b.active
                                             ? `v${b.active} active`
@@ -2372,7 +2417,9 @@ const err = (key: string) => props.errors[key];
                                                 {{ at(v.at) }}
                                                 <template v-if="v.cloned_from"
                                                     >· from
-                                                    {{ v.cloned_from }}</template
+                                                    {{
+                                                        v.cloned_from
+                                                    }}</template
                                                 ></span
                                             ></span
                                         >
@@ -2434,7 +2481,11 @@ const err = (key: string) => props.errors[key];
                                         <pre
                                             class="max-h-48 overflow-auto rounded bg-red-500/10 p-2 whitespace-pre-wrap"
                                             >{{
-                                                JSON.stringify(c.before, null, 2)
+                                                JSON.stringify(
+                                                    c.before,
+                                                    null,
+                                                    2,
+                                                )
                                             }}</pre>
                                         <pre
                                             class="max-h-48 overflow-auto rounded bg-green-500/10 p-2 whitespace-pre-wrap"
@@ -2451,8 +2502,7 @@ const err = (key: string) => props.errors[key];
                             v-if="!meta.factories.length"
                             class="text-muted-foreground"
                         >
-                            No other factory yet. Ask the keeper to spin one
-                            up.
+                            No other factory yet. Ask the keeper to spin one up.
                         </p>
                         <div
                             v-for="f in meta.factories"
@@ -2472,7 +2522,12 @@ const err = (key: string) => props.errors[key];
                                             ? `${f.blueprint.key} v${f.blueprint.version}`
                                             : 'no blueprint'
                                     }}
-                                    · {{ f.owner ? `owner ${f.owner}` : 'no owner' }}
+                                    ·
+                                    {{
+                                        f.owner
+                                            ? `owner ${f.owner}`
+                                            : 'no owner'
+                                    }}
                                 </span>
                             </span>
                             <Button
@@ -2889,6 +2944,11 @@ const err = (key: string) => props.errors[key];
                             </div>
                         </div>
                     </div>
+
+                    <NavBarsSettings
+                        v-else-if="tab === 'navbars'"
+                        :factory-name="factoryName"
+                    />
 
                     <dl v-else class="grid grid-cols-[9rem_1fr] gap-y-2">
                         <template v-for="[key, what] in HOTKEYS" :key="key"

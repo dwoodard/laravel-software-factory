@@ -3,6 +3,7 @@ import { Link, router } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import { Badge } from '@/components/ui/badge';
+import NavBar from '@/components/factory/NavBar.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import WorkItemReview from '@/components/factory/WorkItemReview.vue';
 import WorkItemSpec from '@/components/factory/WorkItemSpec.vue';
@@ -221,30 +222,34 @@ const time = (value: string | null) =>
             <header
                 class="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm"
             >
-                <span
-                    class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-                >
-                    <strong>{{ page.title }}</strong>
-                    <span class="text-xs text-muted-foreground"
-                        >edited by {{ page.updated_by }}</span
-                    >
-                    <span
-                        v-if="page.evidence"
-                        class="rounded border px-1.5 py-0.5 text-[11px]"
-                        :class="
-                            unchecked
-                                ? 'border-amber-500/60 text-amber-700 dark:text-amber-400'
-                                : 'text-muted-foreground'
-                        "
-                        :title="
-                            page.evidence.files.length
-                                ? `Files read: ${page.evidence.files.join(', ')}`
-                                : 'Taken from the record of the agent\'s tool calls in the turn that wrote this page.'
-                        "
-                        data-testid="page-evidence"
-                        >{{ page.evidence.summary }}</span
-                    >
-                </span>
+                <NavBar bar="focus" class="min-w-0 flex-1">
+                    <template #title>
+                        <span
+                            class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+                        >
+                            <strong>{{ page.title }}</strong>
+                            <span class="text-xs text-muted-foreground"
+                                >edited by {{ page.updated_by }}</span
+                            >
+                            <span
+                                v-if="page.evidence"
+                                class="rounded border px-1.5 py-0.5 text-[11px]"
+                                :class="
+                                    unchecked
+                                        ? 'border-amber-500/60 text-amber-700 dark:text-amber-400'
+                                        : 'text-muted-foreground'
+                                "
+                                :title="
+                                    page.evidence.files.length
+                                        ? `Files read: ${page.evidence.files.join(', ')}`
+                                        : 'Taken from the record of the agent\'s tool calls in the turn that wrote this page.'
+                                "
+                                data-testid="page-evidence"
+                                >{{ page.evidence.summary }}</span
+                            >
+                        </span>
+                    </template>
+                </NavBar>
                 <span class="flex gap-2">
                     <Button
                         size="sm"

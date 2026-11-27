@@ -6,6 +6,7 @@ import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import ContextBar from '@/components/factory/ContextBar.vue';
+import NavBar from '@/components/factory/NavBar.vue';
 import ApprovalCard from '@/components/factory/ApprovalCard.vue';
 import DecisionCard from '@/components/factory/DecisionCard.vue';
 import DoneWithoutYouCard from '@/components/factory/DoneWithoutYouCard.vue';
@@ -474,34 +475,23 @@ watch(
         aria-label="Agent"
     >
         <header class="flex flex-col gap-2 border-b px-4 py-3">
-            <div class="flex items-center justify-between text-sm">
-                <span class="flex min-w-0 items-center gap-2">
-                    <span class="truncate font-semibold">{{
-                        agent?.name ?? 'No agent'
-                    }}</span>
-                    <span
-                        v-if="agent"
-                        class="shrink-0 rounded border px-1.5 text-[11px] text-muted-foreground"
-                        data-testid="agent-role"
-                        >{{
-                            agent.role === 'lead' ? 'Lead' : agent.handle
-                        }}</span
-                    >
-                </span>
-                <span class="text-xs text-muted-foreground">
-                    <template v-if="conversation?.turn_status === 'thinking'"
-                        >working…</template
-                    >
-                    <template
-                        v-else-if="conversation?.turn_status === 'stopping'"
-                        >stopping…</template
-                    >
-                    <template v-else-if="conversation?.turn_status === 'failed'"
-                        >failed</template
-                    >
-                    <template v-else>idle</template>
-                </span>
-            </div>
+            <NavBar bar="agent" class="text-sm">
+                <template #title>
+                    <span class="flex min-w-0 items-center gap-2">
+                        <span class="truncate font-semibold">{{
+                            agent?.name ?? 'No agent'
+                        }}</span>
+                        <span
+                            v-if="agent"
+                            class="shrink-0 rounded border px-1.5 text-[11px] text-muted-foreground"
+                            data-testid="agent-role"
+                            >{{
+                                agent.role === 'lead' ? 'Lead' : agent.handle
+                            }}</span
+                        >
+                    </span>
+                </template>
+            </NavBar>
             <p
                 v-if="agent?.lane"
                 class="line-clamp-2 text-xs text-muted-foreground"

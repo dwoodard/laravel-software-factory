@@ -2,7 +2,7 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useConnectionStatus, useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
@@ -11,14 +11,18 @@ import FactoryResources from '@/components/factory/FactoryResources.vue';
 import MetaFocus from '@/components/factory/MetaFocus.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import TeamRoom from '@/components/factory/TeamRoom.vue';
+import NavBar from '@/components/factory/NavBar.vue';
 import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
 import {
     registerCommands,
     useCommandPalette,
 } from '@/composables/useCommandPalette';
 import { SIZE_LIMITS, useFactoryLayout } from '@/composables/useFactoryLayout';
+import type { SettingsTab } from '@/composables/useFactoryLayout';
+import { confirmAction } from '@/composables/useConfirm';
+import { NAV_CONTEXT } from '@/composables/useNavBars';
+import type { NavContext } from '@/composables/useNavBars';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
-import { costLabel, costTitle } from '@/lib/cost';
 import type { Command } from '@/lib/palette';
 import type {
     AgentListPayload,
@@ -434,6 +438,68 @@ const commands = computed<Command[]>(() => {
 // These appear in the app-wide palette while this page is open.
 registerCommands(() => commands.value);
 
+// Everything the editable bars can show. Each item renders from this, whichever bar a person put it in.
+const navContext = computed<NavContext>(() => ({
+    factoryName: props.factory.name,
+    project: props.factory.project,
+    cost: props.cost,
+    waiting: waiting.value,
+    working: working.value,
+    needsYou: needsYou.value
+        ? {
+              name: needsYou.value.name,
+              text: needsYou.value.status?.text ?? null,
+          }
+        : null,
+    said: said.value
+        ? { state: said.value.state, text: said.value.text ?? null }
+        : null,
+    nextJob:
+        props.nextJob && untilNextJob.value
+            ? { name: props.nextJob.name, in: untilNextJob.value }
+            : null,
+    turnStatus: props.conversation?.turn_status ?? null,
+    context: props.context,
+    hasConversation: !!props.conversation,
+    hasAgent: !!props.agent,
+    somethingOpen: !!(props.page || props.selectedItem || props.room),
+    panels: panels.value,
+    togglePanel: (which) => (panels.value[which] = !panels.value[which]),
+    reviewWaiting,
+    openPalette: () => palette.show(),
+    openSettings: (to) => openSettings(to as SettingsTab | undefined),
+    openTeam: () => (teamOpen.value = true),
+    newConversation: () => router.post(`${base.value}/conversations`),
+    compact: async () => {
+        if (!props.conversation) return;
+        if (
+            !(await confirmAction({
+                title: 'Compact this conversation?',
+                description:
+                    'Older messages are summarized to free context. The agent keeps working.',
+                confirmLabel: 'Compact',
+            }))
+        )
+            return;
+        router.post(
+            `${base.value}/conversations/${props.conversation.id}/compact`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: (page) =>
+                    (page.props.flash as { compacted?: boolean } | undefined)
+                        ?.compacted === false
+                        ? toast.message(
+                              'Nothing to summarize yet: the conversation is only its last exchange.',
+                          )
+                        : toast.success('Older messages were summarized.'),
+            },
+        );
+    },
+    unselect: () => router.get(base.value, cid()),
+}));
+provide(NAV_CONTEXT, navContext);
+
 function pageSend(message: string, pageId: number) {
     if (!props.conversation) return;
     router.post(
@@ -493,10 +559,11 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     <Head :title="factory.name" />
 
     <div class="flex h-[calc(100svh-4.5rem)] flex-col border-t">
-        <div
-            class="flex items-center justify-between gap-3 border-b px-4 py-1 text-xs text-muted-foreground"
+        <NavBar
+            bar="global"
+            class="border-b px-4 py-1 text-xs text-muted-foreground"
         >
-            <span class="flex min-w-0 items-center gap-3">
+            <template #title>
                 <TeamSwitcher
                     v-model:open="teamOpen"
                     v-model:held="teamHeld"
@@ -511,70 +578,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <span class="truncate"
                     >{{ factory.name }} · {{ factory.project }}</span
                 >
-                <span
-                    class="flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5"
-                    data-testid="team-status"
-                >
-                    <span
-                        class="size-1.5 rounded-full"
-                        :class="
-                            working.length
-                                ? 'animate-pulse bg-emerald-500'
-                                : 'bg-muted-foreground/50'
-                        "
-                    />
-                    <span class="text-foreground">{{
-                        working.length
-                            ? `Working: ${working.map((m) => m.name).join(', ')}`
-                            : 'Idle'
-                    }}</span>
-                    <span
-                        v-if="needsYou"
-                        class="font-medium text-amber-600"
-                        data-testid="needs-you"
-                        >· {{ needsYou.name }} needs you{{
-                            needsYou.status?.text
-                                ? `: ${needsYou.status.text}`
-                                : ''
-                        }}</span
-                    >
-                    <span
-                        v-else-if="said && said.state !== 'idle'"
-                        class="max-w-64 truncate"
-                        :title="said.text ?? undefined"
-                        data-testid="agent-status"
-                        >· {{ said.state
-                        }}{{ said.text ? `: ${said.text}` : '' }}</span
-                    >
-                    <span
-                        v-if="nextJob && untilNextJob"
-                        :title="`Scheduled job: ${nextJob.name}`"
-                        >· {{ nextJob.name }} in {{ untilNextJob }}</span
-                    >
-                </span>
-            </span>
-            <span class="flex items-center gap-3">
-                <span
-                    class="text-foreground"
-                    :title="costTitle(cost.tokens, cost.unpriced_tokens)"
-                    data-testid="cost-today"
-                    >{{ costLabel(cost.total, cost.unpriced_tokens) }}</span
-                >
-                <button
-                    v-if="waiting"
-                    class="font-medium text-amber-600 underline"
-                    @click="reviewWaiting"
-                >
-                    {{ waiting }} waiting for you
-                </button>
-                <button class="underline" @click="palette.show()">
-                    Commands (⌘K)
-                </button>
-                <button class="underline" @click="openSettings()">
-                    Settings (⌘,)
-                </button>
-            </span>
-        </div>
+            </template>
+        </NavBar>
         <ContextBar
             v-if="context && context.bar === 'full'"
             :context="context"
