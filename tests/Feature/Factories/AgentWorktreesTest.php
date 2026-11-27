@@ -6,6 +6,8 @@ use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolDefinition;
 use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CliRuntime;
 use App\Tools\ToolRegistry;
@@ -212,4 +214,34 @@ test('a member that writes code is told about its own worktree, a lead about its
     $sent = fn (Agent $a) => (new ReflectionMethod(CliRuntime::class, 'withTeam'))->invoke($runtime, $a->fresh(), 'Fix the route.');
     expect($sent($dev))->toContain('on branch factory/ruckus/developer')->toEndWith("\n\nFix the route.")
         ->and($sent($plain))->not->toContain('worktree');
+});
+
+test('a lead that only lists worktrees gets none of its own, and is still told how to run its team on them', function () {
+    [, $factory] = worktreeFactory();
+    $lead = $factory->lead();
+    $id = ToolDefinition::query()->where('name', 'list_worktrees')->value('id');
+    DB::table('factory_agent_tool')->insert(['agent_id' => $lead->id, 'tool_id' => $id, 'enabled' => true]);
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'a.txt', 'content' => "a\n"]);
+
+    callTool('show_diff', $lead, []);
+
+    expect($lead->hasWorktrees())->toBeTrue()->and($lead->worksInOwnCopy())->toBeFalse()
+        ->and(WorkingCopy::forAgent($lead)->exists())->toBeFalse()
+        ->and(WorkingCopy::forContext($factory, null, $lead)->root)->toBe(WorkingCopy::for($factory)->root)
+        ->and(collect(Worktrees::for($factory))->pluck('handle')->all())->toBe([null, 'developer'])
+        ->and($lead->worktreeRules())->toContain('Your team\'s code work')->not->toContain('You write code in a git worktree');
+});
+
+test('a dev team starts with its developer and tester on worktrees and its lead listing them', function () {
+    $owner = User::factory()->create();
+    $factory = FactoryInstance::factory()->for(grant(Project::factory()->create(), $owner), 'project')->create(['name' => 'Dev']);
+    $factory->createDefaultAgent();
+    FactoryOperations::for($factory)->templateApply(Actor::human($owner), 'dev-team');
+    $agents = $factory->refresh()->agents()->get()->keyBy('name');
+
+    expect($agents['Developer']->worksInOwnCopy())->toBeTrue()
+        ->and($agents['Tester']->worksInOwnCopy())->toBeTrue()
+        ->and($agents['Lead']->hasWorktrees())->toBeTrue()->and($agents['Lead']->worksInOwnCopy())->toBeFalse()
+        ->and($agents->first(fn (Agent $a) => $a->duty === 'reviewer')?->hasWorktrees())->toBeFalse();
 });

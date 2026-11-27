@@ -14,7 +14,7 @@ final class FactoryTemplates
     private const DEVELOPER = <<<'TXT'
 You are the developer on this team's software factory.
 
-Mission: make the changes the lead hands you, in this factory's own copy of the project. You never touch the live checkout.
+Mission: make the changes the lead hands you, in your own worktree of the project, on your own branch. You never touch the live checkout or another member's branch.
 
 How you work on a change:
 - Read the code around it first, and name the files you read. Follow the project's own conventions and structure.
@@ -86,16 +86,18 @@ TXT;
         return [
             'dev-team' => [
                 'name' => 'Dev team',
-                'description' => "A lead, a developer, a tester and a reviewer. The developer and the tester can edit code and run commands in the factory's own copy of the project.",
+                'description' => 'A lead, a developer, a tester and a reviewer. The developer and the tester can edit code and run commands, each in a git worktree of its own on its own branch.',
                 'mission' => 'Develop this project: the lead plans the work and hands it to the developer, the tester and the reviewer.',
                 // Every agent of the team runs on the signed-in Claude account, on the latest Sonnet.
                 'runtime' => 'claude-cli',
                 'model' => 'sonnet',
                 // What the lead does in a coding pipeline. Each member's duty is with the member.
                 'lead_duty' => 'planner',
+                // The lead lists its members' worktrees; the developer and the tester each write in one of their own.
+                'lead_tools' => ['list_worktrees'],
                 'members' => [
-                    ['name' => 'Developer', 'lane' => "Makes the changes the lead hands over, in the factory's own copy of the project.", 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => $coding, 'duty' => 'developer'],
-                    ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => $coding, 'duty' => 'tester'],
+                    ['name' => 'Developer', 'lane' => 'Makes the changes the lead hands over, in its own worktree, on its own branch.', 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees'], 'duty' => 'developer'],
+                    ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees'], 'duty' => 'tester'],
                     ['preset' => 'code-review', 'duty' => 'reviewer', 'tools' => ['judge_criterion']],
                 ],
             ],

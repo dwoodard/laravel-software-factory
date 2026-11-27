@@ -94,10 +94,22 @@ final class Agent extends Model implements ProjectScoped
         return array_values(array_filter(array_map(fn (string $g): ?string => ToolRegistry::HARNESSES[$g]['key'] ?? null, $groups)));
     }
 
-    /** True when the agent has the Worktrees harness: its coding tools work in a copy of its own, on its own branch. */
-    public function worksInOwnCopy(): bool
+    /** Tools that change code or run commands in a copy. Only an agent with one of them needs a worktree of its own. */
+    public const WRITING_TOOLS = ['write_file', 'edit_file', 'bash', 'run_check'];
+
+    /** True when the agent has the Worktrees harness, whether or not it writes code itself. */
+    public function hasWorktrees(): bool
     {
         return in_array('worktrees', $this->harnesses(), true);
+    }
+
+    /**
+     * True when the agent works in a copy of its own, on its own branch: it has the Worktrees harness and a tool that
+     * writes code or runs commands. A lead that only lists its team's worktrees keeps reading the factory's copy.
+     */
+    public function worksInOwnCopy(): bool
+    {
+        return $this->hasWorktrees() && $this->tools()->wherePivot('enabled', true)->whereIn('name', self::WRITING_TOOLS)->exists();
     }
 
     public function isLead(): bool
@@ -200,11 +212,11 @@ final class Agent extends Model implements ProjectScoped
      */
     public function worktreeRules(): string
     {
-        if (! $this->exists || ! $this->worksInOwnCopy()) {
+        if (! $this->exists || ! $this->hasWorktrees()) {
             return '';
         }
         $on = $this->tools()->wherePivot('enabled', true)->pluck('name')->all();
-        $writes = array_intersect(['write_file', 'edit_file'], $on) !== [];
+        $writes = array_intersect(self::WRITING_TOOLS, $on) !== [];
         $leads = $this->isLead() && in_array('update_team_member', $on, true);
         if (! $writes && ! $leads) {
             return '';

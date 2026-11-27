@@ -221,7 +221,7 @@ class FactoryController extends Controller
             // What agents changed in the factory's copy in conversations, so the person sees it and how to take it.
             'copy' => fn () => WorkingCopy::for($factory)->changes(),
             // The person's checkout and each agent's own worktree, with their links, for an open agent with the Worktrees harness.
-            'worktrees' => fn () => $agent?->worksInOwnCopy() ? Worktrees::for($factory) : [],
+            'worktrees' => fn () => $agent?->hasWorktrees() ? Worktrees::for($factory) : [],
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
             'can' => ['manage' => Gate::allows('update', $factory)],
