@@ -4,10 +4,11 @@ import { SETTINGS_SECTIONS } from '@/composables/useFactoryLayout';
 /** The four bars of the factory page: the strip across the top and the header of each pane. */
 export type BarId = 'global' | 'list' | 'focus' | 'agent';
 
-export const BARS: { id: BarId; label: string; title: string }[] = [
+/** Only the global and agent bars have a fixed title. The resources and focus bars start empty, for whoever builds the factory to fill. */
+export const BARS: { id: BarId; label: string; title: string | null }[] = [
     { id: 'global', label: 'Global nav', title: 'Factory' },
-    { id: 'list', label: 'Resources', title: 'Pages' },
-    { id: 'focus', label: 'Focus', title: 'Page title' },
+    { id: 'list', label: 'Resources', title: null },
+    { id: 'focus', label: 'Focus', title: null },
     { id: 'agent', label: 'Agent', title: 'Agent' },
 ];
 
@@ -131,7 +132,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 export const navItem = (id: string) => NAV_ITEMS.find((i) => i.id === id);
 
-/** What each bar holds after its title until a person changes it. It matches the page as it was before bars were editable. */
+/** What each bar holds after its title until a person changes it. The resources and focus bars start empty. */
 export const DEFAULT_BARS: Record<BarId, string[]> = {
     global: [
         'team-status',
@@ -141,7 +142,7 @@ export const DEFAULT_BARS: Record<BarId, string[]> = {
         'commands',
         'settings',
     ],
-    list: [SPACER, 'unselect'],
+    list: [],
     focus: [],
     agent: [SPACER, 'turn-status'],
 };

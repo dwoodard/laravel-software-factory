@@ -125,6 +125,7 @@ const taken = (i: NavItem) => !i.repeatable && placed(i.id);
                 @drop.prevent="drop(b.id, itemsOf(b.id).length)"
             >
                 <span
+                    v-if="b.title"
                     class="shrink-0 rounded border bg-muted px-2 py-1 text-xs font-medium"
                     title="The bar's title. It always comes first."
                     >{{
