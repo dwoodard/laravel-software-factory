@@ -4,6 +4,8 @@ import {
     ArrowDown,
     ArrowUp,
     Check,
+    ChevronDown,
+    ChevronRight,
     Plus,
     RotateCcw,
 } from '@lucide/vue';
@@ -64,6 +66,16 @@ const { itemsOf, sectionIndex } = useNavBars();
 // Each section takes the place a person gave it in Settings, Nav Bars.
 const at = (section: SectionId) => ({ order: sectionIndex(section) * 2 });
 const has = (harness: string) => (props.harnesses ?? []).includes(harness);
+// Pages, conversations, work items and worktrees fold to their header. The choice is remembered on this browser.
+const collapsed = useStorage<Record<string, boolean>>(
+    'factory.resources.collapsed',
+    {},
+);
+const toggle = (section: string) =>
+    (collapsed.value = {
+        ...collapsed.value,
+        [section]: !collapsed.value[section],
+    });
 const myRooms = computed(() =>
     props.isLead
         ? (props.rooms ?? [])
@@ -346,6 +358,10 @@ const href = (extra: Record<string, string | number | null>) => {
                 :pages="pages"
                 :selected-page-id="selectedPageId"
                 :conversation-id="conversationId"
+                :collapsed="collapsed.pages ?? false"
+                @update:collapsed="
+                    (v: boolean) => (collapsed = { ...collapsed, pages: v })
+                "
             />
 
             <div
@@ -358,9 +374,23 @@ const href = (extra: Record<string, string | number | null>) => {
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm"
                 >
                     <span class="flex items-center gap-1.5">
-                        <span class="font-semibold whitespace-nowrap"
-                            >Conversations</span
+                        <button
+                            type="button"
+                            class="flex items-center gap-1 font-semibold whitespace-nowrap"
+                            :aria-expanded="!collapsed.conversations"
+                            data-testid="section-toggle-conversations"
+                            @click="toggle('conversations')"
                         >
+                            <component
+                                :is="
+                                    collapsed.conversations
+                                        ? ChevronRight
+                                        : ChevronDown
+                                "
+                                class="size-3.5 text-muted-foreground"
+                            />
+                            Conversations
+                        </button>
                         <button
                             type="button"
                             class="rounded-md border p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -405,6 +435,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         </button>
                     </span>
                 </header>
+                <div v-show="!collapsed.conversations">
                 <form
                     v-if="composing"
                     class="mx-3 mb-2 rounded-md border p-2 text-sm"
@@ -601,15 +632,30 @@ const href = (extra: Record<string, string | number | null>) => {
                 >
                     None in this view.
                 </p>
+                </div>
             </div>
 
             <div v-if="has('work-items')" :style="at('work-items')">
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm"
                 >
-                    <span class="font-semibold whitespace-nowrap"
-                        >Work items</span
+                    <button
+                        type="button"
+                        class="flex items-center gap-1 font-semibold whitespace-nowrap"
+                        :aria-expanded="!collapsed['work-items']"
+                        data-testid="section-toggle-work-items"
+                        @click="toggle('work-items')"
                     >
+                        <component
+                            :is="
+                                collapsed['work-items']
+                                    ? ChevronRight
+                                    : ChevronDown
+                            "
+                            class="size-3.5 text-muted-foreground"
+                        />
+                        Work items
+                    </button>
                     <Link
                         v-if="selectedId"
                         :href="href({})"
@@ -647,6 +693,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         </option>
                     </select>
                 </header>
+                <div v-show="!collapsed['work-items']">
                 <p
                     v-if="!workItems.length"
                     class="p-4 text-sm text-muted-foreground"
@@ -712,6 +759,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         </span>
                     </Link>
                 </template>
+                </div>
             </div>
 
             <div
@@ -721,12 +769,30 @@ const href = (extra: Record<string, string | number | null>) => {
                 <header
                     class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
                 >
-                    <span class="font-semibold">Worktrees</span>
+                    <button
+                        type="button"
+                        class="flex items-center gap-1 font-semibold"
+                        :aria-expanded="!collapsed.worktrees"
+                        data-testid="section-toggle-worktrees"
+                        @click="toggle('worktrees')"
+                    >
+                        <component
+                            :is="
+                                collapsed.worktrees ? ChevronRight : ChevronDown
+                            "
+                            class="size-3.5 text-muted-foreground"
+                        />
+                        Worktrees
+                    </button>
                     <span class="text-xs text-muted-foreground"
                         >each agent on its own branch</span
                     >
                 </header>
-                <ul class="divide-y text-xs" data-testid="worktrees">
+                <ul
+                    v-show="!collapsed.worktrees"
+                    class="divide-y text-xs"
+                    data-testid="worktrees"
+                >
                     <li
                         v-for="w in worktrees"
                         :key="w.agent_id ?? 'checkout'"

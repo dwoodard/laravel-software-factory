@@ -18,7 +18,10 @@ const props = defineProps<{
     pages: PageNode[];
     selectedPageId: number | null;
     conversationId: string | null;
+    /** Folded to its header, from the resources pane's remembered choice. */
+    collapsed?: boolean;
 }>();
+const emit = defineEmits<{ 'update:collapsed': [value: boolean] }>();
 
 type Row = {
     node: PageNode | null;
@@ -184,6 +187,8 @@ const startCreate = async (
     parentId: number | null,
 ) => {
     closeMenu();
+    // A new page or folder is typed in the list, so a folded list opens for it.
+    if (props.collapsed) emit('update:collapsed', false);
     if (parentId) expanded.value[parentId] = true;
     creating.value = { kind, parentId };
     newTitle.value = '';
@@ -432,7 +437,8 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
 <template>
     <div
         ref="tree"
-        class="flex min-h-24 shrink-0 flex-col"
+        class="flex shrink-0 flex-col"
+        :class="{ 'min-h-24': !collapsed }"
         role="tree"
         aria-label="Pages"
         aria-multiselectable="true"
@@ -444,7 +450,19 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
             @dragover="onDragOver($event, 'root')"
             @drop="onDrop($event, 'root')"
         >
-            <span class="font-semibold">Pages</span>
+            <button
+                type="button"
+                class="flex items-center gap-1 font-semibold"
+                :aria-expanded="!collapsed"
+                data-testid="section-toggle-pages"
+                @click="emit('update:collapsed', !collapsed)"
+            >
+                <component
+                    :is="collapsed ? ChevronRight : ChevronDown"
+                    class="size-3.5 text-muted-foreground"
+                />
+                Pages
+            </button>
             <span class="ml-3 flex shrink-0 gap-2 text-xs font-normal">
                 <button
                     v-if="selectedPageId"
@@ -463,6 +481,7 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
                 </button>
             </span>
         </header>
+        <div v-show="!collapsed" class="flex flex-col">
 
         <div
             v-if="selected.length > 1"
@@ -690,6 +709,7 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
                     Delete…
                 </button>
             </template>
+        </div>
         </div>
     </div>
 </template>
