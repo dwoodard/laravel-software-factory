@@ -7,6 +7,7 @@ use App\Models\Agent;
 use App\Models\BlueprintChange;
 use App\Models\FactoryBlueprint;
 use App\Models\ToolDefinition;
+use App\Operations\Collections;
 use App\Operations\OperationException;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Tools\ToolRegistry;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\DB;
 final class Blueprints
 {
     /** What a blueprint body may say, and nothing else. */
-    public const BODY_KEYS = ['mission', 'runtime', 'model', 'lead_duty', 'lead_instructions', 'lead_tools', 'lead_list', 'owner', 'members'];
+    public const BODY_KEYS = ['mission', 'runtime', 'model', 'lead_duty', 'lead_instructions', 'lead_tools', 'lead_list', 'owner', 'members', 'collections'];
 
     public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list', 'jobs'];
 
@@ -114,6 +115,11 @@ final class Blueprints
         $body['model'] = $text($body['model'] ?? null, 'a model', 120, true);
         isset($body['lead_duty']) && self::duty($body['lead_duty']);
         isset($body['lead_instructions']) && $body['lead_instructions'] = $text($body['lead_instructions'], 'the lead\'s prompt', 20000);
+        // A collection is reached through the collection tools, so a blueprint that has one gives them to its lead.
+        if (isset($body['collections'])) {
+            $body['collections'] = Collections::define($body['collections']) ?: null;
+            $body['collections'] && $body['lead_tools'] = array_values(array_unique([...(array) ($body['lead_tools'] ?? []), ...Collections::TOOLS]));
+        }
         isset($body['lead_tools']) && $body['lead_tools'] = self::tools($body['lead_tools'], lead: true);
         isset($body['lead_list']) && $body['lead_list'] = self::list($body['lead_list']);
 

@@ -54,7 +54,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(68)->and(ToolDefinition::where('approved', true)->count())->toBe(68)
+    expect(ToolDefinition::count())->toBe(72)->and(ToolDefinition::where('approved', true)->count())->toBe(72)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -66,10 +66,10 @@ test('a sync leaves a revoked tool revoked', function () {
     ToolRegistry::sync();
 
     expect(ToolDefinition::where('name', 'write_page')->value('approved'))->toBeFalse()
-        ->and(ToolDefinition::where('approved', true)->count())->toBe(67);
+        ->and(ToolDefinition::where('approved', true)->count())->toBe(71);
 });
 
-test('a new factory agent starts with every tool but the coding tools while the default is the wildcard', function () {
+test('a new factory agent starts with the core tools while the default is the wildcard', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
     Sanctum::actingAs($me);
@@ -77,9 +77,10 @@ test('a new factory agent starts with every tool but the coding tools while the 
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'F', 'slug' => 'f'])->assertCreated()->json('data.id');
     $enabled = FactoryInstance::find($id)->agents()->first()->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
 
-    // Every tool but the coding tools, which a person switches on for the agent that should have them, and the
-    // meta-factory's tools, which only the meta blueprint switches on.
-    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff([...ToolRegistry::OPT_IN, ...ToolRegistry::META, ...ToolRegistry::INTERFACE])->sort()->values()->all());
+    // The core tools only. The coding tools, the meta-factory's and any tool outside the core (such as the collection
+    // tools) start off: a blueprint names them, or a person switches them on.
+    expect($enabled)->toBe(collect(ToolRegistry::CORE)->sort()->values()->all())
+        ->and($enabled)->not->toContain('collection_save');
 
     // A named list limits it again.
     config(['factory.default_tools' => ['list_pages']]);

@@ -70,6 +70,8 @@ final class FactoryInstance extends Model implements ProjectScoped
             $own('factory_conversations')->update(['parent_conversation_id' => null]);
             $own('factory_conversations')->delete();
             $own('factory_preferences')->delete();
+            $own('factory_collection_records')->delete();
+            $own('factory_collections')->delete();
             $own('factory_changes')->delete();
             DB::table('factory_mailbox')->where('from_factory_id', $this->id)->orWhere('to_factory_id', $this->id)->delete();
             DB::table('factory_template_changes')->where('meta_factory_id', $this->id)->delete();

@@ -359,6 +359,31 @@ export type PromptSection = {
 
 export type PreferenceView = { id: number; text: string; by: string };
 
+/** A collection a factory's blueprint gave it: its fields as data, and its newest records. */
+export type CollectionField = {
+    name: string;
+    type: 'text' | 'markdown' | 'number' | 'boolean' | 'date';
+    required?: boolean;
+    about?: string;
+};
+export type CollectionRecordView = {
+    id: number;
+    created_by: string;
+    updated_by: string | null;
+    update_count: number;
+    created_at: string | null;
+    updated_at: string | null;
+    [field: string]: unknown;
+};
+export type CollectionView = {
+    key: string;
+    name: string;
+    about: string | null;
+    fields: CollectionField[];
+    records: number;
+    items: CollectionRecordView[];
+};
+
 export type JobView = {
     id: number;
     item: number;

@@ -37,6 +37,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('conversations/{conversation}/compact', [ConversationController::class, 'compact'])->name('factory.conversations.compact');
         Route::post('preferences', [FactorySettingsController::class, 'preferenceStore'])->name('factory.preferences.store');
         Route::patch('preferences/{preference}', [FactorySettingsController::class, 'preferenceUpdate'])->whereNumber('preference')->name('factory.preferences.update');
+        Route::delete('collections/{collection}/records/{record}', [FactorySettingsController::class, 'collectionRecordDestroy'])->where('collection', '[a-z][a-z0-9_]{0,39}')->whereNumber('record')->name('factory.collections.records.destroy');
         Route::delete('preferences/{preference}', [FactorySettingsController::class, 'preferenceDestroy'])->whereNumber('preference')->name('factory.preferences.destroy');
         Route::post('conversations/{conversation}/stop', [ConversationController::class, 'stop'])->name('factory.conversations.stop');
         Route::post('conversations/{conversation}/work-items', [ConversationController::class, 'workItem'])->name('factory.conversations.work-item');

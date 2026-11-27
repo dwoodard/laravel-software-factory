@@ -1158,6 +1158,7 @@ final class FactoryOperations
         }
 
         $lead && isset($template['lead_list']) && $this->agentListSet($actor, $lead, $template['lead_list']);
+        filled($template['collections'] ?? null) && Collections::for($this->factory)->apply($actor, $template['collections'], $why);
 
         $members = [];
         foreach ($template['members'] as $spec) {

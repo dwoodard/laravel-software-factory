@@ -20,6 +20,7 @@ export type SettingsTab =
     | 'jobs'
     | 'subagents'
     | 'preferences'
+    | 'collections'
     | 'approvals'
     | 'activity'
     | 'changes'
@@ -83,6 +84,7 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     t: 'tools',
     j: 'jobs',
     l: 'preferences',
+    q: 'collections',
     n: 'harness',
     d: 'commands',
     r: 'cron',
@@ -129,6 +131,7 @@ export const SETTINGS_SECTIONS: {
             ['jobs', 'Jobs', 'J'],
             ['subagents', 'Subagents', 'G'],
             ['preferences', 'Preferences', 'L'],
+            ['collections', 'Collections', 'Q'],
             ['approvals', 'Approvals', 'A'],
             ['activity', 'Activity', 'O'],
             ['changes', 'Changes', 'X'],

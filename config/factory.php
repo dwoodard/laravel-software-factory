@@ -116,6 +116,13 @@ return [
     'mailbox' => [
         'max_per_hour' => (int) env('FACTORY_MAILBOX_MAX_PER_HOUR', 20),
     ],
+    // Collections (harnesses defined as data): how many a blueprint gives, fields each, records each, and the longest markdown field.
+    'collections' => [
+        'max_per_factory' => 10,
+        'max_fields' => 20,
+        'max_records' => (int) env('FACTORY_COLLECTION_MAX_RECORDS', 1000),
+        'max_markdown' => 20000,
+    ],
     // The Codex CLI runtime. It always runs read-only. Sign in once with `codex login` as the user that runs the queue worker.
     'codex' => [
         'binary' => env('FACTORY_CODEX_BINARY', 'codex'),

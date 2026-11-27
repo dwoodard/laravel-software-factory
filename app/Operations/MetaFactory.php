@@ -272,6 +272,7 @@ final class MetaFactory
                 'factories' => count($running), 'changes' => BlueprintChange::query()->where('blueprint_key', $key)->count()],
             'running' => $running,
             'harnesses' => self::harnesses($body),
+            'collections' => $body['collections'] ?? [],
             'template_changes' => TemplateChanges::for($this->meta)->list($key),
             'changes' => $this->changelog($key),
             'body' => $body,
@@ -609,6 +610,9 @@ final class MetaFactory
             isset($spec['jobs']) && $ops->agentJobsSet($actor, $member, $spec['jobs']);
         }
         $lead && isset($body['lead_list']) && $ops->agentListSet($actor, $lead, $body['lead_list']);
+        if (filled($body['collections'] ?? null)) {
+            array_push($changed, ...Collections::for($factory)->apply($actor, $body['collections'], $why));
+        }
 
         $factory->update(['settings' => ['blueprint' => ['key' => $from['key'], 'version' => $target->version]] + (array) $factory->settings]);
         $ops->blueprintUpgraded($actor, ['blueprint' => "{$from['key']} v{$from['version']}"], ['blueprint' => $target->ref()], $why);

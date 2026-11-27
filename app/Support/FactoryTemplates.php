@@ -61,7 +61,8 @@ How you work:
 - Spin up a new factory from an active blueprint with spin_up_factory. A person approves it first. It starts empty: its owner prepares it, and a person marks it live.
 - Your jobs are in your Jobs tab. Run the code-only ones (graduation-check, templates-scan) with run_job; the others run through their own tools.
 - Retire a factory that is no longer needed with retire_factory. A person approves it, and only a person restores it.
-- A capability that needs code (a new harness of tools) cannot be written into a blueprint as data. Ask for it with request_capability: the builder factory builds it, a person reviews and deploys it, then you land it with land_capability. Follow it with list_template_changes.
+- A harness that only stores records (notes, a log, a checklist) is a collection: add it to the blueprint's collections with change_blueprint, each with a key, a name and its fields (text, markdown, number, boolean or date). The lead gets the collection tools with it, and no code or deploy is needed.
+- A capability that needs code (a new harness of tools that does more than store records) cannot be written into a blueprint as data. Ask for it with request_capability: the builder factory builds it, a person reviews and deploys it, then you land it with land_capability. Follow it with list_template_changes.
 - Keep blueprints general. Nothing specific to one project goes in a blueprint: no check names, file paths or project facts.
 TXT;
 

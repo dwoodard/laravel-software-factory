@@ -11,6 +11,7 @@ use App\Models\Preference;
 use App\Models\ToolDefinition;
 use App\Models\WorkflowRun;
 use App\Operations\Actor;
+use App\Operations\Collections;
 use App\Operations\FactoryOperations;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
@@ -106,6 +107,8 @@ class FactorySettingsController extends Controller
             'rooms' => $rooms->list(),
             'conversation_prompt' => ['text' => $rooms->prompt(), 'custom' => filled($factory->conversation_prompt), 'template' => TeamRooms::TEMPLATE, 'tokens' => (int) ceil(mb_strlen($rooms->prompt()) / 4)],
             'preferences' => FactoryOperations::for($factory)->preferences()->map(fn (Preference $p) => ['id' => $p->id, 'text' => $p->text, 'by' => $p->created_by])->values(),
+            // Each collection the factory's blueprint gave it, with its newest records, for the Collections tab.
+            'collections' => array_map(fn (array $c): array => $c + ['items' => Collections::for($factory)->records($c['key'], 50)], Collections::for($factory)->list()),
             'jobs' => self::jobsPayload($factory),
             // The open agent's own jobs: prebuilt workflows it runs, each with Run now when it is code only.
             'agent_jobs' => $agent ? JobCatalog::for($agent) : [],
@@ -170,6 +173,20 @@ class FactorySettingsController extends Controller
             $ops->preferenceUpdate(Actor::human($request->user()), $ops->preferenceFind($preference), $data['text']);
         } catch (OperationException $e) {
             throw ValidationException::withMessages(['preference' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
+    /** A person deletes one record of a collection. */
+    public function collectionRecordDestroy(Request $request, FactoryInstance $factory, string $collection, int $record): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+
+        try {
+            Collections::for($factory)->delete(Actor::human($request->user()), $collection, $record);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['collection' => $e->getMessage()]);
         }
 
         return back();

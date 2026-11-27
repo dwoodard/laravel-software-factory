@@ -39,6 +39,8 @@ import type {
     HarnessInfo,
     BlueprintVersionView,
     ChangeView,
+    CollectionRecordView,
+    CollectionView,
     MetaFactoryRow,
     MetaView,
     ApprovalView,
@@ -66,6 +68,7 @@ const props = defineProps<{
     team?: { handle: string; name: string }[];
     prompt?: PromptSection[];
     preferences?: PreferenceView[];
+    collections?: CollectionView[];
     collaboration?: { name: string; account: string };
     rooms?: RoomSummary[];
     conversationPrompt?: {
@@ -185,6 +188,7 @@ const FACTORY_TABS: SettingsTab[] = [
     'jobs',
     'subagents',
     'preferences',
+    'collections',
     'approvals',
     'activity',
     'changes',
@@ -773,6 +777,29 @@ const savePreference = () =>
     );
 const removePreference = (p: PreferenceView) =>
     router.delete(`${props.base}/preferences/${p.id}`, options);
+
+// --- collections
+// The record's name in the list: its first text field, or its number.
+const recordTitle = (c: CollectionView, r: CollectionRecordView) => {
+    const f = c.fields.find((x) => x.type === 'text' && r[x.name]);
+
+    return f ? String(r[f.name]) : `#${r.id}`;
+};
+const removeRecord = async (c: CollectionView, r: CollectionRecordView) =>
+    (await confirmAction({
+        title: `Delete "${recordTitle(c, r)}"?`,
+        description: `The record leaves ${c.name} for good. This cannot be undone.`,
+        confirmLabel: 'Delete',
+        destructive: true,
+    })) &&
+    router.delete(`${props.base}/collections/${c.key}/records/${r.id}`, {
+        ...options,
+        onSuccess: () => emit('refresh'),
+        onError: (e) =>
+            toast.error(
+                String(Object.values(e)[0] ?? 'Could not delete that.'),
+            ),
+    });
 
 // --- jobs
 // One of the open agent's code-only jobs, run now by a person.
@@ -3056,6 +3083,119 @@ const err = (key: string) => props.errors[key];
                                 </template>
                             </li>
                         </ul>
+                    </div>
+
+                    <!-- Collections -->
+                    <div v-else-if="tab === 'collections'" class="space-y-4">
+                        <p class="text-muted-foreground">
+                            Records this factory's agents keep, such as notes.
+                            Each collection and its fields come from the
+                            factory's blueprint, so a new one needs no code.
+                        </p>
+                        <p
+                            v-if="!(collections ?? []).length"
+                            class="text-muted-foreground"
+                        >
+                            This factory has no collections. Its blueprint
+                            defines them.
+                        </p>
+                        <section
+                            v-for="c in collections"
+                            :key="c.key"
+                            class="space-y-2"
+                        >
+                            <h3 class="font-medium">
+                                {{ c.name }}
+                                <span class="text-xs text-muted-foreground"
+                                    >{{ c.records }}
+                                    {{ c.records === 1 ? 'record' : 'records' }}
+                                    ·
+                                    {{
+                                        c.fields
+                                            .map((f) => `${f.name} (${f.type})`)
+                                            .join(', ')
+                                    }}</span
+                                >
+                            </h3>
+                            <p v-if="c.about" class="text-muted-foreground">
+                                {{ c.about }}
+                            </p>
+                            <p
+                                v-if="!c.items.length"
+                                class="text-muted-foreground"
+                            >
+                                No records yet.
+                            </p>
+                            <ul v-else class="divide-y rounded-md border">
+                                <li
+                                    v-for="r in c.items"
+                                    :key="r.id"
+                                    class="px-3 py-2"
+                                >
+                                    <details>
+                                        <summary
+                                            class="flex cursor-pointer items-center justify-between gap-3"
+                                        >
+                                            <span class="min-w-0"
+                                                ><span class="block truncate">{{
+                                                    recordTitle(c, r)
+                                                }}</span
+                                                ><span
+                                                    class="text-xs text-muted-foreground"
+                                                    >by {{ r.created_by
+                                                    }}<template
+                                                        v-if="r.update_count"
+                                                        >, changed
+                                                        {{ r.update_count }}
+                                                        {{
+                                                            r.update_count === 1
+                                                                ? 'time'
+                                                                : 'times'
+                                                        }}</template
+                                                    ></span
+                                                ></span
+                                            >
+                                            <Button
+                                                v-if="canManage"
+                                                size="sm"
+                                                variant="ghost"
+                                                @click.prevent="
+                                                    removeRecord(c, r)
+                                                "
+                                                >Delete</Button
+                                            >
+                                        </summary>
+                                        <dl class="mt-2 space-y-2">
+                                            <div
+                                                v-for="f in c.fields"
+                                                :key="f.name"
+                                            >
+                                                <dt
+                                                    class="text-xs text-muted-foreground"
+                                                >
+                                                    {{ f.name }}
+                                                </dt>
+                                                <dd>
+                                                    <MarkdownContent
+                                                        v-if="
+                                                            f.type ===
+                                                                'markdown' &&
+                                                            r[f.name]
+                                                        "
+                                                        :source="
+                                                            String(r[f.name])
+                                                        "
+                                                    />
+                                                    <span v-else>{{
+                                                        r[f.name] ?? '—'
+                                                    }}</span>
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </details>
+                                </li>
+                            </ul>
+                        </section>
                     </div>
 
                     <div v-else-if="tab === 'theme'" class="space-y-4">

@@ -28,7 +28,7 @@ final class ChangeBlueprint implements FactoryTool
 
     public function description(): string
     {
-        return 'Draft the next version of a blueprint. Give only what changes: mission, runtime, model, lead_duty, lead_instructions, lead_tools, owner, or members (the whole list: read_blueprint first and send it back changed). Each call makes a new draft with your reason in its change log. A person activates it; running factories move to it only when a person upgrades them.';
+        return 'Draft the next version of a blueprint. Give only what changes: mission, runtime, model, lead_duty, lead_instructions, lead_tools, owner, members or collections (each a whole list: read_blueprint first and send it back changed). A harness that only stores records, such as notes, is a collection: {key, name, about, fields: [{name, type: text|markdown|number|boolean|date, required}]}, and the lead gets the collection tools with it, with no code. Each call makes a new draft with your reason in its change log. A person activates it; running factories move to it only when a person upgrades them.';
     }
 
     public function readOnly(): bool
@@ -39,7 +39,7 @@ final class ChangeBlueprint implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return ['key' => $schema->string()->description('The blueprint key.')->required(), 'changes' => $schema->object()->description('Top-level parts to replace: mission, runtime, model, lead_duty, lead_instructions, lead_tools, owner, members, and optionally name and description.')->required(), 'reason' => $schema->string()->description('Why, in one line a person can check.')->required()];
+        return ['key' => $schema->string()->description('The blueprint key.')->required(), 'changes' => $schema->object()->description('Top-level parts to replace: mission, runtime, model, lead_duty, lead_instructions, lead_tools, owner, members, collections, and optionally name and description.')->required(), 'reason' => $schema->string()->description('Why, in one line a person can check.')->required()];
     }
 
     /** @return array<string, mixed> */

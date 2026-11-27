@@ -13,6 +13,7 @@ import type {
     AgentJobView,
     HarnessInfo,
     ChangeView,
+    CollectionView,
     MetaView,
     ApprovalView,
     ContextInfo,
@@ -34,6 +35,7 @@ type Bundle = {
     team: { handle: string; name: string }[];
     prompt: PromptSection[];
     preferences: PreferenceView[];
+    collections: CollectionView[];
     collaboration: { name: string; account: string };
     rooms: RoomSummary[];
     conversation_prompt: {
@@ -168,6 +170,7 @@ const COMMANDS: [SettingsTab, string, string][] = [
     ['tools', 'Tools', 'T'],
     ['jobs', 'Jobs', 'J'],
     ['preferences', 'Preferences', 'L'],
+    ['collections', 'Collections', 'Q'],
     ['harness', 'Harness', 'N'],
     ['commands', 'Commands', 'D'],
     ['cron', 'Cron jobs', 'R'],
@@ -242,6 +245,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :team="bundle?.team"
         :prompt="bundle?.prompt"
         :preferences="bundle?.preferences"
+        :collections="bundle?.collections"
         :collaboration="bundle?.collaboration"
         :rooms="bundle?.rooms"
         :conversation-prompt="bundle?.conversation_prompt"

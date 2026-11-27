@@ -9,6 +9,10 @@ use App\Tools\Platform\Coding\ListChecks;
 use App\Tools\Platform\Coding\RunCheck;
 use App\Tools\Platform\Coding\ShowDiff;
 use App\Tools\Platform\Coding\WriteFile;
+use App\Tools\Platform\Collections\CollectionDelete;
+use App\Tools\Platform\Collections\CollectionList;
+use App\Tools\Platform\Collections\CollectionRead;
+use App\Tools\Platform\Collections\CollectionSave;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Cron\ListCronJobs;
@@ -78,7 +82,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class, CollectionList::class, CollectionRead::class, CollectionSave::class, CollectionDelete::class];
 
     /**
      * The tools a new agent starts with when config('factory.default_tools') is '*'. Every other registered tool starts
@@ -125,6 +129,7 @@ final class ToolRegistry
         'Meta factory' => ['key' => 'meta', 'about' => 'The agent keeps the blueprints new factories start from and their changes, lands each change, spins up empty factories, opens and retires them, and runs its jobs.'],
         'Factory control' => ['key' => 'control', 'about' => 'The agent does what you do in this interface: its own settings and model, the theme, scheduled jobs, and pointing your screen at something.'],
         'Subagents' => ['key' => 'subagents', 'about' => 'The agent hands one task to a one-off subagent with its own tools and a time and tool-call budget code enforces, and reads its result.'],
+        'Collections' => ['key' => 'collections', 'about' => "The agent saves, lists, reads and deletes records in the collections the factory's blueprint defines, such as notes. Each collection's fields are data, so a new one needs no code."],
         'User preferences' => ['key' => 'preferences', 'about' => 'The agent keeps and reads what the people here want more or less of, loaded into its context.'],
     ];
 
