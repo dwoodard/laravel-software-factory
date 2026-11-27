@@ -564,6 +564,17 @@ const harnesses = computed(() => {
         about: props.harnessCatalog?.[group]?.about ?? '',
     }));
 });
+// The Harness tab's filter: a harness matches on its name, key, what it does, or any of its tools' names.
+const harnessSearch = ref('');
+const shownHarnesses = computed(() => {
+    const q = harnessSearch.value.trim().toLowerCase();
+    if (!q) return harnesses.value;
+    return harnesses.value.filter((h) =>
+        [h.group, h.key ?? '', h.about, ...h.tools.map((t) => t.name)].some(
+            (text) => text.toLowerCase().includes(q),
+        ),
+    );
+});
 const toggleHarness = (group: string, enabled: boolean) =>
     saveTools(
         (props.settings?.tools ?? []).map((t) => ({
@@ -1308,6 +1319,20 @@ const err = (key: string) => props.errors[key];
                             single tools in Tools. It applies from the agent's
                             next request.
                         </p>
+                        <input
+                            v-model="harnessSearch"
+                            type="search"
+                            placeholder="Search harnesses and tools"
+                            class="w-full rounded-md border bg-background px-2 py-1"
+                            aria-label="Search harnesses"
+                            data-testid="harness-search"
+                        />
+                        <p
+                            v-if="harnesses.length && !shownHarnesses.length"
+                            class="text-muted-foreground"
+                        >
+                            No harnesses match "{{ harnessSearch }}".
+                        </p>
                         <p
                             v-if="!harnesses.length"
                             class="text-muted-foreground"
@@ -1315,7 +1340,7 @@ const err = (key: string) => props.errors[key];
                             No tools are registered.
                         </p>
                         <section
-                            v-if="coreHarness"
+                            v-if="coreHarness && !harnessSearch.trim()"
                             class="rounded-md border p-3"
                             data-testid="harness-core"
                         >
@@ -1340,7 +1365,7 @@ const err = (key: string) => props.errors[key];
                             </p>
                         </section>
                         <section
-                            v-for="h in harnesses"
+                            v-for="h in shownHarnesses"
                             :key="h.group"
                             class="rounded-md border p-3"
                             :class="{ 'opacity-60': !h.on }"
