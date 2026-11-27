@@ -19,12 +19,38 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useNavBars } from '@/composables/useNavBars';
 import type { BarId, NavItem } from '@/lib/navbars';
-import { BARS, NAV_ITEMS, SPACER, navItem } from '@/lib/navbars';
+import { BARS, NAV_ITEMS, SECTIONS, SPACER, navItem } from '@/lib/navbars';
+import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { score } from '@/lib/palette';
 
 defineProps<{ factoryName: string | null }>();
+const emit = defineEmits<{ openTab: [tab: SettingsTab] }>();
 
-const { itemsOf, placed, add, remove, move, resetBar, resetAll } = useNavBars();
+const {
+    itemsOf,
+    placed,
+    add,
+    remove,
+    move,
+    resetBar,
+    resetAll,
+    sectionOrder,
+    moveSection,
+    resetSections,
+} = useNavBars();
+
+// The resources pane's sections, in the order a person drags them into. A harness decides whether each one shows.
+const section = (id: string) => SECTIONS.find((s) => s.id === id)!;
+const draggingSection = ref<number | null>(null);
+const dropSection = (to: number) => {
+    if (draggingSection.value !== null)
+        moveSection(draggingSection.value, to);
+    draggingSection.value = null;
+};
+const openHarness = () => {
+    adding.value = null;
+    emit('openTab', 'harness');
+};
 
 // Drag a piece within a bar or into another one. Dropping on a piece puts it before that piece; on the bar, at the end.
 const dragging = ref<{ bar: BarId; index: number } | null>(null);
@@ -197,6 +223,78 @@ const taken = (i: NavItem) => !i.repeatable && placed(i.id);
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
+            <div
+                v-if="b.id === 'list'"
+                class="space-y-1.5 pt-1"
+                data-testid="navbars-sections"
+            >
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-xs text-muted-foreground">
+                        Sections, top to bottom. Drag to reorder. Each shows
+                        when the agent has its harness on.
+                        <button
+                            type="button"
+                            class="underline hover:text-foreground"
+                            @click="openHarness"
+                        >
+                            Harness
+                        </button>
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        class="h-7 shrink-0"
+                        title="Put the sections back in their first order"
+                        @click="resetSections"
+                        ><RotateCcw class="size-3.5" /> Reset</Button
+                    >
+                </div>
+                <div
+                    class="flex flex-wrap items-center gap-1.5 rounded-md border p-1.5"
+                    @dragover.prevent
+                    @drop.prevent="dropSection(sectionOrder.length)"
+                >
+                    <DropdownMenu v-for="(id, i) in sectionOrder" :key="id">
+                        <DropdownMenuTrigger as-child>
+                            <button
+                                type="button"
+                                draggable="true"
+                                class="shrink-0 cursor-grab rounded border px-2 py-1 text-xs hover:bg-muted"
+                                :class="{ 'opacity-40': draggingSection === i }"
+                                :title="section(id).description"
+                                :data-testid="`navbars-section-${id}`"
+                                @dragstart="draggingSection = i"
+                                @dragend="draggingSection = null"
+                                @dragover.prevent.stop
+                                @drop.prevent.stop="dropSection(i)"
+                            >
+                                {{ section(id).label }}
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" class="w-56">
+                            <DropdownMenuLabel class="text-xs">{{
+                                section(id).description
+                            }}</DropdownMenuLabel>
+                            <DropdownMenuItem
+                                :disabled="i === 0"
+                                @select="moveSection(i, i - 1)"
+                                >Move up</DropdownMenuItem
+                            >
+                            <DropdownMenuItem
+                                :disabled="i === sectionOrder.length - 1"
+                                @select="moveSection(i, i + 2)"
+                                >Move down</DropdownMenuItem
+                            >
+                            <template v-if="section(id).harness">
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem @select="openHarness"
+                                    >Switch on or off in Harness</DropdownMenuItem
+                                >
+                            </template>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
+            </div>
         </section>
 
         <Dialog
@@ -222,6 +320,22 @@ const taken = (i: NavItem) => !i.repeatable && placed(i.id);
                         aria-label="Search items"
                     />
                 </label>
+                <p
+                    v-if="adding === 'list'"
+                    class="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                    data-testid="navbars-sections-hint"
+                >
+                    Pages, conversations and work items are sections of the
+                    pane, not bar items. Each shows when the agent has its
+                    harness on, and you order them under Resources.
+                    <button
+                        type="button"
+                        class="text-foreground underline"
+                        @click="openHarness"
+                    >
+                        Open Harness
+                    </button>
+                </p>
                 <div class="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
                     <p
                         v-if="!groups.length"

@@ -3276,6 +3276,7 @@ const err = (key: string) => props.errors[key];
                     <NavBarsSettings
                         v-else-if="tab === 'navbars'"
                         :factory-name="factoryName"
+                        @open-tab="(t) => (tab = t)"
                     />
 
                     <dl v-else class="grid grid-cols-[9rem_1fr] gap-y-2">

@@ -143,3 +143,49 @@ export const DEFAULT_BARS: Record<BarId, string[]> = {
 
 export const settingsTabOf = (id: string): SettingsTab | null =>
     id.startsWith('settings:') ? (id.slice(9) as SettingsTab) : null;
+
+/** The sections of the resources pane. Whether one shows comes from the agent's harnesses; a person sets their order. */
+export type SectionId = 'list' | 'pages' | 'conversations' | 'work-items' | 'copy';
+
+export const SECTIONS: {
+    id: SectionId;
+    label: string;
+    /** The harness that shows it, or null for the one list an agent keeps. */
+    harness: string | null;
+    description: string;
+}[] = [
+    {
+        id: 'list',
+        label: "Agent's list",
+        harness: null,
+        description: 'Blueprints or a change log, for an agent that keeps one.',
+    },
+    {
+        id: 'pages',
+        label: 'Pages',
+        harness: 'pages',
+        description: 'Shows when the agent has the Pages harness on.',
+    },
+    {
+        id: 'conversations',
+        label: 'Conversations',
+        harness: 'team',
+        description:
+            'Shows when the agent has the Team harness on and is in a conversation.',
+    },
+    {
+        id: 'work-items',
+        label: 'Work items',
+        harness: 'work-items',
+        description: 'Shows when the agent has the Work items harness on.',
+    },
+    {
+        id: 'copy',
+        label: "Factory's copy",
+        harness: 'work-items',
+        description:
+            "Files agents changed in the factory's copy, with Work items.",
+    },
+];
+
+export const DEFAULT_SECTIONS: SectionId[] = SECTIONS.map((s) => s.id);

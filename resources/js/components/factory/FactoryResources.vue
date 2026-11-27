@@ -16,6 +16,7 @@ import PageTree from '@/components/factory/PageTree.vue';
 import { Badge } from '@/components/ui/badge';
 import { confirmAction } from '@/composables/useConfirm';
 import { useNavBars } from '@/composables/useNavBars';
+import type { SectionId } from '@/lib/navbars';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
 import type {
@@ -56,7 +57,9 @@ const props = defineProps<{
 
 // The pane shows what the open agent works with: a section for each harness it has on (switched in Settings, Harness),
 // beside the one list some agents keep (blueprints, changes). A member sees only the conversations it is in.
-const { itemsOf } = useNavBars();
+const { itemsOf, sectionIndex } = useNavBars();
+// Each section takes the place a person gave it in Settings, Nav Bars.
+const at = (section: SectionId) => ({ order: sectionIndex(section) });
 const has = (harness: string) => (props.harnesses ?? []).includes(harness);
 const myRooms = computed(() =>
     props.isLead
@@ -242,8 +245,8 @@ const href = (extra: Record<string, string | number | null>) => {
             bar="list"
             class="border-b px-4 py-2 text-sm"
         />
-        <div class="min-h-0 flex-1 overflow-y-auto">
-            <template v-if="list === 'blueprints'">
+        <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div v-if="list === 'blueprints'" :style="at('list')">
                 <header class="px-4 py-2 text-sm">
                     <span class="font-semibold">Blueprints</span>
                     <p class="text-xs text-muted-foreground">
@@ -283,9 +286,9 @@ const href = (extra: Record<string, string | number | null>) => {
                         >
                     </span>
                 </Link>
-            </template>
+            </div>
 
-            <template v-if="list === 'changes'">
+            <div v-if="list === 'changes'" :style="at('list')">
                 <header class="px-4 py-2 text-sm">
                     <span class="font-semibold">Change log</span>
                     <p v-if="changeList" class="text-xs text-muted-foreground">
@@ -331,9 +334,10 @@ const href = (extra: Record<string, string | number | null>) => {
                         >{{ c.reason }}</span
                     >
                 </Link>
-            </template>
+            </div>
 
             <PageTree
+                :style="at('pages')"
                 v-if="has('pages')"
                 :base="base"
                 :pages="pages"
@@ -341,10 +345,11 @@ const href = (extra: Record<string, string | number | null>) => {
                 :conversation-id="conversationId"
             />
 
-            <template
+            <div
                 v-if="
                     has('team') && (isLead || myRooms.length)
                 "
+                :style="at('conversations')"
             >
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm"
@@ -593,9 +598,9 @@ const href = (extra: Record<string, string | number | null>) => {
                 >
                     None in this view.
                 </p>
-            </template>
+            </div>
 
-            <template v-if="has('work-items')">
+            <div v-if="has('work-items')" :style="at('work-items')">
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm"
                 >
@@ -704,9 +709,9 @@ const href = (extra: Record<string, string | number | null>) => {
                         </span>
                     </Link>
                 </template>
-            </template>
+            </div>
 
-            <template v-if="has('work-items') && copy?.files.length">
+            <div v-if="has('work-items') && copy?.files.length" :style="at('copy')">
                 <header
                     class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
                 >
@@ -740,7 +745,7 @@ const href = (extra: Record<string, string | number | null>) => {
                         on a new branch for you to look over and commit.
                     </p>
                 </div>
-            </template>
+            </div>
         </div>
     </section>
 </template>

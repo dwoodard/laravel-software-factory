@@ -1,7 +1,8 @@
 import { useStorage } from '@vueuse/core';
 import type { InjectionKey } from 'vue';
-import type { BarId } from '@/lib/navbars';
-import { DEFAULT_BARS, navItem } from '@/lib/navbars';
+import { computed } from 'vue';
+import type { BarId, SectionId } from '@/lib/navbars';
+import { DEFAULT_BARS, DEFAULT_SECTIONS, navItem } from '@/lib/navbars';
 import type { ContextInfo, CostToday } from '@/types/factory';
 
 const copy = (bars: Record<BarId, string[]>) =>
@@ -14,6 +15,16 @@ const bars = useStorage<Record<BarId, string[]>>(
     undefined,
     { mergeDefaults: true },
 );
+
+/** The order of the resources pane's sections, remembered locally like the bars. */
+const sections = useStorage<SectionId[]>('factory.sections', [
+    ...DEFAULT_SECTIONS,
+]);
+// Sections this build no longer knows are dropped, and new ones go at the end.
+const sectionOrder = computed<SectionId[]>(() => [
+    ...sections.value.filter((id) => DEFAULT_SECTIONS.includes(id)),
+    ...DEFAULT_SECTIONS.filter((id) => !sections.value.includes(id)),
+]);
 
 export function useNavBars() {
     // Items this build no longer knows are skipped rather than shown blank.
@@ -44,9 +55,37 @@ export function useNavBars() {
     };
 
     const resetBar = (bar: BarId) => (bars.value[bar] = [...DEFAULT_BARS[bar]]);
-    const resetAll = () => (bars.value = copy(DEFAULT_BARS));
 
-    return { bars, itemsOf, placed, add, remove, move, resetBar, resetAll };
+    const sectionIndex = (id: SectionId) => sectionOrder.value.indexOf(id);
+    /** Moves the section at `from` to position `to`. A `to` past the end appends. */
+    const moveSection = (from: number, to: number) => {
+        const order = [...sectionOrder.value];
+        const [id] = order.splice(from, 1);
+        if (id === undefined) return;
+        order.splice(Math.max(0, Math.min(from < to ? to - 1 : to, order.length)), 0, id);
+        sections.value = order;
+    };
+    const resetSections = () => (sections.value = [...DEFAULT_SECTIONS]);
+
+    const resetAll = () => {
+        bars.value = copy(DEFAULT_BARS);
+        resetSections();
+    };
+
+    return {
+        bars,
+        itemsOf,
+        placed,
+        add,
+        remove,
+        move,
+        resetBar,
+        resetAll,
+        sectionOrder,
+        sectionIndex,
+        moveSection,
+        resetSections,
+    };
 }
 
 /** What the factory page hands its bars so any item can render in any bar. */
