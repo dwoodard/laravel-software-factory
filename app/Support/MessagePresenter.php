@@ -37,6 +37,9 @@ final class MessagePresenter
 
     private string $imageDirectory;
 
+    /** The same folder on the private disk, as the CLI runtimes store it. */
+    private string $imageFolder;
+
     private string $factoryUuid;
 
     private string $agentName;
@@ -45,6 +48,7 @@ final class MessagePresenter
     {
         $this->agentName = $conversation->agent ? $conversation->agent->name : 'Agent';
         $this->imageDirectory = ImageUploads::absoluteDirectory($conversation->factoryInstance);
+        $this->imageFolder = ImageUploads::directory($conversation->factoryInstance);
         $this->factoryUuid = $conversation->factoryInstance->uuid;
         $workspace = Workspace::for($conversation->factoryInstance->project);
         $this->workspace = $workspace->exists() ? $workspace : null;
@@ -365,7 +369,8 @@ final class MessagePresenter
             $path = (string) ($attachment['path'] ?? '');
             $name = basename($path);
 
-            if (($attachment['type'] ?? '') === 'local-image' && dirname($path) === $this->imageDirectory && preg_match(ImageUploads::NAME, $name) === 1) {
+            // The factory agent stores the full path and the CLI runtimes the path on the disk. Either must be this factory's folder.
+            if (($attachment['type'] ?? '') === 'local-image' && in_array(dirname($path), [$this->imageDirectory, $this->imageFolder], true) && preg_match(ImageUploads::NAME, $name) === 1) {
                 $images[] = ['url' => route('factory.images.show', ['factory' => $this->factoryUuid, 'image' => $name]), 'name' => $name];
             }
         }

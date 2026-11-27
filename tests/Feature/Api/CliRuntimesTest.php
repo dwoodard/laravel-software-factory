@@ -12,6 +12,7 @@ use App\Operations\FactoryOperations;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CodexCliRuntime;
+use App\Support\MessagePresenter;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Process;
@@ -91,6 +92,20 @@ test('attached pictures are passed to codex and kept in the stored message', fun
     Process::assertRan(fn (PendingProcess $process) => in_array('--image', $process->command, true));
     $user = ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->first();
     expect($user->attachments[0])->toBe(['type' => 'local-image', 'path' => "factory/images/{$agent->factory_id}/a.png"]);
+});
+
+test('a picture sent to a CLI agent shows in the conversation, and a path into another factory\'s folder does not', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    Process::fake(['*' => Process::result(codexOutput('A red pixel.'))]);
+    $mine = "factory/images/{$agent->factory_id}/0b5e1c2a-1111-4222-8333-444455556666.png";
+    $other = 'factory/images/'.($agent->factory_id + 1).'/0b5e1c2a-1111-4222-8333-444455556677.png';
+
+    app(CodexCliRuntime::class)->reply($agent, $conversation->id, $user, 'What is this?', [$mine, $other]);
+
+    $stored = ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->firstOrFail();
+    $images = (new MessagePresenter($conversation->refresh()))->present($stored, [])['images'];
+    expect($images)->toHaveCount(1)->and($images[0]['name'])->toBe(basename($mine))
+        ->and($images[0]['url'])->toContain(basename($mine));
 });
 
 test('a failed turn throws and leaves no messages behind', function () {
