@@ -41,7 +41,9 @@ test('the factory list shows only factories the user can access', function () {
 test('the factory list says for each factory whether it is live, who is on it, where it came from and what waits on you', function () {
     $me = User::factory()->create();
     $factory = factoryFor($me, 'Billing');
-    $factory->decisions()->create(['agent_id' => $factory->agents()->value('id'), 'question' => 'Which?']);
+    $asker = $factory->agents()->first();
+    $asked = $factory->conversations()->create(['agent_id' => $asker->id, 'title' => 'Billing plan']);
+    $factory->decisions()->create(['agent_id' => $asker->id, 'question' => 'Which?', 'conversation_id' => $asked->id]);
     $factory->decisions()->create(['agent_id' => $factory->agents()->value('id'), 'question' => 'Done?', 'status' => 'answered']);
     ApprovalRequest::query()->create(['factory_id' => $factory->id, 'key' => 'k', 'summary' => 's', 'status' => 'pending', 'expires_at' => now()->addHour()]);
     ApprovalRequest::query()->create(['factory_id' => $factory->id, 'key' => 'k2', 'summary' => 's', 'status' => 'pending', 'expires_at' => now()->subHour()]);
@@ -55,7 +57,12 @@ test('the factory list says for each factory whether it is live, who is on it, w
         ->where('projects.0.factories.0.from', 'Dev team')
         // One open question and one approval that has not expired; the answered one and the expired one do not count.
         ->where('projects.0.factories.0.waiting', 2)
+        // It goes to the agent that asked first, in the conversation it asked from.
+        ->where('projects.0.factories.0.waiting_href', "/factories/{$factory->uuid}?m={$asker->handle}&conversation={$asked->id}")
         ->whereNot('projects.0.factories.0.active_at', null));
+
+    $this->actingAs($me)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
+        ->where('waitingAt', "/factories/{$factory->uuid}?m={$asker->handle}&conversation={$asked->id}"));
 
     $factory->update(['status' => 'archived']);
     $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page->where('projects.0.factories.0.state', 'retired'));

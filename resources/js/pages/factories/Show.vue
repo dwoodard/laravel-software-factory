@@ -2,7 +2,7 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useConnectionStatus, useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
@@ -80,6 +80,8 @@ const props = defineProps<{
     pendingApprovals: number;
     approvals: ApprovalView[];
     pendingDecisions: number;
+    /** Where the oldest question or approval waiting on the person is. */
+    waitingAt: string;
     decisions: DecisionView[];
     doneWithoutYou: DoneWithoutYouView[];
     context: ContextInfo | null;
@@ -195,6 +197,7 @@ const liveProps = () => [
     'pendingApprovals',
     'approvals',
     'pendingDecisions',
+    'waitingAt',
     'decisions',
     'doneWithoutYou',
     'context',
@@ -277,8 +280,24 @@ useIntervalFn(
 );
 // Approvals and questions both wait for a person, in the same place, so they are counted together.
 const waiting = computed(() => props.pendingApprovals + props.pendingDecisions);
-// Approvals and questions are both answered above the message box in the agent pane, so that is what opens.
-const reviewWaiting = () => (panels.value.agent = true);
+// Approvals and questions are both answered above the message box in the agent pane. Review goes to the agent and the
+// conversation that asked, opens the pane and brings the first card into view.
+const showWaitingCard = () => {
+    panels.value.agent = true;
+    nextTick(() =>
+        document
+            .querySelector('[data-testid^="decision-"], [data-testid^="approval-"]')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    );
+};
+const reviewWaiting = () => {
+    const at = props.waitingAt;
+    if (at && at !== `${window.location.pathname}${window.location.search}`) {
+        router.visit(at, { onSuccess: showWaitingCard });
+    } else {
+        showWaitingCard();
+    }
+};
 // When a new approval or question appears, say so and offer to go straight to it.
 watch(waiting, (now, before) => {
     if (now > before) {

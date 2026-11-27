@@ -78,6 +78,7 @@ class FactoryController extends Controller
                     'team' => $f->agents->pluck('name')->values(),
                     'from' => ($key = data_get($f->settings, 'blueprint.key')) ? ($blueprints[$key] ?? null) : null,
                     'waiting' => (int) $f->getAttribute('questions_waiting') + (int) ($approvals[$f->id] ?? 0),
+                    'waiting_href' => ((int) $f->getAttribute('questions_waiting') + (int) ($approvals[$f->id] ?? 0)) > 0 ? self::waitingHref($f) : null,
                     'active_at' => $f->getAttribute('active_at') ? Carbon::parse($f->getAttribute('active_at'))->toIso8601String() : null,
                 ])->values(),
             ])->values(),
@@ -85,7 +86,9 @@ class FactoryController extends Controller
             // Teams a factory can start from, besides a lead alone: the active version of each blueprint, which the
             // meta-factory keeps. The meta-factory itself is offered until the server has one.
             // The empty blueprint is what "Lead only" already gives a person, so it is not listed twice.
-            'templates' => collect(Blueprints::activeKeys())->reject(fn (string $key) => $key === 'empty' || ($key === 'meta' && MetaFactory::find()))->map(fn (string $key) => Blueprints::active($key))->filter()->map(fn ($b) => ['key' => $b->key, 'name' => $b->name, 'description' => $b->description, 'version' => $b->version])->values(),
+            'templates' => collect(Blueprints::activeKeys())->reject(fn (string $key) => $key === 'empty' || ($key === 'meta' && MetaFactory::find()))->map(fn (string $key) => Blueprints::active($key))->filter()->map(fn ($b) => ['key' => $b->key, 'name' => $b->name, 'description' => $b->description, 'version' => $b->version,
+                // Who the team is, so a person picks by the team and not by a paragraph.
+                'team' => ['Lead', ...array_map(fn (array $m): string => (string) ($m['name'] ?? AgentPresets::all()[$m['preset'] ?? '']['agent'] ?? 'Member'), (array) ($b->body['members'] ?? []))]])->values(),
         ]);
     }
 
@@ -131,6 +134,26 @@ class FactoryController extends Controller
         $factory->delete();
 
         return redirect()->route('factory.index');
+    }
+
+    /**
+     * Where the oldest thing waiting on the person in a factory is: the agent that asked, in the conversation it asked
+     * from, where the question or approval shows above the message box. The factory's page when it asked from no
+     * conversation.
+     */
+    public static function waitingHref(FactoryInstance $factory): string
+    {
+        $base = "/factories/{$factory->uuid}";
+        $question = $factory->decisions()->where('status', 'pending')->with('agent:id,handle')->orderBy('id')->first();
+        $approval = ApprovalRequest::query()->where('factory_id', $factory->id)->where('status', 'pending')->where('expires_at', '>', now())->orderBy('id')->first();
+        $first = match (true) {
+            $question && (! $approval || $question->created_at <= $approval->created_at) => ['m' => $question->agent?->handle, 'conversation' => $question->conversation_id],
+            $approval !== null => ['m' => $factory->agents()->where('name', data_get($approval->requested_action, 'asked_by'))->value('handle'), 'conversation' => data_get($approval->requested_action, 'conversation')],
+            default => [],
+        };
+        $query = http_build_query(array_filter($first));
+
+        return $query === '' ? $base : "{$base}?{$query}";
     }
 
     /**
@@ -271,6 +294,8 @@ class FactoryController extends Controller
             // Questions agents are waiting on. The agent pane shows them where the person is looking.
             'decisions' => self::decisionsPayload($factory, true),
             'pendingDecisions' => $factory->decisions()->where('status', 'pending')->count(),
+            // Where the oldest thing waiting on the person is, so "waiting for you" goes straight to it.
+            'waitingAt' => fn () => self::waitingHref($factory),
             // Deletes and dismissals agents made without the person, until the person undoes or keeps them.
             'doneWithoutYou' => FactoryOperations::for($factory)->doneWithoutYou(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
