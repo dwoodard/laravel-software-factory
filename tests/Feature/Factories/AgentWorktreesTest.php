@@ -260,8 +260,8 @@ test('a tester reads a teammate\'s worktree as it is, brings in its committed br
         ->and(file_get_contents(WorkingCopy::forAgent($dev)->root.'/draft.txt'))->toBe("not yet\n")
         ->and(gitIn($checkout, 'status', '--porcelain'))->toBe('')
         ->and($factory->events()->where('kind', 'worktree.merged')->exists())->toBeTrue()
-        ->and($tester->worktreeRules())->toContain("You check your teammates' work")
-        ->and($dev->worktreeRules())->not->toContain("You check your teammates' work");
+        ->and($tester->worktreeRules())->toContain("You can check a teammate's work")
+        ->and($dev->worktreeRules())->not->toContain("You can check a teammate's work");
 });
 
 test('a clash changes nothing, and reading or merging is refused without the harness, for a stranger or for oneself', function () {
