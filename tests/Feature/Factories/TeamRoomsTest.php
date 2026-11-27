@@ -419,3 +419,18 @@ test('an agent sets its own one-line status, which the team card and the team li
     expect($listed['lead']['says']['state'])->toBe('waiting')->and($listed['docs']['says']['state'])->toBe('needs-person')->and($listed['api']['says'])->toBeNull()
         ->and($lead->teamRules())->toContain('team_status')->and($docs->teamRules())->toContain('team_status');
 });
+
+test('a member\'s name in a team conversation opens that member with the conversation still open', function () {
+    $owner = User::factory()->create();
+    [$factory, , , $mine] = roomTeam($owner);
+    FactoryAgent::fake(['ok']);
+    expect(callTool('team_send', $factory->lead(), ['to' => ['docs'], 'title' => 'Docs plan', 'text' => 'Write the plan.'], $mine, $owner))->not->toHaveKey('error');
+
+    // The link the name points at: the member in the agent pane, the room in the focus pane, and the author's handle to build it.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs&open=C-1")->assertInertia(fn (Assert $page) => $page
+        ->where('agent.handle', 'docs')->where('room.ref', 'C-1')->where('room.messages.0.handle', 'lead')
+        ->where('room.members.1.handle', 'docs'));
+
+    // A handle that is not on the team leaves the lead in the agent pane.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=nobody&open=C-1")->assertInertia(fn (Assert $page) => $page->where('agent.handle', 'lead'));
+});

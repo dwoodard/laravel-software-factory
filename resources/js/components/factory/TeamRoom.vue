@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { router } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ClampedBlock from '@/components/factory/ClampedBlock.vue';
@@ -61,6 +61,9 @@ const rename = () => {
 };
 
 const handles = computed(() => props.room.members.map((m) => m.handle));
+// A member's name opens that member in the agent pane, with this conversation still open, so the person can talk to it.
+const memberHref = (handle: string) =>
+    `${props.base}?m=${encodeURIComponent(handle)}&open=${props.room.ref}`;
 // Team members that are not in this conversation yet. One click brings one in.
 const outside = computed(() =>
     (props.team ?? []).filter((m) => !handles.value.includes(m.handle)),
@@ -120,8 +123,14 @@ watch(
                             : 'text-muted-foreground'
                     "
                     :title="m.handle"
-                    >{{ m.name
-                    }}<button
+                    ><Link
+                        :href="memberHref(m.handle)"
+                        preserve-scroll
+                        class="hover:underline"
+                        :title="`Talk to ${m.name}`"
+                        :data-testid="`room-member-${m.handle}`"
+                        >{{ m.name }}</Link
+                    ><button
                         v-if="m.role !== 'lead'"
                         type="button"
                         class="ml-1 text-muted-foreground hover:text-destructive"
@@ -185,7 +194,18 @@ watch(
                 data-testid="room-message"
             >
                 <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs">
+                    <Link
+                        v-if="m.handle"
+                        :href="memberHref(m.handle)"
+                        preserve-scroll
+                        class="rounded border px-1.5 py-0.5 font-medium hover:bg-muted"
+                        :class="m.role === 'lead' ? 'border-primary/60' : ''"
+                        :title="`Talk to ${m.author}`"
+                        data-testid="room-message-author"
+                        >{{ m.author }}</Link
+                    >
                     <span
+                        v-else
                         class="rounded border px-1.5 py-0.5 font-medium"
                         :class="
                             m.role === 'lead'
