@@ -86,6 +86,11 @@ abstract class CliRuntime implements AgentRuntime
         if ($agent->exists && $agent->isLead() && Agent::query()->where('factory_id', $agent->factory_id)->whereKeyNot($agent->id)->exists()) {
             $notes[] = $agent->teamFacts(isset($tools['update_team_member']));
         }
+        // How worktrees work, for an agent with the Worktrees harness. Here, so a session resumed from before it had the
+        // harness is told too.
+        if ($agent->exists && isset($tools['list_worktrees']) && ($rules = $agent->worktreeRules()) !== '') {
+            $notes[] = $rules;
+        }
         // The factory's collections, for an agent that has any of their tools. Here, not in the instructions, because a
         // resumed CLI session keeps the instructions it started with.
         if ($agent->exists && array_filter($tools, fn (FactoryTool $t): bool => $t instanceof CollectionTool)) {

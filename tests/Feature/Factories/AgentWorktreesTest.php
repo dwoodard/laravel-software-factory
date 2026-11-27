@@ -1,10 +1,13 @@
 <?php
 
+use App\Agents\FactoryAgent;
 use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolDefinition;
 use App\Models\User;
+use App\Services\AgentRuntimes\ClaudeCliRuntime;
+use App\Services\AgentRuntimes\CliRuntime;
 use App\Tools\ToolRegistry;
 use App\Workspaces\SiteUrls;
 use App\Workspaces\WorkingCopy;
@@ -186,4 +189,27 @@ test('the factory page lists the worktrees for an agent with the harness and not
 
     DB::table('factory_agent_tool')->where('agent_id', $lead->id)->delete();
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertOk()->assertInertia(fn ($page) => $page->has('worktrees', 0));
+});
+
+test('a member that writes code is told about its own worktree, a lead about its team\'s, and an agent without the harness nothing', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $lead = equip($factory->lead());
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    $plain = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'planner']), worktrees: false);
+    $main = gitIn($checkout, 'rev-parse', '--abbrev-ref', 'HEAD');
+
+    expect($dev->worktreeRules())->toContain('on branch factory/ruckus/developer')->toContain("Never merge, push or change {$main}")
+        ->not->toContain('Your team\'s code work')
+        ->and($lead->worktreeRules())->toContain('Your team\'s code work')->toContain('give it list_worktrees with update_team_member')
+        ->and($plain->worktreeRules())->toBe('')
+        ->and(collect(FactoryAgent::sections($dev))->firstWhere('key', 'worktrees')['text'])->toBe($dev->worktreeRules())
+        ->and(collect(FactoryAgent::sections($plain))->firstWhere('key', 'worktrees'))->toBeNull();
+
+    // A CLI agent is told with every message, so a session resumed from before it had the harness learns it too.
+    $dev->update(['runtime' => 'claude-cli', 'model' => 'haiku']);
+    $plain->update(['runtime' => 'claude-cli', 'model' => 'haiku']);
+    $runtime = app(ClaudeCliRuntime::class);
+    $sent = fn (Agent $a) => (new ReflectionMethod(CliRuntime::class, 'withTeam'))->invoke($runtime, $a->fresh(), 'Fix the route.');
+    expect($sent($dev))->toContain('on branch factory/ruckus/developer')->toEndWith("\n\nFix the route.")
+        ->and($sent($plain))->not->toContain('worktree');
 });

@@ -58,6 +58,7 @@ class FactoryAgent implements Agent, Conversational, HasTools
             ['key' => 'custom', 'title' => 'System prompt', 'source' => 'Yours to edit', 'text' => trim((string) $record->instructions)],
             ['key' => 'team', 'title' => 'Team', 'source' => 'Built from the team as it is now', 'text' => $record->teamRules()],
             ['key' => 'spec', 'title' => 'Writing a spec', 'source' => 'From resources/prompts/spec.md, for an agent with draft_spec', 'text' => $record->specRules()],
+            ['key' => 'worktrees', 'title' => 'Worktrees', 'source' => 'From resources/prompts/worktrees.md, for an agent with the Worktrees harness', 'text' => $record->worktreeRules()],
             ['key' => 'conversation', 'title' => 'Conversation prompt', 'source' => 'From Settings, Convo Prompt', 'text' => $record->conversationRules()],
             ['key' => 'preferences', 'title' => 'Preferences', 'source' => 'From Settings, Preferences', 'text' => $preferences->isEmpty() ? '' : "How the people here like things done. Follow these unless the person says otherwise in this conversation:\n".$preferences->map(fn (string $p) => "- {$p}")->implode("\n")],
             ['key' => 'collections', 'title' => 'Collections', 'source' => "From the factory's blueprint", 'text' => Collections::promptNote($record->factory_id)],

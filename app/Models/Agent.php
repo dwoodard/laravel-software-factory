@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Process;
 
 final class Agent extends Model implements ProjectScoped
 {
@@ -191,6 +192,32 @@ final class Agent extends Model implements ProjectScoped
         }
 
         return trim((string) file_get_contents(resource_path('prompts/spec.md')));
+    }
+
+    /**
+     * How worktrees work, for an agent with the Worktrees harness: a member that writes code is told about its own
+     * worktree, and a lead that runs the team is told how to put its members on worktrees. Empty for anyone else.
+     */
+    public function worktreeRules(): string
+    {
+        if (! $this->exists || ! $this->worksInOwnCopy()) {
+            return '';
+        }
+        $on = $this->tools()->wherePivot('enabled', true)->pluck('name')->all();
+        $writes = array_intersect(['write_file', 'edit_file'], $on) !== [];
+        $leads = $this->isLead() && in_array('update_team_member', $on, true);
+        if (! $writes && ! $leads) {
+            return '';
+        }
+
+        $text = (string) file_get_contents(resource_path('prompts/worktrees.md'));
+        [$head, $rest] = explode('<!-- member -->', $text, 2);
+        [$member, $lead] = explode('<!-- lead -->', $rest, 2);
+        $checkout = $this->factoryInstance->project;
+        $current = $checkout->followsFolder() ? trim((string) Process::path((string) $checkout->local_path)->run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])->output()) : '';
+        $parts = array_filter([trim($head), $writes ? trim($member) : '', $leads ? trim($lead) : '']);
+
+        return strtr(implode("\n\n", $parts), ['{{branch}}' => ($copy = WorkingCopy::forAgent($this))->currentBranch() ?? $copy->branch, '{{checkout_branch}}' => $current !== '' ? $current : 'main']);
     }
 
     /** @return BelongsTo<FactoryInstance, $this> */

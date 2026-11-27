@@ -51,7 +51,7 @@ final class UpdateTeamMember implements FactoryTool
             'model' => $schema->string()->description('The model, from list_models.'),
             'reasoning' => $schema->string()->enum(['low', 'medium', 'high'])->description('How much the member thinks.'),
             'runtime' => $schema->string()->enum(['laravel-ai', 'codex-cli', 'claude-cli'])->description('How the member runs: laravel-ai is the factory agent, the others are command line agents. A person must approve a change.'),
-            'enable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch on for the member. A person must approve this. A member cannot change code until it has the coding tools, which are '.implode(', ', ToolRegistry::OPT_IN).'. They exist for members even though they are not in your own tool list: when a person asks for a member to write code, have coding access or use the coding tools, pass those names here.'),
+            'enable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch on for the member. A person must approve this. A member cannot change code until it has the coding tools, which are '.implode(', ', ToolRegistry::OPT_IN).'. They exist for members even though they are not in your own tool list: when a person asks for a member to write code, have coding access or use the coding tools, pass those names here. Pass list_worktrees with them so the member writes in a git worktree of its own instead of the copy every member shares.'),
             'disable_tools' => $schema->array()->items($schema->string())->description('Tool names to switch off for the member.'),
         ];
     }
