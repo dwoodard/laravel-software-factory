@@ -61,6 +61,28 @@ test('the factory list says for each factory whether it is live, who is on it, w
     $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page->where('projects.0.factories.0.state', 'retired'));
 });
 
+test('a project owner removes a project with its factories, and nobody else can, nor the meta-factory\'s project', function () {
+    $me = User::factory()->create();
+    $factory = factoryFor($me, 'Old');
+    $project = $factory->project;
+    $member = User::factory()->create();
+    grant($project, $member, 'member');
+
+    $this->actingAs($member)->delete("/projects/{$project->id}")->assertForbidden();
+    $this->actingAs(User::factory()->create())->delete("/projects/{$project->id}")->assertNotFound();
+    expect(Project::query()->whereKey($project->id)->exists())->toBeTrue();
+
+    $this->actingAs($me)->delete("/projects/{$project->id}")->assertRedirect('/factories');
+    expect(Project::query()->whereKey($project->id)->exists())->toBeFalse()
+        ->and(FactoryInstance::query()->whereKey($factory->id)->exists())->toBeFalse();
+
+    // The project that holds the meta-factory stays, with a reason.
+    $meta = factoryFor($me, 'Meta');
+    $meta->update(['settings' => ['kind' => 'meta']]);
+    $this->actingAs($me)->delete("/projects/{$meta->project_id}")->assertSessionHasErrors('project');
+    expect(Project::query()->whereKey($meta->project_id)->exists())->toBeTrue();
+});
+
 test('a factory page loads its own data and is hidden from non-members', function () {
     $me = User::factory()->create();
     $a = factoryFor($me, 'A');

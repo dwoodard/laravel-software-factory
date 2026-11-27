@@ -30,6 +30,7 @@ Route::get('open/{code}', OpenLinkController::class)->middleware('throttle:10,1'
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('factories', [FactoryController::class, 'index'])->name('factory.index');
     Route::post('projects/{project}/factories', [FactoryController::class, 'store'])->whereNumber('project')->name('factory.store');
+    Route::delete('projects/{project}', [FactoryController::class, 'destroyProject'])->whereNumber('project')->name('factory.projects.destroy');
     Route::delete('factories/{factory:uuid}', [FactoryController::class, 'destroy'])->name('factory.destroy');
 
     Route::prefix('factories/{factory:uuid}')->scopeBindings()->group(function () {

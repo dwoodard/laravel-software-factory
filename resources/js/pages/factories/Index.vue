@@ -108,6 +108,32 @@ const create = () => {
     );
 };
 
+// Removing a project takes its factories with it, so the dialog says what goes and what stays.
+const removeProject = async (project: ProjectGroup) => {
+    const count = project.factories.length;
+    const ok = await confirmAction({
+        title: `Remove the project "${project.name}"?`,
+        description:
+            (count
+                ? `This permanently deletes its ${count === 1 ? 'factory' : `${count} factories`} (${project.factories.map((f) => f.name).join(', ')}) with their agents, conversations, work items, runs, pages and history, `
+                : 'This permanently deletes it ') +
+            "and the server's copy of its code. Your project folder on disk is not touched. It cannot be undone.",
+        confirmLabel: 'Remove project',
+        destructive: true,
+    });
+    if (!ok) return;
+    router.delete(`/projects/${project.id}`, {
+        preserveScroll: true,
+        onSuccess: () => toast.success(`"${project.name}" was removed.`),
+        onError: (errors) =>
+            toast.error(
+                String(
+                    Object.values(errors)[0] ?? 'Could not remove the project.',
+                ),
+            ),
+    });
+};
+
 const remove = async (factory: FactoryCard) => {
     const ok = await confirmAction({
         title: `Delete "${factory.name}"?`,
@@ -191,12 +217,23 @@ const remove = async (factory: FactoryCard) => {
                         >project</span
                     >
                 </h2>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    @click="startCreate(project)"
-                    >New factory</Button
-                >
+                <span class="flex gap-2">
+                    <Button
+                        v-if="project.owner && !project.factories.some((f) => f.meta) && !(meta && meta.project.id === project.id)"
+                        size="sm"
+                        variant="ghost"
+                        class="text-muted-foreground hover:text-destructive"
+                        :data-testid="`remove-project-${project.id}`"
+                        @click="removeProject(project)"
+                        >Remove project</Button
+                    >
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        @click="startCreate(project)"
+                        >New factory</Button
+                    >
+                </span>
             </div>
             <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 <div
@@ -289,6 +326,16 @@ const remove = async (factory: FactoryCard) => {
                         @click="startCreate(project)"
                         >Start a team</Button
                     >
+                    <button
+                        v-if="project.owner && !(meta && meta.project.id === project.id)"
+                        type="button"
+                        class="rounded p-0.5 text-muted-foreground hover:text-destructive"
+                        :aria-label="`Remove the project ${project.name}`"
+                        :title="`Remove the project ${project.name}`"
+                        @click="removeProject(project)"
+                    >
+                        <Trash2 class="size-3.5" />
+                    </button>
                 </li>
             </ul>
         </section>

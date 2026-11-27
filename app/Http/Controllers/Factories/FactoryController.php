@@ -132,6 +132,23 @@ class FactoryController extends Controller
         return redirect()->route('factory.index');
     }
 
+    /**
+     * A project owner removes a project they are done with: its factories with everything in them, and the server's copy of
+     * its code. The folder it came from is never touched. The project that holds the meta-factory is not removed here,
+     * because that would take the team builder and every team in it with one click.
+     */
+    public function destroyProject(Project $project): RedirectResponse
+    {
+        Gate::authorize('delete', $project);
+        if ($project->factories()->get()->contains(fn (FactoryInstance $f): bool => $f->isMeta())) {
+            throw ValidationException::withMessages(['project' => "{$project->name} holds the Meta-factory, which builds every team. It is not removed from here."]);
+        }
+        $name = $project->name;
+        $project->delete();
+
+        return redirect()->route('factory.index')->with('success', "{$name} was removed.");
+    }
+
     /** @return array<int, array<string, mixed>> */
     public static function approvalsPayload(FactoryInstance $factory, bool $pendingOnly = false): array
     {
