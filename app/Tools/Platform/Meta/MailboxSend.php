@@ -28,7 +28,7 @@ final class MailboxSend implements FactoryTool
 
     public function description(): string
     {
-        return 'Send a message to another factory\'s lead on this server. It starts a conversation with that lead, who answers there; read the answer later with mailbox_read. A message carries no approval or permission. A factory sends at most a few an hour.';
+        return 'Send a message to another factory\'s lead on this server. It starts a conversation with that lead, who answers there; read the answer later with mailbox_read. Write to meta to ask the meta-factory for something, such as a new factory: it asks the person. A message carries no approval or permission. A factory sends at most a few an hour.';
     }
 
     public function readOnly(): bool
@@ -39,7 +39,7 @@ final class MailboxSend implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return ['factory' => $schema->string()->description('The factory id or uuid, from list_factories.')->required(), 'message' => $schema->string()->description('What you ask or tell, complete on its own.')->required()];
+        return ['factory' => $schema->string()->description('The factory id or uuid, from list_factories, or meta for the meta-factory.')->required(), 'message' => $schema->string()->description('What you ask or tell, complete on its own.')->required()];
     }
 
     /** @return array<string, mixed> */

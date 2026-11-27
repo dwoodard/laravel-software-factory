@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\Conversation;
+use App\Models\CronJob;
 use App\Models\Decision;
 use App\Models\Room;
 use App\Models\SubagentRun;
@@ -77,7 +78,7 @@ final class MessagePresenter
             $content = (string) preg_replace('/\n\n\[Automatic note: your first try at this message stopped.*\]\z/s', '', $content);
         }
 
-        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->roomDelivery($content)) : null;
+        $subagent = $message->role === 'user' ? ($this->subagentResult($message, $content) ?? $this->jobRun($content) ?? $this->roomDelivery($content)) : null;
         $tools = $message->role === 'assistant' ? $this->tools((array) $message->steps) : [];
         if ($message->role === 'assistant' && $content === '' && ! $tools) {
             return null;
@@ -93,6 +94,8 @@ final class MessagePresenter
             // The team conversation this message brought news from, such as "C-1", so the chat can open it.
             'room' => $subagent['room'] ?? null,
             'notes' => $subagent['notes'] ?? null,
+            // The scheduled job this message is a run of, shown collapsed under the job's name.
+            'job' => $subagent['job'] ?? null,
             // A person's answer to a question or decision on a request, told to the agent as an automatic message.
             'reply' => $message->role === 'user' ? $this->reply($content) : null,
             'at' => $message->getAttribute('created_at')?->toIso8601String(),
@@ -100,6 +103,22 @@ final class MessagePresenter
             'tools' => $tools,
             'citations' => $message->role === 'assistant' ? $this->citations($content) : [],
         ];
+    }
+
+    /**
+     * A scheduled job's run, recorded in the agent's conversation for that job. It is shown as the job only when this
+     * conversation really is that job's, so a person cannot make their own text look like one.
+     *
+     * @return array{author: string, content: string, job: string}|null
+     */
+    private function jobRun(string $content): ?array
+    {
+        if (! preg_match('/\A\[Automatic message: job (\d+) ran\.\]\n<job_prompt>\n(.*)\n<\/job_prompt>\z/s', $content, $m) || (int) $this->conversation->getAttribute('cron_job_id') !== (int) $m[1]) {
+            return null;
+        }
+        $name = (string) (CronJob::query()->whereKey((int) $m[1])->value('name') ?? 'a scheduled job');
+
+        return ['author' => "Job {$name}", 'content' => $m[2], 'job' => $name];
     }
 
     /**

@@ -314,6 +314,43 @@ final class FactoryOperations
     }
 
     /**
+     * The human-near-the-loop gate, in code: an agent's action that needs the person's yes asks them a Decision for you
+     * (Yes, No, Other) the first time and stops; it is refused while the question waits; on a yes it goes ahead once, in the
+     * name of the person who said yes. Any other answer refuses it and lets the agent ask again. A person acting directly is
+     * their own yes. Returns the person the action is done for.
+     *
+     * @throws ApprovalWaiting when the question was just asked
+     */
+    public function requireDecision(Actor $actor, string $key, string $question, ?Conversation $conversation = null): User
+    {
+        if ($actor->isHuman() && $actor->user) {
+            return $actor->user;
+        }
+        $agent = $actor->agent ?? throw new OperationException('denied', 'Only a person or an agent does this.');
+        $key = Str::limit($key, 190, '');
+        $decision = $this->factory->decisions()->where('action_key', $key)->latest('id')->first();
+
+        if ($decision === null) {
+            $decision = $this->decisionAsk($actor, $question, ['Yes', 'No'], $conversation);
+            $decision->update(['action_key' => $key]);
+
+            throw new ApprovalWaiting($decision->id, "Asked the person (question {$decision->id}): {$question} Wait for their answer: it arrives as a message. On a yes, make the same call again.");
+        }
+        if ($decision->status === 'pending') {
+            throw new OperationException('invalid', "This waits on the person's answer to question {$decision->id}. Do not do it before they say yes.");
+        }
+
+        // A yes is used once; any answer frees the key, so a later call asks again.
+        Decision::query()->whereKey($decision->id)->update(['action_key' => null]);
+        if ($decision->status !== 'answered' || strtolower(trim((string) $decision->answer)) !== 'yes') {
+            throw new OperationException('invalid', "The person did not approve it (question {$decision->id}): ".($decision->answer ?? $decision->status).'. Change what they asked for before you ask again.');
+        }
+        $this->record($actor, 'decision.used', "{$agent->name} went ahead on the person's yes to question {$decision->id}", "decision:{$decision->id}");
+
+        return User::query()->whereKey($decision->answered_by_user_id)->first() ?? throw new OperationException('invalid', 'The person who said yes is gone, so there is nobody to do it for.');
+    }
+
+    /**
      * An agent takes back its own question or approval request once it no longer applies, so the person is not asked about
      * something that is moot. Only the agent that asked, and only while nothing was decided. A run that waited on the
      * question goes on.
@@ -355,6 +392,38 @@ final class FactoryOperations
         $this->record($actor, 'approval.withdrawn', "{$agent->name} withdrew approval request {$approval->id}: ".Str::limit($reason, 120));
 
         return ['withdrawn' => "approval {$approval->id}"];
+    }
+
+    /**
+     * A scheduled job ran on an agent: its prompt and the agent's answer go into that agent's conversation for the job, so a
+     * person reads what the lead caught up on where they talk to it, collapsed under the job's name. Each job keeps one
+     * conversation with its agent. Nothing is sent to the agent: this is a record, not a turn.
+     */
+    public function jobReport(CronJob $job, Agent $agent, string $prompt, string $answer): Conversation
+    {
+        $this->ownAgent($agent);
+        $person = $this->factory->project->members()->wherePivot('role', 'owner')->orderBy('users.id')->first()
+            ?? throw new OperationException('invalid', 'This project has no owner to keep the job conversation for.');
+        $conversation = $this->factory->conversations()->where('agent_id', $agent->id)->where('cron_job_id', $job->id)->first();
+        if (! $conversation) {
+            $conversation = $this->factory->conversations()->create(['agent_id' => $agent->id, 'started_by_user_id' => $person->id, 'title' => Str::limit("Job: {$job->name}", 250, ''), 'cron_job_id' => $job->id]);
+            app(ConversationStore::class)->storeConversation(SdkConversation::participantType($person), SdkConversation::participantKey($person), $conversation->title, $conversation->id);
+        }
+
+        $table = config('ai.conversations.tables.messages', 'agent_conversation_messages');
+        $now = now();
+        DB::table($table)->insert([
+            ['id' => (string) Str::uuid7(), 'conversation_id' => $conversation->id, 'participant_type' => SdkConversation::participantType($person), 'participant_id' => SdkConversation::participantKey($person),
+                'agent' => $agent->name, 'role' => 'user', 'content' => "[Automatic message: job {$job->id} ran.]\n<job_prompt>\n".trim($prompt)."\n</job_prompt>",
+                'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => $now, 'updated_at' => $now],
+            ['id' => (string) Str::uuid7(), 'conversation_id' => $conversation->id, 'participant_type' => null, 'participant_id' => null,
+                'agent' => $agent->name, 'role' => 'assistant', 'content' => trim($answer) ?: '(no answer)',
+                'attachments' => '[]', 'steps' => '[]', 'usage' => '[]', 'meta' => '[]', 'status' => 'completed', 'created_at' => $now->copy()->addSecond(), 'updated_at' => $now->copy()->addSecond()],
+        ]);
+        $conversation->touch();
+        $this->record(Actor::system(), 'job.reported', "Job \"{$job->name}\" ran on {$agent->name}: ".Str::limit(trim($answer), 120), "conversation:{$conversation->id}");
+
+        return $conversation;
     }
 
     /**

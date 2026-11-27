@@ -2,9 +2,12 @@
 
 use App\Models\Agent;
 use App\Models\Conversation;
+use App\Models\Decision;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
+use App\Operations\Actor;
+use App\Operations\FactoryOperations;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
@@ -33,6 +36,12 @@ function teamFactory(User $user): FactoryInstance
     $factory->createDefaultAgent()->update(['name' => 'Lead', 'provider' => 'ollama', 'model' => 'test']);
 
     return $factory;
+}
+
+/** A person answers a question an agent asked: Yes unless told otherwise. */
+function sayYes(FactoryInstance $factory, User $person, int $decisionId, string $answer = 'Yes'): void
+{
+    FactoryOperations::for($factory)->decisionAnswer(Actor::human($person), Decision::query()->findOrFail($decisionId), $answer);
 }
 
 function callTool(string $tool, Agent $agent, array $input, ?Conversation $conversation = null, ?User $user = null): array

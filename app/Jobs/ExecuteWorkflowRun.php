@@ -2,8 +2,11 @@
 
 namespace App\Jobs;
 
+use App\Models\CronJob;
+use App\Models\CronRun;
 use App\Models\StepRun;
 use App\Models\WorkflowRun;
+use App\Operations\FactoryOperations;
 use App\Pipeline\CodeChangeJob;
 use App\Services\Activity;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
@@ -60,10 +63,27 @@ class ExecuteWorkflowRun implements ShouldQueue
             $run->update(['status' => 'completed', 'finished_at' => now()]);
             $run->workItem->update(['status' => 'completed']);
             Activity::record($run->workItem->factoryInstance, 'run.completed', "Run {$run->id} completed", null, "work-item:{$run->work_item_id}");
+            $this->reportJob($run);
         } catch (Throwable $e) {
             $run->update(['status' => 'failed', 'finished_at' => now()]);
             $run->workItem->update(['status' => 'failed']);
             Activity::record($run->workItem->factoryInstance, 'run.failed', "Run {$run->id} failed: ".$e->getMessage(), null, "work-item:{$run->work_item_id}");
+        }
+    }
+
+    /** A run a scheduled job fired is told in its agent's conversation for the job, so the person reads it where they talk to the agent. */
+    private function reportJob(WorkflowRun $run): void
+    {
+        $jobId = CronRun::query()->where('work_item_id', $run->work_item_id)->value('cron_job_id');
+        $job = $jobId ? CronJob::query()->whereKey($jobId)->first() : null;
+        $step = $run->steps()->where('step_key', 'ai')->first();
+        if (! $job || ! $run->agent || ! $step) {
+            return;
+        }
+        try {
+            FactoryOperations::for($run->workItem->factoryInstance)->jobReport($job, $run->agent, (string) ($run->workItem->description ?: data_get($step->input, 'prompt', '')), (string) data_get($step->output, 'text', ''));
+        } catch (Throwable) {
+            // The run is done and recorded; a report that cannot be written must not fail it.
         }
     }
 

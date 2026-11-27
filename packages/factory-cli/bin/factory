@@ -1301,6 +1301,23 @@ HELP;
         exit(0);
     }
     fail('Usage: factory blueprints [list | show <key> [<version>] | activate <key> <version> | retire <key> <version> | upgrade <factory id> | changes | builder <factory id>|none | abandon <id>]');
+} elseif ($command === 'spin-up') {
+    // Spin up an empty factory here, in this repo's project, from a blueprint the meta-factory keeps. Running it is your yes.
+    $words = array_values(array_filter(array_slice($argv, 2), fn ($a) => ! str_starts_with($a, '--')));
+    $blueprint = $words[0] ?? fail('Usage: factory spin-up <blueprint> ["name"] [--mission="..."]   (blueprints: factory blueprints; empty is a lead alone)');
+    $mission = null;
+    foreach ($argv as $a) {
+        str_starts_with($a, '--mission=') && $mission = substr($a, 10);
+    }
+    $project = currentProject($projectFile);
+    [, $r] = api('POST', "projects/{$project['id']}/spin-up", array_filter(['blueprint' => $blueprint, 'name' => $words[1] ?? null, 'mission' => $mission]), 300);
+    $f = $r['data'];
+    echo "Spun up {$f['name']} ({$f['slug']}) from {$f['blueprint']['key']} v{$f['blueprint']['version']}. It is {$f['stage']}: it runs no work until you mark it live.\n";
+    foreach ($f['report'] as $step) {
+        echo sprintf("  %-8s %s %s\n", $step['step'], $step['ok'] ? 'ok ' : '!! ', $step['detail']);
+    }
+    echo "\nOpen it: factory use {$f['slug']} && factory open    Go live: factory live {$f['id']}\n";
+    exit(0);
 } elseif (in_array($command, ['live', 'retire', 'restore'], true)) {
     // Where a factory is in its life: an empty one goes live, a running one retires, a retired one comes back.
     $id = $argv[2] ?? '';
@@ -1313,5 +1330,5 @@ HELP;
     echo "{$r['data']['name']} is {$r['data']['stage']}.\n";
     exit(0);
 } else {
-    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade|changes|builder|abandon] | live|retire|restore <factory id> | open\n";
+    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade|changes|builder|abandon] | spin-up <blueprint> [\"name\"] | live|retire|restore <factory id> | open\n";
 }

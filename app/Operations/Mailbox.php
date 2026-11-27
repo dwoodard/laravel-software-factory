@@ -87,10 +87,14 @@ final class Mailbox
         ];
     }
 
-    /** A factory on this server whose project shares an owner with this one's, by id or uuid. Never itself. */
+    /** A factory on this server whose project shares an owner with this one's, by id or uuid, or "meta" for the meta-factory. Never itself. */
     private function find(string|int $ref): FactoryInstance
     {
         $ref = (string) $ref;
+        if ($ref === 'meta') {
+            $meta = MetaFactory::find();
+            $ref = $meta && $meta->id !== $this->factory->id ? (string) $meta->id : throw new OperationException('not_found', 'This server has no meta-factory to write to. A person starts one from the Meta-factory template.');
+        }
         $factory = FactoryInstance::query()->whereKeyNot($this->factory->id)->where(fn ($q) => ctype_digit($ref) ? $q->whereKey((int) $ref) : $q->where('uuid', $ref))->first();
 
         return $factory ?? throw new OperationException('not_found', "No other factory \"{$ref}\". Use its id or uuid from list_factories.");

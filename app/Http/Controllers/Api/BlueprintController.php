@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\FactoryInstance;
+use App\Models\Project;
 use App\Operations\Actor;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
@@ -53,6 +54,24 @@ class BlueprintController extends Controller
         $version = $request->validate(['version' => ['nullable', 'integer', 'min:1']])['version'] ?? null;
 
         return $this->act(fn () => MetaFactory::for($meta)->upgrade(Actor::human($request->user()), MetaFactory::for($meta)->factoryFind($factory->id), $version !== null ? (int) $version : null));
+    }
+
+    /**
+     * A person spins up an empty factory in a project of theirs, from any repo where they ran factory init: their own call is
+     * their yes. The meta-factory must reach the project (they share an owner).
+     */
+    public function spinUp(Request $request, Project $project): JsonResponse
+    {
+        $meta = $this->meta();
+        Gate::authorize('update', $project);
+        $data = $request->validate(['blueprint' => ['required', 'string', 'max:64'], 'name' => ['nullable', 'string', 'max:255'], 'mission' => ['nullable', 'string', 'max:2000']]);
+
+        return $this->act(function () use ($request, $meta, $project, $data) {
+            $factory = MetaFactory::for($meta)->spinUp(Actor::human($request->user()), $data['blueprint'], (string) ($data['name'] ?? ''), $data['mission'] ?? null, $project->id);
+
+            return ['id' => $factory->id, 'uuid' => $factory->uuid, 'name' => $factory->name, 'slug' => $factory->slug, 'stage' => $factory->stage(), 'blueprint' => $factory->blueprint(),
+                'url' => route('factory.show', $factory->uuid), 'report' => data_get($factory->settings, 'spin_up.steps', [])];
+        });
     }
 
     public function changes(): JsonResponse

@@ -129,6 +129,8 @@ export type ChatMessage = {
     author: string;
     /** An automatic message (a subagent's result or news from a team conversation), which the chat renders as markdown. */
     subagent: boolean;
+    /** A scheduled job's run in this agent's conversation for the job, such as Team catch-up. */
+    job?: string | null;
     /** The team conversation this message brought news from, such as "C-1". */
     room: string | null;
     /** That news as one card per message: who to whom, the text, and what the sender really did, from the record. */

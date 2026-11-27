@@ -4,6 +4,7 @@ use App\Jobs\ReplyToConversation;
 use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\BlueprintChange;
+use App\Models\Decision;
 use App\Models\FactoryBlueprint;
 use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
@@ -65,8 +66,8 @@ test('blueprints are seeded from the templates in code once, as active version 1
     expect(FactoryBlueprint::query()->where('key', 'dev-team')->count())->toBe(1)
         ->and(Blueprints::active('dev-team')->version)->toBe(1)
         ->and(Blueprints::active('meta')->body['members'][0]['name'])->toBe('Blueprint keeper')
-        ->and(Blueprints::activeKeys())->toBe(['dev-team', 'meta'])
-        ->and(BlueprintChange::query()->where('kind', 'seed')->count())->toBe(2);
+        ->and(Blueprints::activeKeys())->toBe(['dev-team', 'empty', 'meta'])
+        ->and(BlueprintChange::query()->where('kind', 'seed')->count())->toBe(3);
 });
 
 test('a factory records the blueprint version it started from', function () {
@@ -170,17 +171,22 @@ test('a blueprint change that would not make a working team is refused, and an a
     expect(FactoryBlueprint::query()->where('key', 'dev-team')->count())->toBe(1);
 });
 
-test('the keeper spins up a factory only after a person approves, and it gets the blueprint team at once', function () {
+test('the keeper spins up a factory only after a person says yes, and it gets the blueprint team and a report at once', function () {
     $owner = User::factory()->create();
     $meta = metaFactory($owner);
     $keeper = keeper($meta);
     $input = ['blueprint' => 'dev-team', 'name' => 'Notes factory', 'mission' => 'Keep notes.'];
 
+    // Human near the loop: a Decision for you, Yes or No, and nothing exists until the yes.
     $asked = callTool('spin_up_factory', $keeper, $input);
-    expect($asked['approval_required'] ?? false)->toBeTrue()
+    $decision = Decision::query()->findOrFail($asked['decision_id']);
+    expect($asked['status'])->toBe('waiting')
+        ->and($decision->question)->toBe('Approve spinning up the empty factory "Notes factory" from Dev team (dev-team v1) in project '.$meta->project->name.'?')
+        ->and($decision->options)->toBe(['Yes', 'No'])
+        ->and(callTool('spin_up_factory', $keeper, $input)['error'])->toContain("waits on the person's answer")
         ->and(FactoryInstance::query()->where('name', 'Notes factory')->exists())->toBeFalse();
 
-    approveLatest($meta, $owner);
+    sayYes($meta, $owner, $decision->id);
     $made = callTool('spin_up_factory', $keeper, $input);
 
     $factory = FactoryInstance::query()->where('name', 'Notes factory')->firstOrFail();
@@ -190,8 +196,16 @@ test('the keeper spins up a factory only after a person approves, and it gets th
         ->and($factory->blueprint())->toBe(['key' => 'dev-team', 'version' => 1])
         ->and($factory->agents()->orderBy('id')->pluck('name')->all())->toBe(['Lead', 'Developer', 'Tester', 'Reviewer'])
         ->and($meta->events()->where('kind', 'meta.spun-up')->count())->toBe(1)
-        // The team was applied in the name of the person who approved it.
-        ->and($factory->events()->where('kind', 'factory.template')->value('user_id'))->toBe($owner->id);
+        // The team was applied in the name of the person who said yes.
+        ->and($factory->events()->where('kind', 'factory.template')->value('user_id'))->toBe($owner->id)
+        // The report: plan, init, install, check. This project has no workspace, so init says so.
+        ->and(array_column($made['report'], 'step'))->toBe(['plan', 'init', 'install', 'check'])
+        ->and($made['report'][0]['detail'])->toContain('dev-team v1')
+        ->and($made['report'][1])->toMatchArray(['ok' => false])
+        ->and($meta->pages()->where('title', 'Spin-up report: Notes factory')->exists())->toBeTrue();
+
+    // The yes was used once: the same call asks again.
+    expect(callTool('spin_up_factory', $keeper, $input)['status'])->toBe('waiting');
 
     // Never the meta blueprint, and never in a project the meta-factory does not reach.
     expect(callTool('spin_up_factory', $keeper, ['blueprint' => 'meta', 'name' => 'Meta 2'])['error'])->toContain('one meta-factory');
@@ -387,7 +401,7 @@ test('the meta-factory settings show its blueprints and factories, and only its 
     MetaFactory::for($meta)->blueprintClone(Actor::agent(keeper($meta)), 'dev-team', 'notes-team', 'Notes team', reason: 'Notes.');
 
     $bundle = $this->actingAs($owner)->getJson("/factories/{$meta->uuid}/settings")->assertOk()->json('meta');
-    expect(array_column($bundle['blueprints'], 'key'))->toBe(['dev-team', 'meta', 'notes-team'])
+    expect(array_column($bundle['blueprints'], 'key'))->toBe(['dev-team', 'empty', 'meta', 'notes-team'])
         ->and(array_column($bundle['factories'], 'name'))->toBe(['Dev']);
 
     $this->actingAs($member)->post("/factories/{$meta->uuid}/blueprints/notes-team/1/activate")->assertForbidden();
@@ -437,4 +451,29 @@ test('the API lists blueprints and lets the meta-factory owner activate and upgr
     $this->postJson('/api/v1/blueprints/dev-team/versions/9/activate')->assertNotFound();
     $this->postJson("/api/v1/factories/{$dev->id}/upgrade")->assertOk()->assertJsonPath('data.to', 2);
     $this->postJson("/api/v1/factories/{$dev->id}/upgrade")->assertStatus(422);
+});
+
+test('the empty blueprint is a lead alone, and a factory needs no name', function () {
+    $owner = User::factory()->create();
+    $meta = metaFactory($owner);
+    $keeper = keeper($meta);
+
+    $asked = callTool('spin_up_factory', $keeper, ['blueprint' => 'empty']);
+    expect(Decision::query()->find($asked['decision_id'])->question)->toContain('"Empty factory" from Empty factory (empty v1)');
+    sayYes($meta, $owner, $asked['decision_id']);
+    $made = callTool('spin_up_factory', $keeper, ['blueprint' => 'empty']);
+
+    $factory = FactoryInstance::query()->where('uuid', $made['factory']['uuid'])->firstOrFail();
+    expect($factory->name)->toBe('Empty factory')
+        ->and($factory->agents()->pluck('name')->all())->toBe(['Lead'])
+        ->and($factory->stage())->toBe('empty')
+        ->and($factory->blueprint())->toBe(['key' => 'empty', 'version' => 1]);
+
+    // A person leaves the name out too; a second one gets a number.
+    $this->actingAs($owner)->post("/projects/{$meta->project_id}/factories", ['template' => 'dev-team'])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->post("/projects/{$meta->project_id}/factories", ['template' => 'dev-team'])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->post("/projects/{$meta->project_id}/factories", [])->assertSessionHasNoErrors();
+    expect(FactoryInstance::query()->where('project_id', $meta->project_id)->pluck('name')->all())->toContain('Dev team', 'Dev team 2', 'Lead only');
+    // The empty blueprint is not listed for a person: Lead only gives the same.
+    $this->actingAs($owner)->get('/factories')->assertInertia(fn ($page) => $page->where('templates', fn ($t) => ! collect($t)->contains('key', 'empty')));
 });

@@ -2,7 +2,7 @@
 
 use App\Actions\StartWorkItemRun;
 use App\FactoryJobs\JobCatalog;
-use App\Models\ApprovalRequest;
+use App\Models\Decision;
 use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
@@ -79,15 +79,20 @@ test('a person retires a factory and restores it with the scheduled jobs it had 
         ->and(fn () => FactoryOperations::for($meta)->retire(Actor::human($owner)))->toThrow(OperationException::class, 'meta-factory is not retired');
 });
 
-test('the keeper retires a factory only after a person approves, in that person name', function () {
+test('the keeper retires a factory only after a person says yes, in that person name', function () {
     $owner = User::factory()->create();
     [$meta, $factory, $keeper] = spunUp($owner);
 
-    expect(callTool('retire_factory', $keeper, ['factory' => $factory->uuid, 'reason' => 'Its problem is solved.'])['approval_required'] ?? false)->toBeTrue()
+    $asked = callTool('retire_factory', $keeper, ['factory' => $factory->uuid, 'reason' => 'Its problem is solved.']);
+    expect($asked['status'])->toBe('waiting')
+        ->and(Decision::query()->find($asked['decision_id'])->question)->toBe('Approve retiring the factory "Notes factory"? Its problem is solved.')
         ->and($factory->refresh()->isRetired())->toBeFalse();
 
-    $approval = ApprovalRequest::query()->where('factory_id', $meta->id)->where('status', 'pending')->latest('id')->firstOrFail();
-    FactoryOperations::for($meta)->decideApproval(Actor::human($owner), $approval, true);
+    // A no refuses it, and the keeper asks again.
+    sayYes($meta, $owner, $asked['decision_id'], 'No');
+    expect(callTool('retire_factory', $keeper, ['factory' => $factory->uuid, 'reason' => 'Its problem is solved.'])['error'])->toContain('did not approve');
+    $again = callTool('retire_factory', $keeper, ['factory' => $factory->uuid, 'reason' => 'Its problem is solved.']);
+    sayYes($meta, $owner, $again['decision_id']);
     expect(callTool('retire_factory', $keeper, ['factory' => $factory->uuid, 'reason' => 'Its problem is solved.'])['retired'])->toBe('Notes factory')
         ->and($factory->refresh()->isRetired())->toBeTrue()
         ->and(FactoryChange::query()->where('factory_id', $factory->id)->where('kind', 'stage')->latest('id')->value('user_id'))->toBe($owner->id)

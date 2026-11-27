@@ -571,6 +571,23 @@ watch(
                         :lines="chatLines"
                         @open="openRoom"
                     />
+                    <details
+                        v-else-if="m.content && m.job"
+                        class="rounded-lg border px-3 py-2"
+                        data-testid="job-run"
+                    >
+                        <summary class="cursor-pointer text-xs">
+                            <span
+                                class="mr-2 rounded bg-primary/15 px-1.5 py-0.5 font-medium text-primary"
+                                >Job {{ m.job }}</span
+                            ><span class="text-muted-foreground">{{
+                                m.content.split('\n')[0].slice(0, 80)
+                            }}</span>
+                        </summary>
+                        <div class="mt-2 text-xs text-muted-foreground">
+                            <MarkdownContent :source="m.content" />
+                        </div>
+                    </details>
                     <div
                         v-else-if="m.content && m.subagent"
                         class="rounded-lg bg-muted px-3 py-2"
@@ -741,7 +758,9 @@ watch(
         <!-- Approvals and questions the agents are waiting on, and what they removed without the person, where the person
              is looking: not in Settings. -->
         <div
-            v-if="decisions?.length || approvals?.length || doneWithoutYou?.length"
+            v-if="
+                decisions?.length || approvals?.length || doneWithoutYou?.length
+            "
             class="max-h-[45%] space-y-2 overflow-y-auto border-t p-3"
             data-testid="waiting-questions"
         >

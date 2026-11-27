@@ -3,6 +3,7 @@
 namespace App\Tools\Platform\Meta;
 
 use App\Operations\Actor;
+use App\Operations\ApprovalWaiting;
 use App\Operations\MetaFactory;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
@@ -28,7 +29,7 @@ final class RetireFactory implements FactoryTool
 
     public function description(): string
     {
-        return 'Retire a factory this meta-factory reaches when its problem is done or it is no longer used: it starts no more work and its scheduled jobs are switched off. Nothing is deleted, and a person can restore it. A person approves it first. Say why in reason.';
+        return 'Retire a factory this meta-factory reaches when its problem is done or it is no longer used: it starts no more work and its scheduled jobs are switched off. Nothing is deleted, and a person can restore it. The first call asks the person a Decision for you and stops; when they say yes, call it again. Say why in reason.';
     }
 
     public function readOnly(): bool
@@ -62,7 +63,11 @@ final class RetireFactory implements FactoryTool
         }
         $meta = MetaFactory::for($context->factory);
         $factory = $meta->factoryFind($input['factory']);
-        $meta->retireFactory(Actor::agent($context->agent), $factory, $input['reason']);
+        try {
+            $meta->retireFactory(Actor::agent($context->agent), $factory, $input['reason'], $context->conversation);
+        } catch (ApprovalWaiting $e) {
+            return ['status' => 'waiting', 'decision_id' => $e->decisionId, 'message' => $e->getMessage().' End your turn now.'];
+        }
 
         return ['retired' => $factory->name, 'message' => 'Retired. A person restores it from its page if it is needed again.'];
     }

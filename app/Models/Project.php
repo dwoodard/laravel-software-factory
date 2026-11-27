@@ -74,6 +74,16 @@ final class Project extends Model implements ProjectScoped
         return $slug;
     }
 
+    /** A name for a new factory when the person gave none: its template's, numbered when one by that name is here. */
+    public function defaultFactoryName(string $base): string
+    {
+        for ($name = $base, $n = 2; $this->factories()->where('name', $name)->exists(); $n++) {
+            $name = "{$base} {$n}";
+        }
+
+        return $name;
+    }
+
     /** @return list<string> */
     public function uniqueIds(): array
     {

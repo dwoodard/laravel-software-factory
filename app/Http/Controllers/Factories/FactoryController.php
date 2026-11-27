@@ -66,7 +66,8 @@ class FactoryController extends Controller
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values(),
             // Teams a factory can start from, besides a lead alone: the active version of each blueprint, which the
             // meta-factory keeps. The meta-factory itself is offered until the server has one.
-            'templates' => collect(Blueprints::activeKeys())->reject(fn (string $key) => $key === 'meta' && MetaFactory::find())->map(fn (string $key) => Blueprints::active($key))->filter()->map(fn ($b) => ['key' => $b->key, 'name' => $b->name, 'description' => $b->description, 'version' => $b->version])->values(),
+            // The empty blueprint is what "Lead only" already gives a person, so it is not listed twice.
+            'templates' => collect(Blueprints::activeKeys())->reject(fn (string $key) => $key === 'empty' || ($key === 'meta' && MetaFactory::find()))->map(fn (string $key) => Blueprints::active($key))->filter()->map(fn ($b) => ['key' => $b->key, 'name' => $b->name, 'description' => $b->description, 'version' => $b->version])->values(),
         ]);
     }
 
@@ -75,7 +76,7 @@ class FactoryController extends Controller
     {
         Gate::authorize('view', $project);
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
             'mission' => ['nullable', 'string', 'max:2000'],
             'preset' => ['nullable', Rule::in(array_keys(AgentPresets::all()))],
             'template' => ['nullable', Rule::in(Blueprints::activeKeys())],
@@ -84,8 +85,10 @@ class FactoryController extends Controller
         $template = $data['template'] ?? null;
         $from = $preset ? AgentPresets::get($preset) : null;
 
+        // A name is optional: without one the factory is named after its template, or its preset, or its lead.
+        $name = trim((string) ($data['name'] ?? '')) ?: $project->defaultFactoryName($template ? (Blueprints::active($template)->name ?? 'Factory') : ($from['name'] ?? 'Lead only'));
         $factory = $project->factories()->create([
-            'name' => $data['name'], 'slug' => $project->uniqueFactorySlug($data['name']),
+            'name' => $name, 'slug' => $project->uniqueFactorySlug($name),
             'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? ($template ? Blueprints::active($template)?->body['mission'] ?? null : null)),
             'lifecycle' => $from['lifecycle'] ?? 'persistent',
             'settings' => $preset ? ['preset' => $preset] : null,

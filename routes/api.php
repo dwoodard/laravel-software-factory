@@ -71,6 +71,7 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::post('blueprints/{key}/versions/{version}/retire', [BlueprintController::class, 'retire'])->whereNumber('version');
     Route::post('factories/{factory}/upgrade', [BlueprintController::class, 'upgrade']);
     Route::post('factories/{factory}/{action}', LifecycleController::class)->whereIn('action', ['go-live', 'retire', 'restore']);
+    Route::post('projects/{project}/spin-up', [BlueprintController::class, 'spinUp']);
     Route::get('template-changes', [BlueprintController::class, 'changes']);
     Route::post('template-changes/{change}/abandon', [BlueprintController::class, 'abandon'])->whereNumber('change');
     Route::put('meta/builder', [BlueprintController::class, 'builder']);

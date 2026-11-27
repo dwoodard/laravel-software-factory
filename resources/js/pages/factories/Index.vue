@@ -172,12 +172,14 @@ const remove = async (factory: FactoryCard) => {
                 <form class="space-y-3 text-sm" @submit.prevent="create">
                     <label class="block"
                         >Name
+                        <span class="text-xs text-muted-foreground"
+                            >(optional)</span
+                        >
                         <input
                             v-model="form.name"
-                            required
                             maxlength="255"
                             autocomplete="off"
-                            placeholder="Name it after the work it will do"
+                            placeholder="Leave empty to name it after its template"
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
@@ -229,7 +231,7 @@ const remove = async (factory: FactoryCard) => {
                     <div class="flex gap-2">
                         <Button
                             type="submit"
-                            :disabled="saving || !form.name.trim()"
+                            :disabled="saving"
                             >Create factory</Button
                         >
                         <Button

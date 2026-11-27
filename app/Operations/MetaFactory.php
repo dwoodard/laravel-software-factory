@@ -6,19 +6,21 @@ use App\Models\Agent;
 use App\Models\ApprovalRequest;
 use App\Models\BlueprintChange;
 use App\Models\ChangeSet;
+use App\Models\Conversation;
 use App\Models\FactoryBlueprint;
 use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\TemplateChange;
 use App\Models\ToolDefinition;
-use App\Models\User;
 use App\Services\Activity;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\Cost;
 use App\Services\Notifier;
 use App\Support\AgentPresets;
 use App\Support\Blueprints;
 use App\Tools\ToolRegistry;
+use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -459,20 +461,22 @@ final class MetaFactory
      * needs a person's approval of exactly this, and the team is then applied in that person's name: their approval is
      * the choice of template that switches the team's tools on.
      */
-    public function spinUp(Actor $actor, string $key, string $name, ?string $mission = null, ?int $projectId = null): FactoryInstance
+    public function spinUp(Actor $actor, string $key, string $name, ?string $mission = null, ?int $projectId = null, ?Conversation $conversation = null): FactoryInstance
     {
         $blueprint = Blueprints::active($key) ?? throw new OperationException('invalid', "Blueprint \"{$key}\" has no active version. A person activates one first.");
         if ($key === 'meta') {
             throw new OperationException('invalid', 'There is one meta-factory per server. Spin up a factory from another blueprint.');
         }
         $project = $projectId ? ($this->projects()->whereKey($projectId)->first() ?? throw new OperationException('not_found', 'No such project that this meta-factory reaches.')) : $this->meta->project;
-        $name = trim($name);
-        if ($name === '' || mb_strlen($name) > 255) {
-            throw new OperationException('invalid', 'Give the new factory a name.');
+        // A name is optional: without one it is named after its blueprint.
+        $name = trim($name) ?: $project->defaultFactoryName($blueprint->name);
+        if (mb_strlen($name) > 255) {
+            throw new OperationException('invalid', 'A factory name is at most 255 characters.');
         }
 
-        $this->requireApproval($actor, "meta.spin-up {$key} {$project->id} ".md5($name.'|'.$mission), "Spin up a factory \"{$name}\" from {$blueprint->ref()} in project {$project->name}");
-        $person = $this->person($actor, "meta.spin-up {$key} {$project->id} ".md5($name.'|'.$mission));
+        // Human near the loop: the person says yes to this exact factory before it exists.
+        $person = $this->ops()->requireDecision($actor, "meta.spin-up {$key} {$project->id} ".md5($name.'|'.$mission),
+            "Approve spinning up the empty factory \"{$name}\" from {$blueprint->name} ({$blueprint->ref()}) in project {$project->name}?", $conversation);
         if ($project->roleOf($person) !== 'owner') {
             throw new OperationException('denied', "{$person->name} does not own project {$project->name}, so cannot start a factory there.");
         }
@@ -491,8 +495,54 @@ final class MetaFactory
             return $factory;
         });
         $this->ops()->record($actor, 'meta.spun-up', "Factory {$factory->name} spun up from {$blueprint->ref()} in {$project->name}", "factory:{$factory->id}");
+        $this->spinUpReport($actor, $factory->refresh(), $blueprint);
 
         return $factory->refresh();
+    }
+
+    /**
+     * What the spin-up job reports, step by step, the way a person checks a new factory: the plan (which blueprint version),
+     * init (its own working copy of the project, on its own branch), install (the project's setup check, when it has one)
+     * and check (every agent's runtime is there and has its tools). No step calls a model, so a spin-up is free. The report
+     * is kept on the factory and written as a page in the meta-factory.
+     *
+     * @return list<array{step: string, ok: bool, detail: string}>
+     */
+    public function spinUpReport(Actor $actor, FactoryInstance $factory, FactoryBlueprint $blueprint): array
+    {
+        $steps = [['step' => 'plan', 'ok' => true, 'detail' => "{$blueprint->name}, {$blueprint->ref()}".($blueprint->cloned_from_key ? ", cloned from {$blueprint->cloned_from_key} v{$blueprint->cloned_from_version}" : '')]];
+
+        $copy = WorkingCopy::for($factory);
+        try {
+            $copy->prepare();
+            $steps[] = ['step' => 'init', 'ok' => true, 'detail' => "Its own working copy of {$factory->project->name}, on branch {$copy->branch} at commit ".substr($copy->head(), 0, 7).'. The live checkout is never touched.'];
+        } catch (\Throwable $e) {
+            $steps[] = ['step' => 'init', 'ok' => false, 'detail' => 'No working copy yet: '.Str::limit($e->getMessage(), 200)];
+        }
+
+        $ops = FactoryOperations::for($factory);
+        if (! isset($ops->checks()['setup'])) {
+            $steps[] = ['step' => 'install', 'ok' => true, 'detail' => 'The project has no setup check, so nothing to install. A project owner sets one in Settings, Commands.'];
+        } elseif (! $copy->exists()) {
+            $steps[] = ['step' => 'install', 'ok' => false, 'detail' => 'Skipped: there is no working copy to install into.'];
+        } else {
+            $run = $ops->checkRun($actor->isAgent() ? Actor::system() : $actor, 'setup');
+            $steps[] = ['step' => 'install', 'ok' => ($run['exit_code'] ?? 1) === 0, 'detail' => 'Setup check exit '.($run['exit_code'] ?? 'none').(($run['timed_out'] ?? false) ? ' (timed out)' : '')];
+        }
+
+        $runtimes = app(AgentRuntimeRegistry::class);
+        $agents = $factory->agents()->orderBy('id')->get();
+        $down = $agents->filter(fn (Agent $a) => ! $runtimes->for($a->runtime)->available())->pluck('handle')->all();
+        $steps[] = ['step' => 'check', 'ok' => $down === [], 'detail' => $down === []
+            ? 'Every agent is reachable: '.$agents->map(fn (Agent $a) => "{$a->handle} ({$a->runtime}, ".$a->tools()->wherePivot('enabled', true)->count().' tools)')->implode(', ').'.'
+            : 'Not reachable: '.implode(', ', $down).'. Their runtime is not set up on this server (just doctor says how).'];
+
+        $factory->update(['settings' => ['spin_up' => ['at' => now()->toIso8601String(), 'steps' => $steps]] + (array) $factory->settings]);
+        $html = '<h1>Spin-up report: '.e($factory->name).'</h1><p>'.e(now()->toDayDateTimeString()).'. Empty, waiting for a person to mark it live. No step called a model, so it was free.</p><ul>'
+            .implode('', array_map(fn (array $st) => '<li><strong>'.e($st['step']).'</strong> '.($st['ok'] ? 'ok' : 'needs a look').': '.e($st['detail']).'</li>', $steps)).'</ul>';
+        $this->ops()->pageCreate($actor->isAgent() ? $actor : Actor::system(), ['title' => Str::limit("Spin-up report: {$factory->name}", 250, ''), 'html' => $html]);
+
+        return $steps;
     }
 
     /**
@@ -586,16 +636,14 @@ final class MetaFactory
      * Retire a running factory the meta-factory reaches: it starts no work and its scheduled jobs go off, and nothing is
      * deleted. An agent asks; a person approves exactly this, and it is done in their name. A person restores it.
      */
-    public function retireFactory(Actor $actor, FactoryInstance $factory, string $reason): void
+    public function retireFactory(Actor $actor, FactoryInstance $factory, string $reason, ?Conversation $conversation = null): void
     {
         $factory = $this->factoryFind($factory->id);
         if ($factory->isRetired()) {
             throw new OperationException('invalid', "{$factory->name} is retired already.");
         }
         $this->requireReason($actor, $reason);
-        $key = "meta.retire {$factory->id}";
-        $this->requireApproval($actor, $key, "Retire factory {$factory->name}: {$reason}");
-        $person = $this->person($actor, $key);
+        $person = $this->ops()->requireDecision($actor, "meta.retire {$factory->id}", "Approve retiring the factory \"{$factory->name}\"? {$reason}", $conversation);
         if ($factory->project->roleOf($person) !== 'owner') {
             throw new OperationException('denied', "{$person->name} does not own project {$factory->project->name}, so cannot retire a factory there.");
         }
@@ -763,17 +811,6 @@ final class MetaFactory
     private function requireApproval(Actor $actor, string $key, string $summary): void
     {
         $this->ops()->requireApproval($actor, $key, $summary);
-    }
-
-    /** The person behind an action: the actor itself, or the person who approved the agent's request for it. */
-    private function person(Actor $actor, string $key): User
-    {
-        if ($actor->user) {
-            return $actor->user;
-        }
-        $id = ApprovalRequest::query()->where('factory_id', $this->meta->id)->where('key', $key)->where('status', 'consumed')->latest('id')->value('decided_by_user_id');
-
-        return User::query()->whereKey($id)->first() ?? throw new OperationException('invalid', 'Nobody approved this, so there is no person to do it for.');
     }
 
     private function human(Actor $actor, string $what): void

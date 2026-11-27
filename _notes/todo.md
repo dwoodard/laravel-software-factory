@@ -40,6 +40,12 @@ Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a sta
   purpose (Factory core, Agent identity, Coding tools, Pages, Workspace, Work items, Team, Factory mailbox, Meta factory,
   Factory control, Subagents, User preferences), and the Harness tab and the blueprint system view read it. Added
   `team_withdraw`, `agent_identity`, `factory_open` and `decline_template_change`.
+- **Spin-up anywhere (2026-11-27, G7 to G11):** spin-up and retire ask the person a Decision for you, gated in code
+  (`FactoryOperations::requireDecision`); a spin-up reports plan, init (its own working copy), install (the setup check)
+  and check (agents reachable), free; `factory spin-up <blueprint> ["name"]` works in any repo after `factory init`; any
+  lead can write to the meta-factory as `meta` once a person switches its Factory mailbox on; the `empty` blueprint is a
+  lead alone (a person gets it as "Lead only"); names are optional; a scheduled job's run shows in its agent's
+  conversation for the job, collapsed under the job's name. Owner hire and `change_factory` still use approvals.
 - **Built after the handoff, on `feature/phase-3-gaps`:** pruning keeps a run copy while its change set waits for
   review, and the Review view and the change-set API show what the run cost.
 
