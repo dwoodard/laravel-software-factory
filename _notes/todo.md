@@ -30,7 +30,7 @@ Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a sta
   factory, `change_factory`, backports, upgrades and the mailbox. People reach it in Settings, Blueprints (meta-factory
   only), `/api/v1/blueprints` and `factory blueprints`. **Not built:** the eval gate (needs Phase 4's replay set), the
   owners' weekly review job, `factory configure <plan.md>`, the go-live gate and its eval cases. Blueprint
-  activation needs a person only. See plan.md 5.1 to 5.7 for each item's status.
+  activation needs a person only. See plan.md 5.1 to 5.8 for each item's status.
 - **Then, on `feature/meta-factory-lists` (2026-11-27):** one list per agent, the blueprint focus view, `factory_registry`,
   `focus_ui`; the template-change job (G5), empty and running stages with go-live (G6), retire and restore (G1), and agent
   jobs in `app/FactoryJobs` (spin-up, graduation-check, template-change, backport, templates-scan) with Run now for the
