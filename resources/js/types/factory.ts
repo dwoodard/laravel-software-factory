@@ -213,6 +213,11 @@ export type WorktreeRow = {
     deletions: number;
     /** The open GitHub pull request from this branch, if there is one. */
     pull_request: { number: number; url: string } | null;
+    /** Commits it made itself, and files it changed and has not committed. */
+    own_commits: number;
+    uncommitted: number;
+    /** Commits it brought in from teammates' branches, to check or build on them. */
+    brought: { from: string; commits: number }[];
 };
 
 /** An open GitHub pull request from one of the factory's agent branches, waiting for the person's review. */

@@ -507,6 +507,43 @@ final class WorkingCopy
         return $this->changedFiles($this->since($base));
     }
 
+    /**
+     * The commits on this copy's branch since a base (for a branch, since the two parted), newest first, merges left out.
+     *
+     * @return list<string> full commit ids
+     */
+    public function commitsSince(string $base): array
+    {
+        if (! $this->exists()) {
+            return [];
+        }
+        $since = $this->since($base);
+        $out = Process::path($this->root)->run(['git', 'log', '--no-merges', '--format=%H', "{$since}..HEAD"]);
+
+        return $out->successful() ? array_values(array_filter(explode("\n", trim($out->output())))) : [];
+    }
+
+    /**
+     * The commits made in this copy itself, from its own record of what happened in it: a commit by commit_work or by git
+     * commit, not one brought in from another branch by a merge or a fast-forward.
+     *
+     * @return list<string> full commit ids
+     */
+    public function commitsMadeHere(): array
+    {
+        if (! $this->exists()) {
+            return [];
+        }
+        $out = Process::path($this->root)->run(['git', 'reflog', '--format=%H %gs', 'HEAD']);
+        $made = [];
+        foreach (explode("\n", trim($out->output())) as $line) {
+            [$id, $what] = array_pad(explode(' ', $line, 2), 2, '');
+            preg_match('/\Acommit( \((initial|amend)\))?:/', $what) && $made[] = $id;
+        }
+
+        return array_values(array_unique($made));
+    }
+
     /** The commits since a base as one mailbox patch, which `git am` applies. */
     public function patch(string $base): string
     {

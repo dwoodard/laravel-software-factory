@@ -326,3 +326,20 @@ test('a member commits its own worktree without asking, secrets left out, and an
     $lead = equip($factory->lead(), worktrees: false);
     expect(callTool('commit_work', $lead, ['message' => 'x'])['error'])->toContain('no worktree of your own');
 });
+
+test('a row says when its commits are a teammate\'s, brought in to check them, and counts only its own work as its own', function () {
+    [, $factory] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'name' => 'Developer', 'handle' => 'developer']));
+    $tester = tester($factory);
+    callTool('write_file', $dev, ['path' => 'routes/ping.php', 'content' => "<?php // ping\n"]);
+    callTool('commit_work', $dev, ['message' => 'feat: ping']);
+    callTool('write_file', $tester, ['path' => 'tests/PingTest.php', 'content' => "<?php // test\n"]);
+    callTool('commit_work', $tester, ['message' => 'test: ping']);
+    callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
+
+    $rows = collect(Worktrees::for($factory))->keyBy('handle');
+    expect($rows['developer']['own_commits'])->toBe(1)->and($rows['developer']['brought'])->toBe([])
+        ->and($rows['tester']['own_commits'])->toBe(1)
+        ->and($rows['tester']['brought'])->toBe([['from' => 'Developer', 'commits' => 1]])
+        ->and($rows['tester']['uncommitted'])->toBe(0);
+});

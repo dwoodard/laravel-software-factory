@@ -917,6 +917,35 @@ const href = (extra: Record<string, string | number | null>) => {
                             :title="w.path ?? undefined"
                             >{{ w.branch }}</code
                         >
+                        <p
+                            v-if="w.kind === 'agent' && w.brought.length"
+                            class="text-muted-foreground"
+                            data-testid="worktree-brought"
+                        >
+                            <span
+                                v-if="!w.own_commits && !w.uncommitted"
+                                class="font-medium text-foreground"
+                                >Nothing of its own:
+                            </span>
+                            Brought in from
+                            {{
+                                w.brought
+                                    .map(
+                                        (b) =>
+                                            `${b.from} (${b.commits} ${b.commits === 1 ? 'commit' : 'commits'})`,
+                                    )
+                                    .join(', ')
+                            }}<template v-if="w.own_commits || w.uncommitted"
+                                >; its own: {{ w.own_commits }}
+                                {{ w.own_commits === 1 ? 'commit' : 'commits'
+                                }}<template v-if="w.uncommitted"
+                                    >, {{ w.uncommitted }} uncommitted
+                                    {{
+                                        w.uncommitted === 1 ? 'file' : 'files'
+                                    }}</template
+                                ></template
+                            >
+                        </p>
                         <ul
                             v-if="w.handle && openTrees.includes(w.handle)"
                             class="space-y-0.5 py-1"
