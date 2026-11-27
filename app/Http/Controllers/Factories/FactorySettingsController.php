@@ -108,7 +108,7 @@ class FactorySettingsController extends Controller
             'conversation_prompt' => ['text' => $rooms->prompt(), 'custom' => filled($factory->conversation_prompt), 'template' => TeamRooms::TEMPLATE, 'tokens' => (int) ceil(mb_strlen($rooms->prompt()) / 4)],
             'preferences' => FactoryOperations::for($factory)->preferences()->map(fn (Preference $p) => ['id' => $p->id, 'text' => $p->text, 'by' => $p->created_by])->values(),
             // Each collection the factory's blueprint gave it, with its newest records, for the Collections tab.
-            'collections' => array_map(fn (array $c): array => $c + ['items' => Collections::for($factory)->records($c['key'], 50)], Collections::for($factory)->list()),
+            'collections' => array_map(fn (array $c): array => $c + ['items' => Collections::for($factory)->records($c['key'], 50, full: true)], Collections::for($factory)->list()),
             'jobs' => self::jobsPayload($factory),
             // The open agent's own jobs: prebuilt workflows it runs, each with Run now when it is code only.
             'agent_jobs' => $agent ? JobCatalog::for($agent) : [],
@@ -265,6 +265,7 @@ class FactorySettingsController extends Controller
     {
         $agent ??= $factory->lead();
         $enabled = $agent ? DB::table('factory_agent_tool')->where('agent_id', $agent->id)->pluck('enabled', 'tool_id')->all() : [];
+        $own = array_diff_key(ToolRegistry::forFactory($factory), ToolRegistry::all());
 
         return [
             'agent' => $agent ? [
@@ -273,12 +274,17 @@ class FactorySettingsController extends Controller
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
                 'context' => Compaction::settings($agent),
             ] : null,
-            'tools' => ToolDefinition::query()->orderBy('name')->get()->map(fn ($t) => [
-                'id' => $t->id, 'name' => $t->name, 'version' => $t->version, 'approved' => $t->approved,
-                'description' => data_get($t->contract, 'description'), 'group' => data_get($t->contract, 'group', 'Other'),
-                'params' => data_get($t->contract, 'params', []),
-                'enabled' => (bool) ($enabled[$t->id] ?? false),
-            ])->values(),
+            // A collection's tools are its factory's own: another factory's notes_save is not listed here. The description
+            // and arguments come from this factory's collection, since two factories may define the same key differently.
+            'tools' => ToolDefinition::query()->orderBy('name')->get()
+                ->filter(fn ($t) => data_get($t->contract, 'collection') === null || isset($own[$t->name]))
+                ->map(fn ($t) => [
+                    'id' => $t->id, 'name' => $t->name, 'version' => $t->version, 'approved' => $t->approved,
+                    'description' => isset($own[$t->name]) ? $own[$t->name]->description() : data_get($t->contract, 'description'),
+                    'group' => isset($own[$t->name]) ? $own[$t->name]->group() : data_get($t->contract, 'group', 'Other'),
+                    'params' => isset($own[$t->name]) ? ToolRegistry::paramsOf($own[$t->name]) : data_get($t->contract, 'params', []),
+                    'enabled' => (bool) ($enabled[$t->id] ?? false),
+                ])->values(),
         ];
     }
 }

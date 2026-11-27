@@ -5,6 +5,8 @@ namespace App\Operations;
 use App\Models\CollectionRecord;
 use App\Models\FactoryCollection;
 use App\Models\FactoryInstance;
+use App\Tools\CollectionTool;
+use App\Tools\ToolRegistry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -13,7 +15,7 @@ use Throwable;
 /**
  * A factory's collections: harnesses that only store records, defined as data. A blueprint defines each collection's
  * fields; a person's start or upgrade of a factory gives them to it; its agents save, list, read and delete records
- * through the four collection tools. This one reviewed class is all the code every collection runs, so a new one needs
+ * through four tools named after the collection (notes_save, notes_list, notes_read, notes_delete), on for its lead. This one reviewed class is all the code every collection runs, so a new one needs
  * no code and no deploy. Every write is recorded as a FactoryEvent.
  */
 final class Collections
@@ -21,8 +23,8 @@ final class Collections
     /** What a field may hold. */
     public const TYPES = ['text', 'markdown', 'number', 'boolean', 'date'];
 
-    /** Tools that reach a factory's collections. A blueprint with collections gives them to its lead. */
-    public const TOOLS = ['collection_list', 'collection_read', 'collection_save', 'collection_delete'];
+    /** The shared tools collections had before each got its own. A blueprint that still names them has them dropped. */
+    public const LEGACY_TOOLS = ['collection_list', 'collection_read', 'collection_save', 'collection_delete'];
 
     /** Names a field cannot take: each record already has them. */
     private const RESERVED = ['id', 'created_by', 'updated_by', 'update_count', 'created_at', 'updated_at'];
@@ -61,6 +63,10 @@ final class Collections
             }
             if (in_array($key, $keys, true)) {
                 throw new OperationException('invalid', "Two collections are called \"{$key}\".");
+            }
+            // Its tools are named after it, so they must not take a name the platform's own tools have.
+            if ($taken = array_intersect(array_map(fn (string $a): string => "{$key}_{$a}", CollectionTool::ACTIONS), array_keys(ToolRegistry::all()))) {
+                throw new OperationException('invalid', "A collection called \"{$key}\" would make tools that exist already: ".implode(', ', $taken).'. Pick another key.');
             }
             $keys[] = $key;
             $name = trim((string) ($c['name'] ?? ''));
@@ -120,10 +126,26 @@ final class Collections
                 $collection->save();
                 $changed[] = ($new ? 'collection added: ' : 'collection changed: ').$d['name'];
             }
+            $this->grantTools($collection);
         }
         $changed && FactoryOperations::for($this->factory)->record($actor, 'collection.defined', ucfirst(implode('; ', $changed))." ({$why})");
 
         return $changed;
+    }
+
+    /**
+     * Register a collection's four tools and switch them on for the lead, the way a blueprint's lead tools are. A tool the
+     * lead already has, on or off, keeps its setting, so a person who switched one off is not overruled by an upgrade.
+     */
+    public function grantTools(FactoryCollection $collection): void
+    {
+        $ids = ToolRegistry::syncCollection($collection);
+        $lead = $this->factory->lead();
+        if (! $lead) {
+            return;
+        }
+        $missing = array_diff($ids, $lead->tools()->pluck('factory_tools.id')->all());
+        $missing && $lead->tools()->attach(array_fill_keys($missing, ['enabled' => true]));
     }
 
     /** @return list<array{key: string, name: string, about: ?string, fields: list<array<string, mixed>>, records: int}> */
@@ -140,19 +162,20 @@ final class Collections
     }
 
     /**
-     * A collection's records, newest change first. Markdown fields are cut short here: read one record for all of it.
+     * A collection's records, newest change first. Markdown fields are cut short for an agent (it reads one record for all
+     * of it); a person's Settings tab asks for them in full.
      *
      * @return list<array<string, mixed>>
      */
-    public function records(string $key, int $limit = 50, int $offset = 0): array
+    public function records(string $key, int $limit = 50, int $offset = 0, bool $full = false): array
     {
         $collection = $this->find($key);
         $markdown = array_column(array_filter($collection->fields, fn (array $f): bool => $f['type'] === 'markdown'), 'name');
 
         return array_values($collection->records()->orderByDesc('updated_at')->orderByDesc('id')->offset(max(0, $offset))->limit(max(1, min(200, $limit)))->get()
-            ->map(function (CollectionRecord $r) use ($markdown): array {
+            ->map(function (CollectionRecord $r) use ($markdown, $full): array {
                 $view = $this->present($r);
-                foreach ($markdown as $name) {
+                foreach ($full ? [] : $markdown as $name) {
                     isset($view[$name]) && $view[$name] = Str::limit((string) $view[$name], 200);
                 }
 

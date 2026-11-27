@@ -28,7 +28,7 @@ class ToolExecutor
     public function execute(FactoryTool $tool, ToolContext $context, array $input): array
     {
         $started = microtime(true);
-        $name = $tool::name();
+        $name = ToolRegistry::nameOf($tool);
 
         if ($stop = $this->subagentStop($context)) {
             return $this->finish($context, $name, 'denied', $input, null, $stop, $started);
@@ -111,18 +111,18 @@ class ToolExecutor
     public function allowed(FactoryTool $tool, ToolContext $context): bool
     {
         // A subagent only gets the tools it was handed, even if its parent has more.
-        if ($context->subagentRun && ! in_array($tool::name(), $context->subagentRun->tools, true)) {
+        if ($context->subagentRun && ! in_array(ToolRegistry::nameOf($tool), $context->subagentRun->tools, true)) {
             return false;
         }
         // A pipeline step only gets its duty's tools, and never bash.
-        if (! PipelineTools::allows($tool::name(), $context->stepRun)) {
+        if (! PipelineTools::allows(ToolRegistry::nameOf($tool), $context->stepRun)) {
             return false;
         }
 
         return DB::table('factory_agent_tool')
             ->join('factory_tools', 'factory_tools.id', '=', 'factory_agent_tool.tool_id')
             ->where('factory_agent_tool.agent_id', $context->agent->id)->where('factory_agent_tool.enabled', true)
-            ->where('factory_tools.name', $tool::name())->where('factory_tools.version', $tool->version())->where('factory_tools.approved', true)
+            ->where('factory_tools.name', ToolRegistry::nameOf($tool))->where('factory_tools.version', $tool->version())->where('factory_tools.approved', true)
             ->exists();
     }
 

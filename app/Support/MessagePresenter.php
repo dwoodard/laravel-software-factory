@@ -295,6 +295,16 @@ final class MessagePresenter
         $s = fn (string $key) => (string) ($r[$key] ?? '');
         $plural = fn (int $count, string $word) => $count.' '.($count === 1 ? $word : Str::plural($word));
 
+        // A collection's tools are named after it (notes_save, notes_list), so they are told apart by their action.
+        if (preg_match('/^([a-z][a-z0-9_]*)_(save|list|read|delete)$/', $tool, $m) && (isset($r['record']) || isset($r['records']) || isset($r['deleted']))) {
+            return match ($m[2]) {
+                'save' => ($s('saved') === 'new' ? 'saved ' : 'changed ').$m[1].' record '.data_get($r, 'record.id'),
+                'list' => $plural($n('records'), 'record').' in '.$m[1],
+                'read' => $m[1].' record '.data_get($r, 'record.id'),
+                default => 'deleted '.$m[1].' record '.$s('deleted'),
+            };
+        }
+
         $gist = match ($tool) {
             'list_models' => $plural(collect((array) ($r['providers'] ?? []))->sum(fn ($p) => count((array) ($p['models'] ?? []))), 'model').' listed, now '.data_get($r, 'current.provider').'/'.data_get($r, 'current.model'),
             'get_settings' => implode(' · ', array_filter([$s('provider').'/'.$s('model'), $s('reasoning') ? 'reasoning '.$s('reasoning') : '', isset($r['context_window']) ? $r['context_window'].' token window' : '', $s('theme') ? $s('theme').' theme' : ''])),
@@ -351,10 +361,6 @@ final class MessagePresenter
             'mailbox_send' => 'sent mailbox message '.$s('mailbox_id'),
             'mailbox_list' => $plural($n('messages'), 'message'),
             'mailbox_read' => 'message '.$s('id').' '.$s('status'),
-            'collection_list' => isset($r['records']) ? $plural($n('records'), 'record').' in '.$s('collection') : $plural($n('collections'), 'collection'),
-            'collection_read' => data_get($r, 'record.id') ? 'record '.data_get($r, 'record.id') : '',
-            'collection_save' => ($s('saved') === 'new' ? 'saved record ' : 'changed record ').data_get($r, 'record.id'),
-            'collection_delete' => 'deleted record '.$s('deleted').' from '.$s('collection'),
             'list_files' => isset($r['results']) ? $plural($n('results'), 'folder').' listed' : $plural($n('entries'), 'entry'),
             'read_file' => isset($r['files']) ? $plural($n('files'), 'file').' read' : 'lines '.$s('start_line').'-'.$s('end_line').' of '.$s('total_lines'),
             'search_files' => isset($r['results']) ? $plural(collect((array) $r['results'])->sum(fn ($x) => count((array) ($x['matches'] ?? []))), 'match') : $plural($n('matches'), 'match'),

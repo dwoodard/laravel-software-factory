@@ -98,6 +98,6 @@ final class RetriesTransientErrors
     private function changedSomething(Agent $agent, int $afterId, ?int $subagentRunId): bool
     {
         return $this->calls($agent, $subagentRunId)->where('id', '>', $afterId)->where('status', 'completed')->pluck('tool')
-            ->contains(fn (string $tool) => ToolRegistry::find($tool)?->readOnly() === false);
+            ->contains(fn (string $tool) => ToolRegistry::find($tool, $agent->factoryInstance)?->readOnly() === false);
     }
 }

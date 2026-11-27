@@ -115,12 +115,9 @@ final class Blueprints
         $body['model'] = $text($body['model'] ?? null, 'a model', 120, true);
         isset($body['lead_duty']) && self::duty($body['lead_duty']);
         isset($body['lead_instructions']) && $body['lead_instructions'] = $text($body['lead_instructions'], 'the lead\'s prompt', 20000);
-        // A collection is reached through the collection tools, so a blueprint that has one gives them to its lead.
-        if (isset($body['collections'])) {
-            $body['collections'] = Collections::define($body['collections']) ?: null;
-            $body['collections'] && $body['lead_tools'] = array_values(array_unique([...(array) ($body['lead_tools'] ?? []), ...Collections::TOOLS]));
-        }
-        isset($body['lead_tools']) && $body['lead_tools'] = self::tools($body['lead_tools'], lead: true);
+        // Each collection brings its own tools, on for the lead when a factory gets it. The old shared tools are dropped.
+        isset($body['collections']) && $body['collections'] = Collections::define($body['collections']) ?: null;
+        isset($body['lead_tools']) && $body['lead_tools'] = self::tools(array_values(array_diff((array) $body['lead_tools'], Collections::LEGACY_TOOLS)), lead: true);
         isset($body['lead_list']) && $body['lead_list'] = self::list($body['lead_list']);
 
         if (isset($body['owner'])) {

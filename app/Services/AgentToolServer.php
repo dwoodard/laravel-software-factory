@@ -44,7 +44,7 @@ final class AgentToolServer
         $names = $agent->tools()->wherePivot('enabled', true)->where('approved', true)->whereNotIn('name', self::OWN)->pluck('name');
 
         // A pipeline step is only offered its duty's tools.
-        return PipelineTools::narrow(array_intersect_key(ToolRegistry::all(), $names->flip()->all()), $step);
+        return PipelineTools::narrow(array_intersect_key(ToolRegistry::forFactory($agent->factoryInstance), $names->flip()->all()), $step);
     }
 
     /** Open a grant for one turn. The token is what the tool server is started with. */
@@ -115,7 +115,7 @@ final class AgentToolServer
 
         if ($method === 'tools/list') {
             return $reply(['tools' => array_values(array_map(fn (FactoryTool $tool) => [
-                'name' => $tool::name(), 'description' => $tool->description(), 'inputSchema' => ToolRegistry::inputSchema($tool),
+                'name' => ToolRegistry::nameOf($tool), 'description' => $tool->description(), 'inputSchema' => ToolRegistry::inputSchema($tool),
             ], $tools))]);
         }
 

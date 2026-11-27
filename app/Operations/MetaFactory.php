@@ -19,6 +19,7 @@ use App\Services\Cost;
 use App\Services\Notifier;
 use App\Support\AgentPresets;
 use App\Support\Blueprints;
+use App\Tools\CollectionTool;
 use App\Tools\ToolRegistry;
 use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Builder;
@@ -320,6 +321,12 @@ final class MetaFactory
                     in_array($agent, $groups[$g]['agents'], true) || $groups[$g]['agents'][] = $agent;
                 }
             }
+        }
+
+        // Each collection is a harness of its own, its four tools on for the lead.
+        foreach ((array) ($body['collections'] ?? []) as $c) {
+            $names = array_map(fn (string $a): string => "{$c['key']}_{$a}", CollectionTool::ACTIONS);
+            $groups[$c['name']] = ['group' => $c['name'], 'key' => $c['key'], 'about' => $c['about'] ?? 'A collection: records whose fields the blueprint defines.', 'tools' => 4, 'on' => $names, 'agents' => ['Lead']];
         }
 
         return array_values($groups);

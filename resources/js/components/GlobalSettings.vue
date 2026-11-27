@@ -4,7 +4,10 @@ import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import SettingsDialog from '@/components/factory/SettingsDialog.vue';
 import { registerCommands } from '@/composables/useCommandPalette';
-import { SETTINGS_KEYS } from '@/composables/useFactoryLayout';
+import {
+    SETTINGS_KEYS,
+    collectionHotkeys,
+} from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
@@ -71,6 +74,7 @@ const links = computed(
             uuid: string;
             name: string;
             project: string;
+            collections: { key: string; name: string }[];
         }[],
 );
 
@@ -170,7 +174,6 @@ const COMMANDS: [SettingsTab, string, string][] = [
     ['tools', 'Tools', 'T'],
     ['jobs', 'Jobs', 'J'],
     ['preferences', 'Preferences', 'L'],
-    ['collections', 'Collections', 'Q'],
     ['harness', 'Harness', 'N'],
     ['commands', 'Commands', 'D'],
     ['cron', 'Cron jobs', 'R'],
@@ -183,15 +186,25 @@ const COMMANDS: [SettingsTab, string, string][] = [
     ['theme', 'Theme and appearance', 'H'],
     ['hotkeys', 'Hotkeys', '?'],
 ];
-registerCommands(() =>
-    COMMANDS.map(([t, label, hint]): Command => ({
+// The open factory's collections, such as Notes: each has a Settings tab, a hotkey and a Cmd+K entry.
+const collections = computed(() => factory.value?.collections ?? []);
+const collectionKeys = computed(() => collectionHotkeys(collections.value));
+registerCommands(() => [
+    ...COMMANDS.map(([t, label, hint]): Command => ({
         id: `settings:${t}`,
         group: 'Settings',
         label,
         hint,
         run: () => openSettings(t),
     })),
-);
+    ...collections.value.map((c): Command => ({
+        id: `settings:collection:${c.key}`,
+        group: 'Settings',
+        label: c.name,
+        hint: (collectionKeys.value[c.key] ?? '').toUpperCase(),
+        run: () => openSettings(`collection:${c.key}` as SettingsTab),
+    })),
+]);
 
 // Esc closes settings, including while a field inside has focus. Another dialog on top (a confirmation) gets Esc first.
 useEventListener(
@@ -223,7 +236,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     )
         return;
 
-    const to = SETTINGS_KEYS[e.key.toLowerCase()];
+    const letter = e.key.toLowerCase();
+    const collection = Object.entries(collectionKeys.value).find(
+        ([, k]) => k === letter,
+    )?.[0];
+    const to =
+        SETTINGS_KEYS[letter] ??
+        (collection ? (`collection:${collection}` as SettingsTab) : undefined);
     if (to && (!e.shiftKey || e.key === '?')) {
         e.preventDefault();
         openSettings(to);

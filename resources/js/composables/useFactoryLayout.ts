@@ -20,7 +20,6 @@ export type SettingsTab =
     | 'jobs'
     | 'subagents'
     | 'preferences'
-    | 'collections'
     | 'approvals'
     | 'activity'
     | 'changes'
@@ -31,7 +30,9 @@ export type SettingsTab =
     | 'commands'
     | 'theme'
     | 'navbars'
-    | 'hotkeys';
+    | 'hotkeys'
+    /** One tab per collection the factory has, such as collection:notes. */
+    | `collection:${string}`;
 
 /** Layout choices for a person's browser. They are remembered locally and are not factory state. */
 export function useFactoryLayout() {
@@ -84,7 +85,6 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     t: 'tools',
     j: 'jobs',
     l: 'preferences',
-    q: 'collections',
     n: 'harness',
     d: 'commands',
     r: 'cron',
@@ -131,7 +131,6 @@ export const SETTINGS_SECTIONS: {
             ['jobs', 'Jobs', 'J'],
             ['subagents', 'Subagents', 'G'],
             ['preferences', 'Preferences', 'L'],
-            ['collections', 'Collections', 'Q'],
             ['approvals', 'Approvals', 'A'],
             ['activity', 'Activity', 'O'],
             ['changes', 'Changes', 'X'],
@@ -146,3 +145,26 @@ export const SETTINGS_SECTIONS: {
         ],
     },
 ];
+
+/** The letters no settings tab or page hotkey has, given to a factory's collections in this order. */
+const COLLECTION_KEYS = ['w', 'q', 'f', 'z'];
+
+/**
+ * A hotkey for each collection's Settings tab: its name's first letter when that is free, else the next free one of W, Q,
+ * F and Z. Notes gets W, since N is the Harness tab. A fifth collection has no hotkey; Cmd+K still reaches it.
+ */
+export function collectionHotkeys(
+    collections: { key: string; name: string }[],
+): Record<string, string> {
+    const free = [...COLLECTION_KEYS];
+    const keys: Record<string, string> = {};
+    for (const c of collections) {
+        const first = c.name.charAt(0).toLowerCase();
+        const letter = free.includes(first) ? first : free[0];
+        if (!letter) break;
+        keys[c.key] = letter;
+        free.splice(free.indexOf(letter), 1);
+    }
+
+    return keys;
+}

@@ -13,7 +13,7 @@ final class AgentToolAdapter implements Tool
 
     public function name(): string
     {
-        return $this->tool::name();
+        return ToolRegistry::nameOf($this->tool);
     }
 
     public function description(): string

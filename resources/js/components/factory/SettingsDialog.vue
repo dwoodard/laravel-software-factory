@@ -7,6 +7,7 @@ import {
     Pencil,
     Play,
     Plus,
+    Trash2,
 } from '@lucide/vue';
 import { useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
@@ -29,7 +30,10 @@ import {
 } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
-import { SETTINGS_SECTIONS } from '@/composables/useFactoryLayout';
+import {
+    SETTINGS_SECTIONS,
+    collectionHotkeys,
+} from '@/composables/useFactoryLayout';
 import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
@@ -188,7 +192,6 @@ const FACTORY_TABS: SettingsTab[] = [
     'jobs',
     'subagents',
     'preferences',
-    'collections',
     'approvals',
     'activity',
     'changes',
@@ -198,22 +201,47 @@ const FACTORY_TABS: SettingsTab[] = [
     'harness',
     'commands',
 ];
-// Without a factory only the personal tabs make sense.
+// Without a factory only the personal tabs make sense. Each collection the factory has gets a tab of its own, named
+// after it, right after Preferences.
+const collectionTabs = computed<[SettingsTab, string, string][]>(() =>
+    props.base
+        ? (props.collections ?? []).map((c) => [
+              `collection:${c.key}` as SettingsTab,
+              c.name,
+              (
+                  collectionHotkeys(props.collections ?? [])[c.key] ?? ''
+              ).toUpperCase(),
+          ])
+        : [],
+);
 const visibleSections = computed(() =>
     sections
         .map((g) => ({
             ...g,
-            items: g.items.filter(
-                ([id]) =>
-                    (props.base || !FACTORY_TABS.includes(id)) &&
-                    (id !== 'blueprints' || !!props.meta),
-            ),
+            items: g.items
+                .filter(
+                    ([id]) =>
+                        (props.base || !FACTORY_TABS.includes(id)) &&
+                        (id !== 'blueprints' || !!props.meta),
+                )
+                .flatMap((item) =>
+                    item[0] === 'preferences'
+                        ? [item, ...collectionTabs.value]
+                        : [item],
+                ),
         }))
         .filter((g) => g.items.length),
 );
+const openCollection = computed(() =>
+    (props.collections ?? []).find((c) => tab.value === `collection:${c.key}`),
+);
 watch(
     () => props.base,
-    (b) => !b && FACTORY_TABS.includes(tab.value) && (tab.value = 'theme'),
+    (b) =>
+        !b &&
+        (FACTORY_TABS.includes(tab.value) ||
+            tab.value.startsWith('collection:')) &&
+        (tab.value = 'theme'),
 );
 
 const form = ref({
@@ -785,6 +813,9 @@ const recordTitle = (c: CollectionView, r: CollectionRecordView) => {
 
     return f ? String(r[f.name]) : `#${r.id}`;
 };
+// The field a record is named by in its card's heading: the first text field.
+const titleField = (c: CollectionView) =>
+    c.fields.find((x) => x.type === 'text')?.name ?? null;
 const removeRecord = async (c: CollectionView, r: CollectionRecordView) =>
     (await confirmAction({
         title: `Delete "${recordTitle(c, r)}"?`,
@@ -926,6 +957,7 @@ const err = (key: string) => props.errors[key];
                         >
                             {{ label }}
                             <kbd
+                                v-if="key"
                                 class="rounded border px-1 font-mono text-[10px] text-muted-foreground"
                                 >{{ key }}</kbd
                             >
@@ -3085,117 +3117,108 @@ const err = (key: string) => props.errors[key];
                         </ul>
                     </div>
 
-                    <!-- Collections -->
-                    <div v-else-if="tab === 'collections'" class="space-y-4">
-                        <p class="text-muted-foreground">
-                            Records this factory's agents keep, such as notes.
-                            Each collection and its fields come from the
-                            factory's blueprint, so a new one needs no code.
-                        </p>
+                    <!-- One collection, such as Notes: a card per record -->
+                    <div v-else-if="openCollection" class="space-y-4">
+                        <div class="flex items-start justify-between gap-4">
+                            <p class="text-muted-foreground">
+                                {{
+                                    openCollection.about ??
+                                    "Records this factory's agents keep."
+                                }}
+                                Agents keep them with
+                                {{ openCollection.key }}_save and read them with
+                                {{ openCollection.key }}_list and
+                                {{ openCollection.key }}_read.
+                            </p>
+                            <span
+                                class="shrink-0 rounded border px-2 py-0.5 text-xs text-muted-foreground"
+                                >{{ openCollection.records }}
+                                {{
+                                    openCollection.records === 1
+                                        ? 'record'
+                                        : 'records'
+                                }}</span
+                            >
+                        </div>
                         <p
-                            v-if="!(collections ?? []).length"
+                            v-if="!openCollection.items.length"
                             class="text-muted-foreground"
                         >
-                            This factory has no collections. Its blueprint
-                            defines them.
+                            None yet.
                         </p>
-                        <section
-                            v-for="c in collections"
-                            :key="c.key"
-                            class="space-y-2"
+                        <article
+                            v-for="r in openCollection.items"
+                            :key="r.id"
+                            class="rounded-md border p-4"
+                            data-testid="collection-record"
                         >
-                            <h3 class="font-medium">
-                                {{ c.name }}
-                                <span class="text-xs text-muted-foreground"
-                                    >{{ c.records }}
-                                    {{ c.records === 1 ? 'record' : 'records' }}
-                                    ·
+                            <div class="flex items-start justify-between gap-3">
+                                <h3 class="font-semibold">
+                                    {{ recordTitle(openCollection, r) }}
+                                </h3>
+                                <button
+                                    v-if="canManage"
+                                    type="button"
+                                    class="text-muted-foreground hover:text-destructive"
+                                    :aria-label="`Delete ${recordTitle(openCollection, r)}`"
+                                    @click="removeRecord(openCollection, r)"
+                                >
+                                    <Trash2 class="size-4" />
+                                </button>
+                            </div>
+                            <p
+                                class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                            >
+                                <span
+                                    class="rounded bg-muted px-1.5 py-0.5 font-mono"
+                                    >{{ openCollection.key }}-{{ r.id }}</span
+                                >
+                                <Badge variant="outline">{{
+                                    r.created_by
+                                }}</Badge>
+                                <span
+                                    >{{ r.update_count }}
                                     {{
-                                        c.fields
-                                            .map((f) => `${f.name} (${f.type})`)
-                                            .join(', ')
+                                        r.update_count === 1
+                                            ? 'update'
+                                            : 'updates'
                                     }}</span
                                 >
-                            </h3>
-                            <p v-if="c.about" class="text-muted-foreground">
-                                {{ c.about }}
-                            </p>
-                            <p
-                                v-if="!c.items.length"
-                                class="text-muted-foreground"
-                            >
-                                No records yet.
-                            </p>
-                            <ul v-else class="divide-y rounded-md border">
-                                <li
-                                    v-for="r in c.items"
-                                    :key="r.id"
-                                    class="px-3 py-2"
+                                <span>created {{ ago(r.created_at) }}</span>
+                                <span v-if="r.update_count"
+                                    >updated {{ ago(r.updated_at) }} by
+                                    {{ r.updated_by }}</span
                                 >
-                                    <details>
-                                        <summary
-                                            class="flex cursor-pointer items-center justify-between gap-3"
-                                        >
-                                            <span class="min-w-0"
-                                                ><span class="block truncate">{{
-                                                    recordTitle(c, r)
-                                                }}</span
-                                                ><span
-                                                    class="text-xs text-muted-foreground"
-                                                    >by {{ r.created_by
-                                                    }}<template
-                                                        v-if="r.update_count"
-                                                        >, changed
-                                                        {{ r.update_count }}
-                                                        {{
-                                                            r.update_count === 1
-                                                                ? 'time'
-                                                                : 'times'
-                                                        }}</template
-                                                    ></span
-                                                ></span
+                            </p>
+                            <div class="mt-3 space-y-2">
+                                <template
+                                    v-for="f in openCollection.fields"
+                                    :key="f.name"
+                                >
+                                    <div
+                                        v-if="
+                                            f.name !==
+                                                titleField(openCollection) &&
+                                            r[f.name] !== null &&
+                                            r[f.name] !== undefined &&
+                                            r[f.name] !== ''
+                                        "
+                                    >
+                                        <MarkdownContent
+                                            v-if="f.type === 'markdown'"
+                                            :source="String(r[f.name])"
+                                        />
+                                        <p v-else>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                                >{{ f.name }}</span
                                             >
-                                            <Button
-                                                v-if="canManage"
-                                                size="sm"
-                                                variant="ghost"
-                                                @click.prevent="
-                                                    removeRecord(c, r)
-                                                "
-                                                >Delete</Button
-                                            >
-                                        </summary>
-                                        <dl class="mt-2 space-y-2">
-                                            <div
-                                                v-for="f in c.fields"
-                                                :key="f.name"
-                                            >
-                                                <dt
-                                                    class="text-xs text-muted-foreground"
-                                                >
-                                                    {{ f.name }}
-                                                </dt>
-                                                <dd>
-                                                    <MarkdownContent
-                                                        v-if="
-                                                            f.type ===
-                                                                'markdown' &&
-                                                            r[f.name]
-                                                        "
-                                                        :source="
-                                                            String(r[f.name])
-                                                        "
-                                                    />
-                                                    <span v-else>{{
-                                                        r[f.name] ?? '—'
-                                                    }}</span>
-                                                </dd>
-                                            </div>
-                                        </dl>
-                                    </details>
-                                </li>
-                            </ul>
-                        </section>
+                                            {{ r[f.name] }}
+                                        </p>
+                                    </div>
+                                </template>
+                            </div>
+                        </article>
                     </div>
 
                     <div v-else-if="tab === 'theme'" class="space-y-4">

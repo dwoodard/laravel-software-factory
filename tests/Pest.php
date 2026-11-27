@@ -46,7 +46,7 @@ function sayYes(FactoryInstance $factory, User $person, int $decisionId, string 
 
 function callTool(string $tool, Agent $agent, array $input, ?Conversation $conversation = null, ?User $user = null): array
 {
-    return app(ToolExecutor::class)->execute(ToolRegistry::find($tool), new ToolContext($agent->factoryInstance, $agent, $conversation, $user), $input);
+    return app(ToolExecutor::class)->execute(ToolRegistry::find($tool, $agent->factoryInstance), new ToolContext($agent->factoryInstance, $agent, $conversation, $user), $input);
 }
 
 /** A throwaway git repository with ordinary files, secrets, a binary file and a symlink that points outside. */

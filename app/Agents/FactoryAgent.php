@@ -104,7 +104,7 @@ class FactoryAgent implements Agent, Conversational, HasTools
         $names = $names->filter(fn (string $name) => PipelineTools::allows($name, $step));
         $executor = app(ToolExecutor::class);
 
-        return array_values($names->map(fn (string $name) => ToolRegistry::find($name))->filter()
+        return array_values($names->map(fn (string $name) => ToolRegistry::find($name, $this->context->factory))->filter()
             ->map(fn ($tool) => new AgentToolAdapter($tool, $this->context, $executor))->all());
     }
 }

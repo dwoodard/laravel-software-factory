@@ -173,6 +173,12 @@ final class FactoryInstance extends Model implements ProjectScoped
         return ['uuid'];
     }
 
+    /** @return HasMany<FactoryCollection, $this> */
+    public function collections(): HasMany
+    {
+        return $this->hasMany(FactoryCollection::class, 'factory_id')->orderBy('id');
+    }
+
     /** @return HasMany<Conversation, $this> */
     public function conversations(): HasMany
     {

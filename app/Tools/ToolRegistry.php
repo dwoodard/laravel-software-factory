@@ -2,6 +2,8 @@
 
 namespace App\Tools;
 
+use App\Models\FactoryCollection;
+use App\Models\FactoryInstance;
 use App\Models\ToolDefinition;
 use App\Tools\Platform\Coding\Bash;
 use App\Tools\Platform\Coding\EditFile;
@@ -9,10 +11,6 @@ use App\Tools\Platform\Coding\ListChecks;
 use App\Tools\Platform\Coding\RunCheck;
 use App\Tools\Platform\Coding\ShowDiff;
 use App\Tools\Platform\Coding\WriteFile;
-use App\Tools\Platform\Collections\CollectionDelete;
-use App\Tools\Platform\Collections\CollectionList;
-use App\Tools\Platform\Collections\CollectionRead;
-use App\Tools\Platform\Collections\CollectionSave;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Cron\ListCronJobs;
@@ -84,7 +82,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class, CollectionList::class, CollectionRead::class, CollectionSave::class, CollectionDelete::class, BuildCapability::class, SubmitCapability::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class, BuildCapability::class, SubmitCapability::class];
 
     /**
      * The tools a new agent starts with when config('factory.default_tools') is '*'. Every other registered tool starts
@@ -131,7 +129,6 @@ final class ToolRegistry
         'Meta factory' => ['key' => 'meta', 'about' => 'The agent keeps the blueprints new factories start from and their changes, lands each change, spins up empty factories, opens and retires them, and runs its jobs.'],
         'Factory control' => ['key' => 'control', 'about' => 'The agent does what you do in this interface: its own settings and model, the theme, scheduled jobs, and pointing your screen at something.'],
         'Subagents' => ['key' => 'subagents', 'about' => 'The agent hands one task to a one-off subagent with its own tools and a time and tool-call budget code enforces, and reads its result.'],
-        'Collections' => ['key' => 'collections', 'about' => "The agent saves, lists, reads and deletes records in the collections the factory's blueprint defines, such as notes. Each collection's fields are data, so a new one needs no code."],
         'User preferences' => ['key' => 'preferences', 'about' => 'The agent keeps and reads what the people here want more or less of, loaded into its context.'],
     ];
 
@@ -156,9 +153,56 @@ final class ToolRegistry
         return array_values(array_diff(array_keys(self::all()), self::CORE));
     }
 
-    public static function find(string $name): ?FactoryTool
+    /** A tool by name: a registered one, or, given a factory, one of its collections' tools. */
+    public static function find(string $name, ?FactoryInstance $factory = null): ?FactoryTool
     {
-        return self::all()[$name] ?? null;
+        return ($factory ? self::forFactory($factory) : self::all())[$name] ?? null;
+    }
+
+    /** The name the model calls and the database stores: the class's, or for a collection tool, its own. */
+    public static function nameOf(FactoryTool $tool): string
+    {
+        return $tool instanceof NamedByInstance ? $tool->toolName() : $tool::name();
+    }
+
+    /**
+     * Every tool this factory's agents can be given: the registered ones, and four for each of its collections.
+     *
+     * @return array<string, FactoryTool> keyed by name
+     */
+    public static function forFactory(FactoryInstance $factory): array
+    {
+        $tools = self::all();
+        foreach (FactoryCollection::query()->where('factory_id', $factory->id)->orderBy('id')->get() as $collection) {
+            foreach (CollectionTool::ACTIONS as $action) {
+                $tool = new CollectionTool($collection, $action);
+                $tools[$tool->toolName()] ??= $tool;
+            }
+        }
+
+        return $tools;
+    }
+
+    /**
+     * Register a collection's four tools in the database so they can be switched on for agents. A person giving a factory
+     * the collection is the approval, so they are approved when first registered, as a shipped tool is. Rows carry the
+     * collection's key so a factory's Tools tab shows only its own collections' tools.
+     *
+     * @return list<int> the tool ids
+     */
+    public static function syncCollection(FactoryCollection $collection): array
+    {
+        $ids = [];
+        foreach (CollectionTool::ACTIONS as $action) {
+            $tool = new CollectionTool($collection, $action);
+            $definition = ToolDefinition::query()->firstOrNew(['name' => $tool->toolName(), 'version' => $tool->version()]);
+            $definition->setAttribute('contract', self::contract($tool) + ['collection' => $collection->key]);
+            $definition->exists || $definition->approved = true;
+            $definition->save();
+            $ids[] = $definition->id;
+        }
+
+        return $ids;
     }
 
     /**
@@ -169,18 +213,18 @@ final class ToolRegistry
     {
         foreach (self::all() as $name => $tool) {
             $definition = ToolDefinition::query()->firstOrNew(['name' => $name, 'version' => $tool->version()]);
-            $definition->setAttribute('contract', [
-                'group' => $tool->group(),
-                'description' => $tool->description(),
-                'read_only' => $tool->readOnly(),
-                'schema' => self::describe($tool),
-                'params' => self::params($tool),
-            ]);
+            $definition->setAttribute('contract', self::contract($tool));
             if (! $definition->exists) {
                 $definition->approved = true;
             }
             $definition->save();
         }
+    }
+
+    /** @return array<string, mixed> what the database keeps about a tool, for the Tools tab */
+    private static function contract(FactoryTool $tool): array
+    {
+        return ['group' => $tool->group(), 'description' => $tool->description(), 'read_only' => $tool->readOnly(), 'schema' => self::describe($tool), 'params' => self::params($tool)];
     }
 
     /**
@@ -194,6 +238,12 @@ final class ToolRegistry
         $required = array_values(array_map(fn (array $p) => $p['name'], array_filter(self::params($tool), fn (array $p) => $p['required'])));
 
         return ['type' => 'object', 'properties' => $properties === [] ? (object) [] : $properties] + ($required === [] ? [] : ['required' => $required]);
+    }
+
+    /** @return list<array{name: string, type: string, required: bool}> */
+    public static function paramsOf(FactoryTool $tool): array
+    {
+        return self::params($tool);
     }
 
     /** @return list<array{name: string, type: string, required: bool}> */
