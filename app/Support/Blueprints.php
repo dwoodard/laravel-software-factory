@@ -21,9 +21,9 @@ use Illuminate\Support\Facades\DB;
 final class Blueprints
 {
     /** What a blueprint body may say, and nothing else. */
-    public const BODY_KEYS = ['mission', 'runtime', 'model', 'lead_duty', 'lead_instructions', 'lead_tools', 'lead_list', 'owner', 'members', 'collections'];
+    public const BODY_KEYS = ['mission', 'runtime', 'model', 'lead_duty', 'lead_instructions', 'lead_tools', 'lead_list', 'lead_harnesses_off', 'owner', 'members', 'collections'];
 
-    public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list', 'jobs'];
+    public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list', 'jobs', 'harnesses_off'];
 
     /** Seed version 1 of every template in code that has no blueprint yet. Safe to call again, and from two workers at once. */
     public static function seed(): void
@@ -119,11 +119,13 @@ final class Blueprints
         isset($body['collections']) && $body['collections'] = Collections::define($body['collections']) ?: null;
         isset($body['lead_tools']) && $body['lead_tools'] = self::tools(array_values(array_diff((array) $body['lead_tools'], Collections::LEGACY_TOOLS)), lead: true);
         isset($body['lead_list']) && $body['lead_list'] = self::list($body['lead_list']);
+        isset($body['lead_harnesses_off']) && $body['lead_harnesses_off'] = self::harnessesOff($body['lead_harnesses_off']);
 
         if (isset($body['owner'])) {
             $owner = (array) $body['owner'];
             $body['owner'] = array_filter(['lane' => $text($owner['lane'] ?? null, "the owner's lane", 500), 'instructions' => $text($owner['instructions'] ?? null, "the owner's prompt", 20000, true), 'tools' => self::tools($owner['tools'] ?? []),
-                'list' => isset($owner['list']) ? self::list($owner['list']) : null, 'jobs' => isset($owner['jobs']) ? self::jobs($owner['jobs']) : null], fn (mixed $v): bool => $v !== null);
+                'list' => isset($owner['list']) ? self::list($owner['list']) : null, 'jobs' => isset($owner['jobs']) ? self::jobs($owner['jobs']) : null,
+                'harnesses_off' => isset($owner['harnesses_off']) ? self::harnessesOff($owner['harnesses_off']) : null], fn (mixed $v): bool => $v !== null);
         }
 
         $members = $body['members'] ?? [];
@@ -144,6 +146,7 @@ final class Blueprints
                 'name' => $text($m['name'] ?? null, "a member's name", 80, ! isset($m['preset'])), 'lane' => $text($m['lane'] ?? null, "a member's lane", 500),
                 'instructions' => $text($m['instructions'] ?? null, "a member's prompt", 20000), 'tools' => isset($m['tools']) ? self::tools($m['tools']) : null,
                 'duty' => isset($m['duty']) ? self::duty($m['duty']) : null, 'preset' => $m['preset'] ?? null, 'list' => isset($m['list']) ? self::list($m['list']) : null, 'jobs' => isset($m['jobs']) ? self::jobs($m['jobs']) : null,
+                'harnesses_off' => isset($m['harnesses_off']) ? self::harnessesOff($m['harnesses_off']) : null,
             ], fn (mixed $v): bool => $v !== null && $v !== []);
         }, $members);
 
@@ -177,6 +180,22 @@ final class Blueprints
         }
 
         return array_values(array_unique($jobs));
+    }
+
+    /**
+     * Harnesses an agent starts without, by key: every agent starts with the core tools, and these switch whole groups of
+     * them off, so the agent's resources pane shows only what it works with. Factory, the core, cannot be switched off.
+     *
+     * @return list<string>
+     */
+    private static function harnessesOff(mixed $keys): array
+    {
+        $known = array_values(array_filter(array_map(fn (array $h): ?string => empty($h['core']) ? $h['key'] : null, ToolRegistry::HARNESSES)));
+        if (! is_array($keys) || ! array_is_list($keys) || array_diff($keys, $known)) {
+            throw new OperationException('invalid', 'Harnesses to switch off are a list of: '.implode(', ', $known).'.');
+        }
+
+        return array_values(array_unique($keys));
     }
 
     private static function list(mixed $list): string

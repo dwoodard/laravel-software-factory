@@ -73,12 +73,21 @@ final class Agent extends Model implements ProjectScoped
         return in_array($list, self::LISTS, true) ? $list : null;
     }
 
-    /** Whether the agent has any of its Pages tools on. The Pages list in the resources pane shows only then. */
-    public function hasPages(): bool
+    /**
+     * The keys of the harnesses the agent has at least one tool of on, such as pages or team. The resources pane shows a
+     * section only for a harness the agent has.
+     *
+     * @return list<string>
+     */
+    public function harnesses(): array
     {
-        $names = array_keys(array_filter(ToolRegistry::all(), fn ($tool) => $tool->group() === 'Pages'));
+        if (! $this->exists) {
+            return [];
+        }
+        $on = $this->tools()->wherePivot('enabled', true)->pluck('name')->all();
+        $groups = array_unique(array_map(fn ($tool) => $tool->group(), array_intersect_key(ToolRegistry::all(), array_flip($on))));
 
-        return $this->exists && $this->tools()->wherePivot('enabled', true)->whereIn('name', $names)->exists();
+        return array_values(array_filter(array_map(fn (string $g): ?string => ToolRegistry::HARNESSES[$g]['key'] ?? null, $groups)));
     }
 
     public function isLead(): bool

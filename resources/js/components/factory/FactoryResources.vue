@@ -44,16 +44,24 @@ const props = defineProps<{
     canManage?: boolean;
     /** The open agent's one list. When it keeps one, the pane shows only that list. */
     list?: AgentListKind | null;
-    /** Whether the open agent has its Pages tools on. The Pages list follows that switch, beside any other list. */
-    pagesOn?: boolean;
+    /** The open agent's harnesses. Pages, conversations and work items each show only when the agent has that harness. */
+    harnesses?: string[];
+    agentHandle?: string | null;
     agentList?: AgentListPayload | null;
     selectedBlueprint?: string | null;
     selectedChange?: number | null;
 }>();
 
-// Each agent keeps one list, and the pane shows only it, so the person sees what that agent does and nothing else.
-// An agent without one shows everything, as before.
-const shows = (section: AgentListKind) => !props.list || props.list === section;
+// The pane shows what the open agent works with: a section for each harness it has on (switched in Settings, Harness),
+// beside the one list some agents keep (blueprints, changes). A member sees only the conversations it is in.
+const has = (harness: string) => (props.harnesses ?? []).includes(harness);
+const myRooms = computed(() =>
+    props.isLead
+        ? (props.rooms ?? [])
+        : (props.rooms ?? []).filter((r) =>
+              r.members.some((m) => m.handle === props.agentHandle),
+          ),
+);
 const blueprintRows = computed(() =>
     props.agentList?.kind === 'blueprints' ? props.agentList.blueprints : [],
 );
@@ -138,7 +146,7 @@ const BUCKETS: [Bucket, string][] = [
 const roomBucket = (r: RoomSummary): Exclude<Bucket, 'all'> =>
     r.status === 'closed' ? 'done' : 'open';
 const roomsIn = (b: Bucket) =>
-    (props.rooms ?? []).filter((r) => b === 'all' || roomBucket(r) === b);
+    myRooms.value.filter((r) => b === 'all' || roomBucket(r) === b);
 
 // A person's view of the list, remembered in this browser. "active" is everything not dismissed.
 const filter = useStorage('factory.workFilter', 'active');
@@ -317,7 +325,7 @@ const href = (extra: Record<string, string | number | null>) => {
             </template>
 
             <PageTree
-                v-if="pagesOn"
+                v-if="has('pages')"
                 :base="base"
                 :pages="pages"
                 :selected-page-id="selectedPageId"
@@ -326,7 +334,7 @@ const href = (extra: Record<string, string | number | null>) => {
 
             <template
                 v-if="
-                    shows('conversations') && (isLead || (rooms ?? []).length)
+                    has('team') && (isLead || myRooms.length)
                 "
             >
                 <header
@@ -565,7 +573,7 @@ const href = (extra: Record<string, string | number | null>) => {
                     </span>
                 </div>
                 <p
-                    v-if="!(rooms ?? []).length"
+                    v-if="!myRooms.length"
                     class="px-4 pb-3 text-sm text-muted-foreground"
                 >
                     The team's conversations show up here.
@@ -578,7 +586,7 @@ const href = (extra: Record<string, string | number | null>) => {
                 </p>
             </template>
 
-            <template v-if="shows('work-items')">
+            <template v-if="has('work-items')">
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm"
                 >
@@ -681,7 +689,7 @@ const href = (extra: Record<string, string | number | null>) => {
                 </template>
             </template>
 
-            <template v-if="shows('work-items') && copy?.files.length">
+            <template v-if="has('work-items') && copy?.files.length">
                 <header
                     class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
                 >

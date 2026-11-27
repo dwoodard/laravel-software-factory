@@ -105,8 +105,8 @@ export type AgentSummary = {
     role: 'lead' | 'member';
     lane: string | null;
     list: AgentListKind | null;
-    /** Whether the agent has its Pages tools on. The Pages list shows in the resources pane only then. */
-    pages: boolean;
+    /** The harnesses the agent has a tool of on, such as pages or team. The resources pane shows a section only for these. */
+    harnesses: string[];
     name: string;
     runtime: string;
     provider: string | null;

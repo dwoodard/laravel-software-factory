@@ -294,20 +294,22 @@ final class MetaFactory
         $wild = in_array('*', $defaults, true);
         $members = $body['members'] ?? [];
         // What a new agent starts with, as FactoryInstance::defaultToolIds gives it, then the tools the blueprint adds.
-        $start = function (array $extra, bool $lead) use ($all, $defaults, $wild): array {
+        $start = function (array $extra, bool $lead, array $off = []) use ($all, $defaults, $wild): array {
             $names = array_intersect(array_keys($all), [...($wild ? ToolRegistry::CORE : $defaults), ...$extra]);
             $names = array_diff($names, $lead ? [] : array_diff([...ToolRegistry::TEAM, ...ToolRegistry::LEAD], $extra));
             $names = array_diff($names, array_diff(ToolRegistry::OPT_IN, $wild ? [] : [...$defaults, ...$extra]), array_diff([...ToolRegistry::META, ...ToolRegistry::INTERFACE], $extra));
 
+            $names = array_diff($names, array_diff(ToolRegistry::harnessTools($off), $extra));
+
             return array_values(array_unique([...$names, ...$extra]));
         };
-        $lead = $start((array) ($body['lead_tools'] ?? []), true);
+        $lead = $start((array) ($body['lead_tools'] ?? []), true, (array) ($body['lead_harnesses_off'] ?? []));
         // A lead with members passes the work on and gives up its reading and subagent tools.
         $members && $lead = array_values(array_diff($lead, array_diff((array) config('factory.team.lead_gives_up'), (array) ($body['lead_tools'] ?? []))));
         $team = ['Lead' => $lead];
         foreach ($members as $i => $m) {
             $name = $m['name'] ?? (isset($m['preset']) ? AgentPresets::all()[$m['preset']]['agent'] : 'Member '.($i + 1));
-            $team[$name] = $start([...(array) ($m['tools'] ?? []), ...(isset($m['preset']) ? (array) (AgentPresets::all()[$m['preset']]['tools'] ?? []) : [])], false);
+            $team[$name] = $start([...(array) ($m['tools'] ?? []), ...(isset($m['preset']) ? (array) (AgentPresets::all()[$m['preset']]['tools'] ?? []) : [])], false, (array) ($m['harnesses_off'] ?? []));
         }
 
         $groups = [];
@@ -619,8 +621,10 @@ final class MetaFactory
             isset($spec['duty']) && $ops->agentDutySet($actor, $member, $spec['duty'], $why);
             isset($spec['list']) && $ops->agentListSet($actor, $member, $spec['list']);
             isset($spec['jobs']) && $ops->agentJobsSet($actor, $member, $spec['jobs']);
+            filled($spec['harnesses_off'] ?? null) && $ops->agentHarnessesOff($actor, $member, $spec['harnesses_off'], $spec['tools'] ?? [], $why);
         }
         $lead && isset($body['lead_list']) && $ops->agentListSet($actor, $lead, $body['lead_list']);
+        $lead && filled($body['lead_harnesses_off'] ?? null) && $ops->agentHarnessesOff($actor, $lead, $body['lead_harnesses_off'], $body['lead_tools'] ?? [], $why);
         if (filled($body['collections'] ?? null)) {
             array_push($changed, ...Collections::for($factory)->apply($actor, $body['collections'], $why));
         }
@@ -707,6 +711,7 @@ final class MetaFactory
         $owner->update(['settings' => array_filter(['owns_factory_id' => $factory->id, 'list' => $template['list'] ?? null, 'jobs' => $template['jobs'] ?? null]) + (array) $owner->settings, 'runtime' => $this->meta->lead()->runtime ?? $owner->runtime, 'model' => $this->meta->lead()?->model]);
         $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', array_diff((array) ($template['tools'] ?? []), ToolRegistry::TEAM))->pluck('id');
         $owner->tools()->syncWithoutDetaching($ids->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
+        filled($template['harnesses_off'] ?? null) && $this->ops()->agentHarnessesOff($actor, $owner, $template['harnesses_off'], (array) ($template['tools'] ?? []), 'An owner keeps only the harnesses it works with');
         $this->ops()->record($actor, 'meta.owner-hired', "{$owner->name} ({$owner->handle}) now owns {$factory->name}", "agent:{$owner->id}");
         FactoryOperations::for($factory)->record($actor, 'factory.owner', "The meta-factory gave this factory an owner: {$owner->name}");
 

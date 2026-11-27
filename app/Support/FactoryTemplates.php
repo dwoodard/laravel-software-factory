@@ -118,6 +118,9 @@ TXT;
                 'lead_instructions' => self::META_LEAD.AgentPresets::groundRules(),
                 'lead_tools' => ['factory_registry', 'read_blueprint', 'read_factory', 'factory_open', 'hire_factory_owner', 'focus_ui', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
                 'lead_list' => 'conversations',
+                // Each agent keeps only the harnesses it works with, so its resources pane shows only those. The lead reports
+                // through conversations; the keeper keeps the spin-up reports in pages; an owner works from its change log.
+                'lead_harnesses_off' => ['pages', 'work-items'],
                 // The agent the lead hires for each running factory it gives an owner.
                 'owner' => [
                     'lane' => "Owns one running factory's configuration and change log, and proposes backports.",
@@ -125,10 +128,11 @@ TXT;
                     'tools' => ['read_factory', 'change_factory', 'propose_backport', 'list_blueprints', 'read_blueprint', 'focus_ui', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
                     'list' => 'changes',
                     'jobs' => ['template-backport'],
+                    'harnesses_off' => ['pages', 'work-items'],
                 ],
                 'members' => [
                     ['name' => 'Blueprint keeper', 'lane' => 'Keeps the blueprints new factories start from, and spins up new factories.', 'instructions' => self::KEEPER.AgentPresets::groundRules(),
-                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'build_capability', 'submit_capability', 'write_file', 'edit_file', 'show_diff', 'list_checks', 'run_check', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints',
+                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'build_capability', 'submit_capability', 'write_file', 'edit_file', 'show_diff', 'list_checks', 'run_check', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints', 'harnesses_off' => ['work-items'],
                         'jobs' => ['factory-spin-up', 'graduation-check', 'template-change', 'templates-scan']],
                 ],
             ],

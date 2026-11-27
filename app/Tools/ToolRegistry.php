@@ -132,6 +132,19 @@ final class ToolRegistry
         'User preferences' => ['key' => 'preferences', 'about' => 'The agent keeps and reads what the people here want more or less of, loaded into its context.'],
     ];
 
+    /**
+     * The names of the registered tools in the harnesses with these keys, such as pages or work-items.
+     *
+     * @param  array<array-key, mixed>  $keys
+     * @return list<string>
+     */
+    public static function harnessTools(array $keys): array
+    {
+        $groups = array_keys(array_filter(self::HARNESSES, fn (array $h): bool => in_array($h['key'], $keys, true)));
+
+        return array_keys(array_filter(self::all(), fn (FactoryTool $tool): bool => in_array($tool->group(), $groups, true)));
+    }
+
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array
     {

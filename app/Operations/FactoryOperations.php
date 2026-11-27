@@ -1158,6 +1158,7 @@ final class FactoryOperations
         }
 
         $lead && isset($template['lead_list']) && $this->agentListSet($actor, $lead, $template['lead_list']);
+        $lead && filled($template['lead_harnesses_off'] ?? null) && $this->agentHarnessesOff($actor, $lead, $template['lead_harnesses_off'], $template['lead_tools'] ?? [], $why);
         filled($template['collections'] ?? null) && Collections::for($this->factory)->apply($actor, $template['collections'], $why);
 
         $members = [];
@@ -1167,6 +1168,7 @@ final class FactoryOperations
             isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty'], $why);
             isset($spec['list']) && $this->agentListSet($actor, $member, $spec['list']);
             isset($spec['jobs']) && $this->agentJobsSet($actor, $member, $spec['jobs']);
+            filled($spec['harnesses_off'] ?? null) && $this->agentHarnessesOff($actor, $member, $spec['harnesses_off'], $spec['tools'] ?? [], $why);
             $members[] = $member;
         }
 
@@ -1561,6 +1563,31 @@ final class FactoryOperations
 
         $before !== $after && $this->recordChange($actor, 'tools', "agent:{$agent->id}", ['enabled' => $before], ['enabled' => $after], $reason);
         $this->record($actor, 'settings.updated', 'Agent tools changed');
+    }
+
+    /**
+     * Switch whole harnesses off for an agent, as its blueprint says: every agent starts with the core tools, and an agent
+     * keeps only the harnesses it works with, so its resources pane shows only those. Tools the blueprint names stay on.
+     *
+     * @param  array<array-key, mixed>  $keys  harness keys, such as pages or work-items
+     * @param  array<array-key, mixed>  $keep  tool names the blueprint switches on for this agent
+     */
+    public function agentHarnessesOff(Actor $actor, Agent $agent, array $keys, array $keep, string $why): void
+    {
+        $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', array_diff(ToolRegistry::harnessTools($keys), $keep))->pluck('id', 'name');
+        if ($ids->isEmpty()) {
+            return;
+        }
+        if (! $agent->isLead()) {
+            $this->teamUpdate($actor, $agent, ['disable_tools' => $ids->keys()->all(), 'reason' => $why]);
+
+            return;
+        }
+        $on = DB::table('factory_agent_tool')->where('agent_id', $agent->id)->pluck('enabled', 'tool_id')->map(fn ($enabled): bool => (bool) $enabled)->all();
+        foreach ($ids as $id) {
+            isset($on[$id]) && $on[$id] = false;
+        }
+        $this->agentToolsSet($actor, $agent, $on, $why);
     }
 
     /** @return list<array<string, mixed>> the factory's change log, newest first */

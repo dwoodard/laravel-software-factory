@@ -10,6 +10,7 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
+use App\Tools\ToolRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -156,24 +157,44 @@ test('a blueprint shows every harness, with exactly the tools its team starts wi
         ->and($metaHarnesses['Factory control']['on'])->toContain('focus_ui');
 });
 
-test('the pages list follows the agent\'s Pages tools: a person switches them on, and the list shows beside its own list', function () {
+test('the resources pane follows the agent\'s harnesses: a person switches the Pages tools on, and the pages list shows', function () {
     $owner = User::factory()->create();
     [$meta, , $ownerAgent] = metaWithOwner($owner);
     $ops = FactoryOperations::for($meta);
-    $pageTools = ToolDefinition::query()->whereIn('name', ['create_folder', 'delete_page', 'list_pages', 'move_page', 'read_page', 'write_page'])->pluck('id');
+    $pageTools = ToolDefinition::query()->whereIn('name', ToolRegistry::harnessTools(['pages']))->pluck('id');
     $switch = fn (bool $on) => $ownerAgent->tools()->get()->mapWithKeys(fn ($t) => [$t->id => (bool) $t->pivot->enabled])
         ->replace($pageTools->mapWithKeys(fn ($id) => [$id => $on]))->all();
-    $page = fn () => $this->actingAs($owner)->get("/factories/{$meta->uuid}?m={$ownerAgent->handle}");
+    $harnesses = fn () => $this->actingAs($owner)->get("/factories/{$meta->uuid}?m={$ownerAgent->handle}")->inertiaProps('agent.harnesses');
 
-    $ops->agentToolsSet(Actor::human($owner), $ownerAgent, $switch(false));
-    $page()->assertInertia(fn (Assert $p) => $p->where('agent.list', 'changes')->where('agent.pages', false));
+    expect($harnesses())->not->toContain('pages');
 
     $ops->agentToolsSet(Actor::human($owner), $ownerAgent, $switch(true));
-    $page()->assertInertia(fn (Assert $p) => $p->where('agent.list', 'changes')->where('agent.pages', true));
+    expect($harnesses())->toContain('pages')->toContain('team');
 
-    // An agent cannot switch the harness on for itself.
+    // An agent cannot switch a harness on for itself.
     expect(fn () => $ops->agentToolsSet(Actor::agent($ownerAgent), $ownerAgent, $switch(false)))->toThrow(OperationException::class);
-    expect($ownerAgent->refresh()->hasPages())->toBeTrue();
+    expect($ownerAgent->refresh()->harnesses())->toContain('pages');
+});
+
+test('the meta blueprint gives each agent only the harnesses it works with', function () {
+    $owner = User::factory()->create();
+    [$meta, , $ownerAgent] = metaWithOwner($owner);
+    $keeper = $meta->agents()->where('name', 'Blueprint keeper')->firstOrFail();
+
+    expect($meta->lead()->harnesses())->toContain('team', 'meta')->not->toContain('pages')->not->toContain('work-items')
+        ->and($keeper->harnesses())->toContain('pages', 'meta')->not->toContain('work-items')
+        ->and($ownerAgent->harnesses())->toContain('team', 'meta')->not->toContain('pages')->not->toContain('work-items')
+        // The tools the blueprint names stay on.
+        ->and($ownerAgent->tools()->wherePivot('enabled', true)->pluck('name'))->toContain('read_factory', 'change_factory');
+});
+
+test('a blueprint switches off only known harnesses, and never the core', function () {
+    $owner = User::factory()->create();
+    [$meta] = metaWithOwner($owner);
+    $change = fn (array $body) => fn () => MetaFactory::for($meta)->blueprintChange(Actor::human($owner), 'dev-team', $body, 'x');
+
+    expect($change(['lead_harnesses_off' => ['nope']]))->toThrow(OperationException::class, 'Harnesses to switch off')
+        ->and($change(['lead_harnesses_off' => ['factory']]))->toThrow(OperationException::class, 'Harnesses to switch off');
 });
 
 test('an owner whose factory is gone gets an empty change list with no factory, not a half list the page cannot draw', function () {
