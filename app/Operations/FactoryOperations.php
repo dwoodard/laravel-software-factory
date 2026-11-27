@@ -1751,6 +1751,34 @@ final class FactoryOperations
         return $result + ['note' => 'Written to this factory\'s working copy. The project itself is unchanged until a person takes the work.'];
     }
 
+    /**
+     * An agent commits the work in its own worktree, so it can hand over a clean branch without waiting on a person: its own
+     * copy only, never a run's (a run is committed when it is packaged), and never the files that usually hold secrets.
+     *
+     * @return array<string, mixed>
+     */
+    public function codeCommit(Actor $actor, string $message): array
+    {
+        $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent commits its own worktree this way. A person commits in their own checkout.');
+        $this->ownAgent($agent);
+        if ($this->run) {
+            throw new OperationException('invalid', 'A run is committed when it is packaged. Finish the step instead.');
+        }
+        if (! $agent->worksInOwnCopy()) {
+            throw new OperationException('invalid', 'You have no worktree of your own to commit in: that needs the Worktrees harness and a tool that writes code.');
+        }
+        $message = trim($message);
+        if ($message === '' || mb_strlen($message) > 200 || str_contains($message, "\0")) {
+            throw new OperationException('invalid', 'Give a one-line commit message of at most 200 characters.');
+        }
+
+        $copy = WorkingCopy::forAgent($agent);
+        $commit = $copy->commitAll($message) ?? throw new OperationException('invalid', 'Nothing has changed since your last commit, so there is nothing to commit.');
+        $this->record($actor, 'code.committed', "{$agent->name} committed ".substr($commit, 0, 7)." on {$copy->currentBranch()}: ".Str::limit($message, 120), "agent:{$agent->id}");
+
+        return ['commit' => substr($commit, 0, 7), 'branch' => $copy->currentBranch(), 'message' => $message];
+    }
+
     /** @return array<string, mixed> */
     public function codeEdit(Actor $actor, string $path, string $old, string $new, bool $all = false): array
     {

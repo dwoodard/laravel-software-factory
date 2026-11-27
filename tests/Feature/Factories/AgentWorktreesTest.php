@@ -2,6 +2,7 @@
 
 use App\Agents\FactoryAgent;
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolDefinition;
@@ -304,4 +305,24 @@ test('a worktree shows only its own work when the person\'s checkout has moved o
     expect(array_column($diff['files'], 'path'))->toBe(['mine.txt'])
         ->and($diff['diff'])->not->toContain('theirs')
         ->and($row['files'])->toBe(1);
+});
+
+test('a member commits its own worktree without asking, secrets left out, and an agent with no worktree of its own cannot', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'routes/ping.php', 'content' => "<?php // ping\n"]);
+    $root = WorkingCopy::forAgent($dev)->root;
+    file_put_contents("{$root}/.env.local", "SECRET=1\n");
+
+    $done = callTool('commit_work', $dev, ['message' => 'feat(health): add the ping route']);
+
+    expect($done)->not->toHaveKey('error')->and($done['branch'])->toBe('factory/ruckus/developer')
+        ->and(gitIn($checkout, 'log', '-1', '--format=%s', 'factory/ruckus/developer'))->toBe('feat(health): add the ping route')
+        ->and(gitIn($checkout, 'show', '--name-only', '--format=', 'factory/ruckus/developer'))->toContain('routes/ping.php')->not->toContain('.env.local')
+        ->and(ApprovalRequest::query()->count())->toBe(0)
+        ->and($factory->events()->where('kind', 'code.committed')->exists())->toBeTrue()
+        ->and(callTool('commit_work', $dev, ['message' => 'again'])['error'])->toContain('Nothing has changed');
+
+    $lead = equip($factory->lead(), worktrees: false);
+    expect(callTool('commit_work', $lead, ['message' => 'x'])['error'])->toContain('no worktree of your own');
 });

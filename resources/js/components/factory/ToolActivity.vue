@@ -49,6 +49,8 @@ const SAY: Record<string, Say> = {
     show_diff: () => 'Looked at the diff',
     list_cron_jobs: () => 'Listed scheduled jobs',
     list_worktrees: () => 'Listed the worktrees',
+    commit_work: (_i, c) =>
+        `Committed "${c[0].arguments.message ?? 'its work'}"`,
     capture_factory: (_i, c) =>
         `Captured ${c[0].arguments.factory ?? 'a factory'} as a blueprint`,
     merge_teammate_branch: () => "Brought in a teammate's branch",
