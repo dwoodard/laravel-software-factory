@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Agent;
 use App\Models\ChangeSet;
 use App\Models\Conversation;
+use App\Models\FactoryChange;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
 use App\Models\Page;
@@ -184,7 +185,7 @@ class FactoryController extends Controller
             'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name, 'template' => data_get($factory->settings, 'template')],
             'agent' => $agent ? self::agentSummary($agent) : null,
             'team' => $team->map(fn (Agent $a) => [
-                'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane,
+                'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane, 'list' => $a->list(),
                 'model' => $a->runtime === 'laravel-ai' ? ($a->model ?: config('factory.default_model')) : $a->runtime,
                 'working' => $all->contains(fn (Conversation $c) => $c->agent_id === $a->id && $c->turn_status === 'thinking'),
                 // What the agent last said about where it stands, with team_status.
@@ -228,9 +229,57 @@ class FactoryController extends Controller
             'doneWithoutYou' => FactoryOperations::for($factory)->doneWithoutYou(),
             'context' => $conversation && $agent ? $this->contextPayload($conversation, $agent) : null,
             'theme' => FactoryOperations::for($factory)->theme($agent),
+            // The open agent's one list, when it keeps one (the meta-factory's keeper: blueprints; an owner: its factory's
+            // changes), and what the focus pane shows from it.
+            'agentList' => fn () => $this->agentListPayload($factory, $agent),
+            'blueprint' => fn () => $factory->isMeta() && is_string($key = $request->query('blueprint')) ? $this->metaFocus(fn () => MetaFactory::for($factory)->blueprintDetail($key, $request->query('v') ? (int) $request->query('v') : null)) : null,
+            'change' => fn () => $factory->isMeta() && $request->query('change') ? $this->changeFocus($factory, (int) $request->query('change')) : null,
+            // The newest place an agent pointed the person's screen at, in the last minute. The page moves there once.
+            'focus' => fn () => ($e = $factory->events()->where('kind', 'ui.focus')->where('created_at', '>=', now()->subMinute())->latest('id')->first())
+                ? ['id' => $e->id, 'query' => data_get($e->payload, 'query'), 'by' => $e->actor] : null,
             'active' => $all->contains(fn (Conversation $c) => in_array($c->turn_status, ['thinking', 'stopping'], true))
                 || $items->contains(fn (WorkItem $w) => $w->runs->contains(fn ($r) => in_array($r->status, ['pending', 'running'], true))),
         ]);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function agentListPayload(FactoryInstance $factory, ?Agent $agent): ?array
+    {
+        $list = $agent?->list();
+        if ($list === 'blueprints' && $factory->isMeta()) {
+            return ['kind' => 'blueprints', 'blueprints' => MetaFactory::for($factory)->blueprintList()];
+        }
+        if ($list === 'changes' && $factory->isMeta() && ($owned = MetaFactory::for($factory)->factories()->whereKey((int) data_get($agent->settings, 'owns_factory_id'))->first())) {
+            return ['kind' => 'changes', 'factory' => ['name' => $owned->name, 'uuid' => $owned->uuid], 'changes' => FactoryOperations::for($owned)->changes(50)];
+        }
+
+        return $list ? ['kind' => $list] : null;
+    }
+
+    /**
+     * @param  \Closure(): array<string, mixed>  $read
+     * @return array<string, mixed>|null
+     */
+    private function metaFocus(\Closure $read): ?array
+    {
+        try {
+            return $read();
+        } catch (OperationException) {
+            return null;
+        }
+    }
+
+    /** @return array<string, mixed>|null a change in a factory one of the meta-factory's owners owns */
+    private function changeFocus(FactoryInstance $meta, int $id): ?array
+    {
+        $owned = array_keys(MetaFactory::for($meta)->owners());
+        $change = FactoryChange::query()->whereIn('factory_id', $owned)->whereKey($id)->first();
+        if (! $change) {
+            return null;
+        }
+        $row = collect(FactoryOperations::for($change->factoryInstance)->changes(500))->firstWhere('id', $change->id);
+
+        return $row ? $row + ['factory' => ['name' => $change->factoryInstance->name, 'uuid' => $change->factoryInstance->uuid]] : null;
     }
 
     /** @return array<string, mixed> */
@@ -279,7 +328,7 @@ class FactoryController extends Controller
      */
     public static function agentSummary(Agent $agent): array
     {
-        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'chat_lines' => Compaction::settings($agent)['chat_lines']];
+        $who = ['handle' => $agent->handle, 'role' => $agent->role, 'lane' => $agent->lane, 'list' => $agent->list(), 'chat_lines' => Compaction::settings($agent)['chat_lines']];
 
         if ($agent->runtime !== 'laravel-ai') {
             return $who + ['name' => $agent->name, 'runtime' => $agent->runtime, 'provider' => null, 'model' => $agent->model ?: null, 'vision' => null];

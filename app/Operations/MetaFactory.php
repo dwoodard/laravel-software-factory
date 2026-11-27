@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Services\Activity;
+use App\Services\Cost;
 use App\Services\Notifier;
 use App\Support\AgentPresets;
 use App\Support\Blueprints;
@@ -172,6 +173,130 @@ final class MetaFactory
         ksort($by);
 
         return array_values($by);
+    }
+
+    /**
+     * Where things stand, in one read: each blueprint with its active version, the drafts waiting for a person, and how
+     * many factories run on it; each factory with its version, a newer one, its owner and today's spend; and what waits on
+     * the person here. The lead answers "where do things stand" from this alone.
+     *
+     * @return array<string, mixed>
+     */
+    public function registry(): array
+    {
+        $factories = $this->factoryList();
+        $blueprints = [];
+        foreach (Blueprints::all() as $b) {
+            $blueprints[$b->key] ??= ['key' => $b->key, 'name' => $b->name, 'active' => null, 'drafts' => [], 'factories' => count(array_filter($factories, fn (array $f): bool => ($f['blueprint']['key'] ?? null) === $b->key))];
+            $b->status === 'active' && $blueprints[$b->key]['active'] = $b->version;
+            $b->status === 'draft' && $blueprints[$b->key]['drafts'][] = $b->version;
+            $blueprints[$b->key]['name'] = $b->name;
+        }
+        $byId = FactoryInstance::query()->whereIn('id', array_column($factories, 'id'))->get()->keyBy('id');
+
+        return [
+            'blueprints' => array_values($blueprints),
+            'factories' => array_map(fn (array $f): array => array_intersect_key($f, array_flip(['id', 'name', 'project', 'status', 'blueprint', 'newer_blueprint', 'owner']))
+                + ['spent_today' => round(Cost::today($byId[$f['id']])['total'], 2)], $factories),
+            'waiting_on_person' => [
+                'approvals' => ApprovalRequest::query()->where('factory_id', $this->meta->id)->where('status', 'pending')->count(),
+                'decisions' => $this->meta->decisions()->where('status', 'pending')->count(),
+                'drafts' => array_sum(array_map(fn (array $b): int => count($b['drafts']), $blueprints)),
+            ],
+            'spent_today' => round(Cost::today($this->meta)['total'], 2),
+        ];
+    }
+
+    /**
+     * The keeper's list: each blueprint with its active version, its newest draft and how many factories run on it.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function blueprintList(): array
+    {
+        return array_values(array_map(fn (array $b): array => $b + ['newest' => max([$b['active'] ?? 0, ...$b['drafts']])], (array) $this->registry()['blueprints']));
+    }
+
+    /**
+     * One blueprint version as the focus pane shows it: what it is for, what it makes (agents, tools, duties, lists), the
+     * factories running on it and its change log.
+     *
+     * @return array<string, mixed>
+     */
+    public function blueprintDetail(string $key, ?int $version = null): array
+    {
+        $b = Blueprints::find($key, $version);
+        $body = $b->body;
+        $members = $body['members'] ?? [];
+        $tools = array_values(array_unique([...($body['lead_tools'] ?? []), ...array_merge(...array_map(fn (array $m): array => $m['tools'] ?? [], $members ?: [[]]))]));
+        sort($tools);
+        $running = array_values(array_filter($this->factoryList(), fn (array $f): bool => ($f['blueprint']['key'] ?? null) === $key));
+
+        return [
+            'key' => $b->key, 'version' => $b->version, 'status' => $b->status, 'name' => $b->name, 'description' => $b->description, 'created_by' => $b->created_by,
+            'cloned_from' => $b->cloned_from_key ? "{$b->cloned_from_key} v{$b->cloned_from_version}" : null,
+            'versions' => array_values(FactoryBlueprint::query()->where('key', $key)->orderByDesc('version')->get(['version', 'status'])->map(fn ($v) => ['version' => $v->version, 'status' => $v->status])->all()),
+            'mission' => $body['mission'] ?? null, 'runtime' => $body['runtime'], 'model' => $body['model'],
+            'agents' => [
+                ['name' => 'Lead', 'role' => 'lead', 'duty' => $body['lead_duty'] ?? null, 'list' => $body['lead_list'] ?? null, 'tools' => $body['lead_tools'] ?? [], 'own_prompt' => isset($body['lead_instructions'])],
+                ...array_map(fn (array $m): array => ['name' => $m['name'] ?? (isset($m['preset']) ? AgentPresets::all()[$m['preset']]['agent'] : 'Member'), 'role' => 'member', 'lane' => $m['lane'] ?? null,
+                    'duty' => $m['duty'] ?? null, 'list' => $m['list'] ?? null, 'tools' => $m['tools'] ?? [], 'own_prompt' => isset($m['instructions']) || isset($m['preset'])], $members),
+            ],
+            'owner' => isset($body['owner']) ? ['lane' => $body['owner']['lane'] ?? null, 'list' => $body['owner']['list'] ?? null, 'tools' => $body['owner']['tools'] ?? []] : null,
+            'counts' => ['agents' => 1 + count($members), 'tools' => count($tools), 'prompts' => (int) isset($body['lead_instructions']) + count(array_filter($members, fn (array $m): bool => isset($m['instructions']) || isset($m['preset']))),
+                'factories' => count($running), 'changes' => BlueprintChange::query()->where('blueprint_key', $key)->count()],
+            'running' => $running,
+            'harnesses' => self::harnesses($body),
+            'changes' => Blueprints::changes($key, 50),
+            'body' => $body,
+        ];
+    }
+
+    /**
+     * The harnesses a blueprint's team starts with: every tool group the platform has, how many of its tools there are,
+     * and which agents have each one on. A group no agent has on starts off until someone turns it on.
+     *
+     * @param  array<string, mixed>  $body
+     * @return list<array{group: string, tools: int, on: list<string>, agents: list<string>}>
+     */
+    public static function harnesses(array $body): array
+    {
+        $all = ToolRegistry::all();
+        $defaults = (array) config('factory.default_tools');
+        $wild = in_array('*', $defaults, true);
+        $members = $body['members'] ?? [];
+        // What a new agent starts with, as FactoryInstance::defaultToolIds gives it, then the tools the blueprint adds.
+        $start = function (array $extra, bool $lead) use ($all, $defaults, $wild): array {
+            $names = array_keys($all);
+            $names = $wild ? $names : array_intersect($names, [...$defaults, ...$extra]);
+            $names = array_diff($names, $lead ? [] : array_diff([...ToolRegistry::TEAM, ...ToolRegistry::LEAD], $extra));
+            $names = array_diff($names, array_diff(ToolRegistry::OPT_IN, $wild ? [] : [...$defaults, ...$extra]), array_diff([...ToolRegistry::META, ...ToolRegistry::INTERFACE], $extra));
+
+            return array_values(array_unique([...$names, ...$extra]));
+        };
+        $lead = $start((array) ($body['lead_tools'] ?? []), true);
+        // A lead with members passes the work on and gives up its reading and subagent tools.
+        $members && $lead = array_values(array_diff($lead, array_diff((array) config('factory.team.lead_gives_up'), (array) ($body['lead_tools'] ?? []))));
+        $team = ['Lead' => $lead];
+        foreach ($members as $i => $m) {
+            $name = $m['name'] ?? (isset($m['preset']) ? AgentPresets::all()[$m['preset']]['agent'] : 'Member '.($i + 1));
+            $team[$name] = $start([...(array) ($m['tools'] ?? []), ...(isset($m['preset']) ? (array) (AgentPresets::all()[$m['preset']]['tools'] ?? []) : [])], false);
+        }
+
+        $groups = [];
+        foreach ($all as $name => $tool) {
+            $g = $tool->group();
+            $groups[$g] ??= ['group' => $g, 'tools' => 0, 'on' => [], 'agents' => []];
+            $groups[$g]['tools']++;
+            foreach ($team as $agent => $tools) {
+                if (in_array($name, $tools, true)) {
+                    in_array($name, $groups[$g]['on'], true) || $groups[$g]['on'][] = $name;
+                    in_array($agent, $groups[$g]['agents'], true) || $groups[$g]['agents'][] = $agent;
+                }
+            }
+        }
+
+        return array_values($groups);
     }
 
     // --- factories -----------------------------------------------------------------------------------------
@@ -339,7 +464,9 @@ final class MetaFactory
             }
             filled($spec['tools'] ?? null) && $ops->teamUpdate($actor, $member, ['enable_tools' => $spec['tools'], 'reason' => $why]);
             isset($spec['duty']) && $ops->agentDutySet($actor, $member, $spec['duty'], $why);
+            isset($spec['list']) && $ops->agentListSet($actor, $member, $spec['list']);
         }
+        $lead && isset($body['lead_list']) && $ops->agentListSet($actor, $lead, $body['lead_list']);
 
         $factory->update(['settings' => ['blueprint' => ['key' => $from['key'], 'version' => $target->version]] + (array) $factory->settings]);
         $ops->blueprintUpgraded($actor, ['blueprint' => "{$from['key']} v{$from['version']}"], ['blueprint' => $target->ref()], $why);
@@ -386,7 +513,7 @@ final class MetaFactory
         $owner = $this->ops()->teamAdd($actor, [
             'name' => Str::limit("Owner of {$factory->name}", 80, ''), 'lane' => $template['lane'] ?? null, 'instructions' => $template['instructions'],
         ]);
-        $owner->update(['settings' => ['owns_factory_id' => $factory->id] + (array) $owner->settings, 'runtime' => $this->meta->lead()->runtime ?? $owner->runtime, 'model' => $this->meta->lead()?->model]);
+        $owner->update(['settings' => array_filter(['owns_factory_id' => $factory->id, 'list' => $template['list'] ?? null]) + (array) $owner->settings, 'runtime' => $this->meta->lead()->runtime ?? $owner->runtime, 'model' => $this->meta->lead()?->model]);
         $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', array_diff((array) ($template['tools'] ?? []), ToolRegistry::TEAM))->pluck('id');
         $owner->tools()->syncWithoutDetaching($ids->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
         $this->ops()->record($actor, 'meta.owner-hired', "{$owner->name} ({$owner->handle}) now owns {$factory->name}", "agent:{$owner->id}");

@@ -17,6 +17,8 @@ import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
 import type {
+    AgentListKind,
+    AgentListPayload,
     CopyChanges,
     PageNode,
     RoomSummary,
@@ -40,7 +42,22 @@ const props = defineProps<{
     team?: TeamMember[];
     /** Owners close, reopen and archive conversations. */
     canManage?: boolean;
+    /** The open agent's one list. When it keeps one, the pane shows only that list. */
+    list?: AgentListKind | null;
+    agentList?: AgentListPayload | null;
+    selectedBlueprint?: string | null;
+    selectedChange?: number | null;
 }>();
+
+// Each agent keeps one list, and the pane shows only it, so the person sees what that agent does and nothing else.
+// An agent without one shows everything, as before.
+const shows = (section: AgentListKind) => !props.list || props.list === section;
+const blueprintRows = computed(() =>
+    props.agentList?.kind === 'blueprints' ? props.agentList.blueprints : [],
+);
+const changeList = computed(() =>
+    props.agentList?.kind === 'changes' ? props.agentList : null,
+);
 
 // A new conversation, started from the list. Everyone on the team is in it unless unticked, so Start alone is enough.
 // The lead is in every conversation. A first message is optional: without one the conversation opens empty.
@@ -205,14 +222,102 @@ const href = (extra: Record<string, string | number | null>) => {
 <template>
     <section class="@container flex min-h-0 flex-col" aria-label="Resources">
         <div class="min-h-0 flex-1 overflow-y-auto">
+            <template v-if="list === 'blueprints'">
+                <header class="px-4 py-2 text-sm">
+                    <span class="font-semibold">Blueprints</span>
+                    <p class="text-xs text-muted-foreground">
+                        The templates new factories start from.
+                    </p>
+                </header>
+                <Link
+                    v-for="b in blueprintRows"
+                    :key="b.key"
+                    :href="`${base}?blueprint=${b.key}&v=${b.newest}`"
+                    preserve-scroll
+                    class="mx-2 mb-1 block rounded-md border px-3 py-2 text-sm hover:bg-muted"
+                    :class="{ 'bg-muted': selectedBlueprint === b.key }"
+                    data-testid="blueprint-row"
+                >
+                    <span class="flex items-center justify-between gap-2">
+                        <span class="truncate font-medium">{{ b.name }}</span>
+                        <span class="text-xs text-muted-foreground"
+                            >v{{ b.active ?? '-' }}</span
+                        >
+                    </span>
+                    <span class="text-xs text-muted-foreground"
+                        >{{ b.key }} · {{ b.factories }} running<template
+                            v-if="b.drafts.length"
+                        >
+                            · {{ b.drafts.length }} draft{{
+                                b.drafts.length === 1 ? '' : 's'
+                            }}
+                            waiting</template
+                        ></span
+                    >
+                </Link>
+            </template>
+
+            <template v-if="list === 'changes'">
+                <header class="px-4 py-2 text-sm">
+                    <span class="font-semibold">Change log</span>
+                    <p v-if="changeList" class="text-xs text-muted-foreground">
+                        How
+                        <a
+                            :href="`/factories/${changeList.factory.uuid}`"
+                            class="underline-offset-2 hover:underline"
+                            >{{ changeList.factory.name }}</a
+                        >
+                        works, newest first.
+                    </p>
+                    <p v-else class="text-xs text-muted-foreground">
+                        This owner's factory is gone or out of reach.
+                    </p>
+                </header>
+                <p
+                    v-if="changeList && !changeList.changes.length"
+                    class="px-4 text-sm text-muted-foreground"
+                >
+                    Nothing has changed yet.
+                </p>
+                <Link
+                    v-for="c in changeList?.changes ?? []"
+                    :key="c.id"
+                    :href="`${base}?change=${c.id}`"
+                    preserve-scroll
+                    class="mx-2 mb-1 block rounded-md border px-3 py-2 text-sm hover:bg-muted"
+                    :class="{ 'bg-muted': selectedChange === c.id }"
+                    data-testid="change-row"
+                >
+                    <span class="flex items-center justify-between gap-2">
+                        <span class="truncate font-medium"
+                            >{{ c.kind }} ·
+                            {{ c.subject_name ?? c.subject }}</span
+                        >
+                        <span class="text-xs text-muted-foreground">{{
+                            ago(c.at)
+                        }}</span>
+                    </span>
+                    <span
+                        v-if="c.reason"
+                        class="line-clamp-2 text-xs text-muted-foreground"
+                        >{{ c.reason }}</span
+                    >
+                </Link>
+            </template>
+
             <PageTree
+                v-if="shows('pages')"
                 :base="base"
                 :pages="pages"
                 :selected-page-id="selectedPageId"
                 :conversation-id="conversationId"
             />
 
-            <template v-if="isLead || (rooms ?? []).length">
+            <template
+                v-if="
+                    shows('conversations') && (isLead || (rooms ?? []).length)
+                "
+            >
                 <header
                     class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-2 text-sm"
                 >
@@ -462,101 +567,110 @@ const href = (extra: Record<string, string | number | null>) => {
                 </p>
             </template>
 
-            <header
-                class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm"
-            >
-                <span class="font-semibold whitespace-nowrap">Work items</span>
-                <button
-                    v-if="clearable.length"
-                    type="button"
-                    class="text-xs text-muted-foreground hover:text-foreground"
-                    :title="`Dismiss the ${clearable.length} items in this view`"
-                    @click="clear"
+            <template v-if="shows('work-items')">
+                <header
+                    class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-y px-4 py-2 text-sm"
                 >
-                    Clear {{ clearable.length }}
-                </button>
-                <select
-                    v-model="filter"
-                    aria-label="Filter work items"
-                    class="max-w-full min-w-0 rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground"
-                >
-                    <option value="active">
-                        Active ({{ workItems.length - count('dismissed') }})
-                    </option>
-                    <option
-                        v-for="status in STATUSES"
-                        :key="status"
-                        :value="status"
+                    <span class="font-semibold whitespace-nowrap"
+                        >Work items</span
                     >
-                        {{ status }} ({{ count(status) }})
-                    </option>
-                    <option value="all">All ({{ workItems.length }})</option>
-                </select>
-            </header>
-            <p
-                v-if="!workItems.length"
-                class="p-4 text-sm text-muted-foreground"
-            >
-                None yet. Create one from a conversation.
-            </p>
-            <p
-                v-else-if="!shown.length"
-                class="p-4 text-sm text-muted-foreground"
-            >
-                No work items match this filter.
-            </p>
-            <template
-                v-for="({ item, heading }, index) in shown"
-                :key="item.id"
-            >
-                <div
-                    v-if="heading"
-                    class="flex items-center justify-between border-b bg-muted/40 px-4 py-1 text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
-                >
-                    <span>{{ heading }}</span>
                     <button
-                        v-if="index === 0"
+                        v-if="clearable.length"
                         type="button"
-                        class="flex items-center gap-1 tracking-normal normal-case hover:text-foreground"
-                        :title="
-                            sort === 'newest'
-                                ? 'Newest first. Click for oldest first.'
-                                : 'Oldest first. Click for newest first.'
-                        "
-                        :aria-label="`Sort: ${sort} first`"
-                        @click="toggleSort"
+                        class="text-xs text-muted-foreground hover:text-foreground"
+                        :title="`Dismiss the ${clearable.length} items in this view`"
+                        @click="clear"
                     >
-                        {{ sort === 'newest' ? 'Newest' : 'Oldest' }}
-                        <ArrowDown v-if="sort === 'newest'" class="size-3" />
-                        <ArrowUp v-else class="size-3" />
+                        Clear {{ clearable.length }}
                     </button>
-                </div>
-                <Link
-                    :href="href({ item: item.id })"
-                    preserve-scroll
-                    class="flex flex-col gap-1.5 border-b px-4 py-3 text-sm hover:bg-muted @[20rem]:flex-row @[20rem]:items-start @[20rem]:justify-between @[20rem]:gap-2"
-                    :class="{ 'bg-muted': item.id === selectedId }"
-                >
-                    <span class="line-clamp-2 min-w-0"
-                        ><span
-                            class="mr-1.5 font-mono text-xs text-muted-foreground"
-                            >#{{ item.id }}</span
-                        >{{ item.title }}</span
+                    <select
+                        v-model="filter"
+                        aria-label="Filter work items"
+                        class="max-w-full min-w-0 rounded-md border bg-background px-1.5 py-0.5 text-xs text-muted-foreground"
                     >
-                    <span
-                        class="flex shrink-0 items-center gap-2 @[20rem]:gap-2"
-                    >
-                        <Badge variant="secondary">{{ item.status }}</Badge>
-                        <span
-                            class="text-xs text-muted-foreground @[20rem]:w-7 @[20rem]:text-right"
-                            :title="item.created_at ?? ''"
-                            >{{ ago(item.created_at) }}</span
+                        <option value="active">
+                            Active ({{ workItems.length - count('dismissed') }})
+                        </option>
+                        <option
+                            v-for="status in STATUSES"
+                            :key="status"
+                            :value="status"
                         >
-                    </span>
-                </Link>
+                            {{ status }} ({{ count(status) }})
+                        </option>
+                        <option value="all">
+                            All ({{ workItems.length }})
+                        </option>
+                    </select>
+                </header>
+                <p
+                    v-if="!workItems.length"
+                    class="p-4 text-sm text-muted-foreground"
+                >
+                    None yet. Create one from a conversation.
+                </p>
+                <p
+                    v-else-if="!shown.length"
+                    class="p-4 text-sm text-muted-foreground"
+                >
+                    No work items match this filter.
+                </p>
+                <template
+                    v-for="({ item, heading }, index) in shown"
+                    :key="item.id"
+                >
+                    <div
+                        v-if="heading"
+                        class="flex items-center justify-between border-b bg-muted/40 px-4 py-1 text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
+                    >
+                        <span>{{ heading }}</span>
+                        <button
+                            v-if="index === 0"
+                            type="button"
+                            class="flex items-center gap-1 tracking-normal normal-case hover:text-foreground"
+                            :title="
+                                sort === 'newest'
+                                    ? 'Newest first. Click for oldest first.'
+                                    : 'Oldest first. Click for newest first.'
+                            "
+                            :aria-label="`Sort: ${sort} first`"
+                            @click="toggleSort"
+                        >
+                            {{ sort === 'newest' ? 'Newest' : 'Oldest' }}
+                            <ArrowDown
+                                v-if="sort === 'newest'"
+                                class="size-3"
+                            />
+                            <ArrowUp v-else class="size-3" />
+                        </button>
+                    </div>
+                    <Link
+                        :href="href({ item: item.id })"
+                        preserve-scroll
+                        class="flex flex-col gap-1.5 border-b px-4 py-3 text-sm hover:bg-muted @[20rem]:flex-row @[20rem]:items-start @[20rem]:justify-between @[20rem]:gap-2"
+                        :class="{ 'bg-muted': item.id === selectedId }"
+                    >
+                        <span class="line-clamp-2 min-w-0"
+                            ><span
+                                class="mr-1.5 font-mono text-xs text-muted-foreground"
+                                >#{{ item.id }}</span
+                            >{{ item.title }}</span
+                        >
+                        <span
+                            class="flex shrink-0 items-center gap-2 @[20rem]:gap-2"
+                        >
+                            <Badge variant="secondary">{{ item.status }}</Badge>
+                            <span
+                                class="text-xs text-muted-foreground @[20rem]:w-7 @[20rem]:text-right"
+                                :title="item.created_at ?? ''"
+                                >{{ ago(item.created_at) }}</span
+                            >
+                        </span>
+                    </Link>
+                </template>
             </template>
 
-            <template v-if="copy?.files.length">
+            <template v-if="shows('work-items') && copy?.files.length">
                 <header
                     class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
                 >

@@ -308,6 +308,8 @@ final class MessagePresenter
             'interrupt_member' => $n('stopped') ? 'stopped '.$s('member') : $s('member').' was not answering',
             'ask_person' => 'asked the person (question '.$s('decision_id').')'.($s('assumed') !== '' ? ', going ahead with "'.$s('assumed').'"' : ''),
             'set_theme' => $s('theme'),
+            'factory_registry' => $plural($n('blueprints'), 'blueprint').', '.$plural($n('factories'), 'factory').', '.((int) data_get($r, 'waiting_on_person.approvals') + (int) data_get($r, 'waiting_on_person.decisions') + (int) data_get($r, 'waiting_on_person.drafts')).' waiting on you',
+            'focus_ui' => 'showed you '.$s('focus'),
             'list_blueprints' => $plural($n('blueprints'), 'blueprint'),
             'read_blueprint' => data_get($r, 'blueprint.key').' v'.data_get($r, 'blueprint.version').' ('.data_get($r, 'blueprint.status').')',
             'clone_blueprint', 'change_blueprint', 'propose_backport' => $s('blueprint').' drafted, waiting for a person',

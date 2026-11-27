@@ -10,11 +10,20 @@ export type FactorySummary = {
 };
 
 /** One agent on a factory's team, as the switcher shows it. */
+/** The one list an agent keeps. The list pane shows only it while that agent is open. */
+export type AgentListKind =
+    | 'conversations'
+    | 'work-items'
+    | 'pages'
+    | 'blueprints'
+    | 'changes';
+
 export type TeamMember = {
     handle: string;
     name: string;
     role: 'lead' | 'member';
     lane: string | null;
+    list: AgentListKind | null;
     model: string | null;
     working: boolean;
     /** What the agent last said about where it stands, with team_status. Null when it never said. */
@@ -91,6 +100,7 @@ export type AgentSummary = {
     handle: string;
     role: 'lead' | 'member';
     lane: string | null;
+    list: AgentListKind | null;
     name: string;
     runtime: string;
     provider: string | null;
@@ -583,3 +593,78 @@ export type SubagentDefaults = {
     timeout_seconds: number;
     max_concurrent: number;
 };
+
+/** A blueprint in the keeper's list. */
+export type BlueprintListRow = {
+    key: string;
+    name: string;
+    active: number | null;
+    drafts: number[];
+    factories: number;
+    newest: number;
+};
+
+/** What the open agent's list holds, when it keeps one the factory pages do not already carry. */
+export type AgentListPayload =
+    | { kind: 'blueprints'; blueprints: BlueprintListRow[] }
+    | {
+          kind: 'changes';
+          factory: { name: string; uuid: string };
+          changes: ChangeView[];
+      }
+    | { kind: Exclude<AgentListKind, 'blueprints' | 'changes'> };
+
+export type BlueprintAgentView = {
+    name: string;
+    role: 'lead' | 'member';
+    lane?: string | null;
+    duty: string | null;
+    list: AgentListKind | null;
+    tools: string[];
+    own_prompt: boolean;
+};
+
+/** One blueprint version in the focus pane: what it is for, what it makes, where it runs and how it changed. */
+export type BlueprintDetail = {
+    key: string;
+    version: number;
+    status: 'draft' | 'active' | 'retired';
+    name: string;
+    description: string | null;
+    created_by: string;
+    cloned_from: string | null;
+    versions: { version: number; status: string }[];
+    mission: string | null;
+    runtime: string;
+    model: string;
+    agents: BlueprintAgentView[];
+    owner: {
+        lane: string | null;
+        list: AgentListKind | null;
+        tools: string[];
+    } | null;
+    counts: {
+        agents: number;
+        tools: number;
+        prompts: number;
+        factories: number;
+        changes: number;
+    };
+    running: MetaFactoryRow[];
+    /** Every tool group, with the tools the team starts with on. A group with none on is off until someone turns it on. */
+    harnesses: {
+        group: string;
+        tools: number;
+        on: string[];
+        agents: string[];
+    }[];
+    changes: BlueprintChangeView[];
+    body: Record<string, unknown>;
+};
+
+export type ChangeFocus = ChangeView & {
+    factory: { name: string; uuid: string };
+};
+
+/** Where an agent last pointed the person's screen, within the minute. */
+export type FocusRequest = { id: number; query: string; by: string };

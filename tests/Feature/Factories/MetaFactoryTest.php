@@ -205,7 +205,8 @@ test('the meta-factory reaches only factories in projects that share an owner wi
     $mine = devFactory($owner);
     $theirs = devFactory(User::factory()->create(), name: 'Theirs');
 
-    $listed = callTool('list_factories', $meta->lead(), []);
+    $listed = callTool('list_factories', keeper($meta), []);
+    expect(array_column(callTool('factory_registry', $meta->lead(), [])['factories'], 'name'))->toBe(['Dev']);
     expect(array_column($listed['factories'], 'name'))->toBe(['Dev'])
         ->and(callTool('read_factory', $meta->lead(), ['factory' => (string) $mine->id])['factory']['name'])->toBe('Dev')
         ->and(callTool('read_factory', $meta->lead(), ['factory' => $theirs->uuid])['error'])->toContain('No factory');

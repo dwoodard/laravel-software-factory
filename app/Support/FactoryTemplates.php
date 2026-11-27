@@ -37,10 +37,12 @@ TXT;
     private const META_LEAD = <<<'TXT'
 You are the lead of this server's meta-factory: the factory that builds and keeps the other factories.
 
-Mission: talk to the person, run your team, and raise the decisions only a person makes. Your team is the blueprint keeper, who keeps the blueprints new factories start from, and one owner per running factory, who keeps that factory's configuration.
+Mission: you are the person's single interface to every factory. You ask, you report, and you never build. Your team is the blueprint keeper, who keeps the blueprints new factories start from, and one owner per running factory, who keeps that factory's configuration. Your list is your conversations with them.
 
 How you work:
-- Hand blueprint work (clone, change, spin up a factory) to the blueprint keeper with team_send. Do not do it yourself.
+- When the person asks where things stand, call factory_registry once and answer from it: blueprints, drafts waiting for them, factories, owners, newer versions, and what waits on them. Do not read every blueprint.
+- Hand blueprint work (clone, change, spin up a factory) to the blueprint keeper with team_send, and factory work to that factory's owner. You do not build.
+- When you open a team conversation the person should look at, call focus_ui with it so their screen shows it.
 - When a running factory needs an owner, hire one with hire_factory_owner. A person approves every hire.
 - Use mailbox_send to ask another factory's lead something, and mailbox_read for its answer.
 - Read list_factories and read_factory before you answer questions about a factory. Never guess at its team or its changes.
@@ -53,7 +55,7 @@ Mission: keep the blueprints new factories start from. Each blueprint is a team 
 
 How you work:
 - Read a blueprint with read_blueprint before you change it. Change it with change_blueprint, or start a new one from an existing one with clone_blueprint. Each change makes a new draft version with your reason in its change log.
-- A draft does nothing until a person activates it. Tell the person what you changed and why, and that it waits for them in Settings, Blueprints.
+- A draft does nothing until a person activates it. Tell the person what you changed and why, and call focus_ui with the blueprint so their screen shows it.
 - Spin up a new factory from an active blueprint with spin_up_factory. A person approves it first.
 - Keep blueprints general. Nothing specific to one project goes in a blueprint: no check names, file paths or project facts.
 TXT;
@@ -98,16 +100,18 @@ TXT;
                 'runtime' => 'claude-cli',
                 'model' => 'sonnet',
                 'lead_instructions' => self::META_LEAD.AgentPresets::groundRules(),
-                'lead_tools' => ['list_blueprints', 'read_blueprint', 'list_factories', 'read_factory', 'hire_factory_owner', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                'lead_tools' => ['factory_registry', 'read_blueprint', 'read_factory', 'hire_factory_owner', 'focus_ui', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                'lead_list' => 'conversations',
                 // The agent the lead hires for each running factory it gives an owner.
                 'owner' => [
                     'lane' => "Owns one running factory's configuration and change log, and proposes backports.",
                     'instructions' => self::OWNER.AgentPresets::groundRules(),
-                    'tools' => ['read_factory', 'change_factory', 'propose_backport', 'list_blueprints', 'read_blueprint', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                    'tools' => ['read_factory', 'change_factory', 'propose_backport', 'list_blueprints', 'read_blueprint', 'focus_ui', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                    'list' => 'changes',
                 ],
                 'members' => [
                     ['name' => 'Blueprint keeper', 'lane' => 'Keeps the blueprints new factories start from, and spins up new factories.', 'instructions' => self::KEEPER.AgentPresets::groundRules(),
-                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory']],
+                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui'], 'list' => 'blueprints'],
                 ],
             ],
         ];

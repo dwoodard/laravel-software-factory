@@ -14,6 +14,7 @@ use App\Models\Conversation;
 use App\Models\Criterion;
 use App\Models\CronJob;
 use App\Models\Decision;
+use App\Models\FactoryBlueprint;
 use App\Models\FactoryChange;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
@@ -977,11 +978,14 @@ final class FactoryOperations
             $before !== $after && $this->recordChange($actor, 'tools', "agent:{$lead->id}", ['enabled' => $before], ['enabled' => $after], $why);
         }
 
+        $lead && isset($template['lead_list']) && $this->agentListSet($actor, $lead, $template['lead_list']);
+
         $members = [];
         foreach ($template['members'] as $spec) {
             $member = $this->teamAdd($actor, array_intersect_key($spec, array_flip(['name', 'lane', 'instructions', 'preset'])));
             $this->teamUpdate($actor, $member, $runs + ['reason' => $why] + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
             isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty'], $why);
+            isset($spec['list']) && $this->agentListSet($actor, $member, $spec['list']);
             $members[] = $member;
         }
 
@@ -1235,6 +1239,61 @@ final class FactoryOperations
         }
 
         return $agent;
+    }
+
+    /**
+     * The one list an agent keeps, which is what the list pane shows while it is open. A person sets it, or a blueprint a
+     * person chose. Null shows everything.
+     */
+    public function agentListSet(Actor $actor, Agent $agent, ?string $list): Agent
+    {
+        $this->ownAgent($agent);
+        if ($actor->isAgent()) {
+            throw new OperationException('denied', 'A person sets which list an agent keeps.');
+        }
+        if ($list !== null && ! in_array($list, Agent::LISTS, true)) {
+            throw new OperationException('invalid', 'A list is one of: '.implode(', ', Agent::LISTS).'.');
+        }
+        if ($agent->list() === $list) {
+            return $agent;
+        }
+
+        $agent->update(['settings' => ['list' => $list] + (array) $agent->settings]);
+        $this->record($actor, 'agent.list', "{$agent->name} keeps ".($list ? "the {$list} list" : 'every list'), "agent:{$agent->id}");
+
+        return $agent;
+    }
+
+    /**
+     * Point the person's screen at something in this factory: a team conversation (C-1), a work item, a page, a blueprint
+     * or a change. It changes nothing but what an open page shows, and only a page that is open within the minute follows.
+     *
+     * @return array{focus: string, query: string}
+     */
+    public function uiFocus(Actor $actor, string $target): array
+    {
+        $target = trim($target);
+        $query = match (true) {
+            (bool) preg_match('/\AC-(\d+)\z/i', $target, $m) => $this->factory->rooms()->where('number', (int) $m[1])->exists() ? 'open=C-'.$m[1] : null,
+            (bool) preg_match('/\Aitem:(\d+)\z/', $target, $m) => $this->factory->workItems()->whereKey((int) $m[1])->exists() ? 'item='.$m[1] : null,
+            (bool) preg_match('/\Apage:(\d+)\z/', $target, $m) => $this->factory->pages()->whereKey((int) $m[1])->exists() ? 'page='.$m[1] : null,
+            (bool) preg_match('/\Ablueprint:([a-z0-9-]{1,64})(:\d+)?\z/', $target, $m) => $this->blueprintFocus($m[1], isset($m[2]) ? (int) substr($m[2], 1) : null),
+            (bool) preg_match('/\Achange:(\d+)\z/', $target, $m) => $actor->agent && ($owned = data_get($actor->agent->settings, 'owns_factory_id')) && FactoryChange::query()->where('factory_id', $owned)->whereKey((int) $m[1])->exists() ? 'change='.$m[1] : null,
+            default => throw new OperationException('invalid', 'Focus one of: C-1 (a team conversation), item:12, page:7, blueprint:dev-team or blueprint:dev-team:2, change:40.'),
+        };
+        $query ?? throw new OperationException('not_found', "There is no {$target} here to show.");
+
+        $this->record($actor, 'ui.focus', "{$actor->name()} showed {$target}", null, ['query' => $query]);
+
+        return ['focus' => $target, 'query' => $query];
+    }
+
+    /** The focus query for a blueprint version the meta-factory keeps, or null when there is none. */
+    private function blueprintFocus(string $key, ?int $version): ?string
+    {
+        $found = $this->factory->isMeta() && FactoryBlueprint::query()->where('key', $key)->when($version !== null, fn ($q) => $q->where('version', $version))->exists();
+
+        return $found ? "blueprint={$key}".($version !== null ? "&v={$version}" : '') : null;
     }
 
     /** A person sets what an agent does in a coding pipeline. Agents cannot, for now. */

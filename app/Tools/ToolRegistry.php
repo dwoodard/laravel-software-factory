@@ -12,9 +12,11 @@ use App\Tools\Platform\Coding\WriteFile;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Cron\ListCronJobs;
+use App\Tools\Platform\Interface\FocusUi;
 use App\Tools\Platform\Meta\ChangeBlueprint;
 use App\Tools\Platform\Meta\ChangeFactory;
 use App\Tools\Platform\Meta\CloneBlueprint;
+use App\Tools\Platform\Meta\FactoryRegistry;
 use App\Tools\Platform\Meta\HireFactoryOwner;
 use App\Tools\Platform\Meta\ListBlueprints;
 use App\Tools\Platform\Meta\ListFactories;
@@ -67,7 +69,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class];
 
     /** Tools for changing the team. A new factory gives them to its lead only, and the operations refuse a member that calls them. Every agent can message the team. */
     public const TEAM = ['list_team', 'add_team_member', 'update_team_member', 'remove_team_member', 'interrupt_member', 'update_team_conversation'];
@@ -82,7 +84,10 @@ final class ToolRegistry
      * The meta-factory's tools: blueprints, other factories, owners, backports and the mailbox. No agent starts with them:
      * the meta blueprint switches them on for its own team.
      */
-    public const META = ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'hire_factory_owner', 'change_factory', 'propose_backport', 'mailbox_send', 'mailbox_list', 'mailbox_read'];
+    public const META = ['factory_registry', 'list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'hire_factory_owner', 'change_factory', 'propose_backport', 'mailbox_send', 'mailbox_list', 'mailbox_read'];
+
+    /** Tools that act on the person's screen. No agent starts with them: a blueprint or a person switches them on. */
+    public const INTERFACE = ['focus_ui'];
 
     /** Tools a new factory gives its lead and no member: the lead turns requests into specs. A person can switch them on for anyone. */
     public const LEAD = ['draft_spec'];

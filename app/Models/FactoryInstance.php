@@ -191,7 +191,7 @@ final class FactoryInstance extends Model implements ProjectScoped
             // The coding tools are never a default, even when the defaults are everything.
             ->whereNotIn('name', array_diff(ToolRegistry::OPT_IN, in_array('*', $defaults, true) ? [] : [...$defaults, ...$extra]))
             // Nor are the meta-factory's tools: only the meta blueprint switches them on, for its own team.
-            ->whereNotIn('name', array_diff(ToolRegistry::META, $extra))
+            ->whereNotIn('name', array_diff([...ToolRegistry::META, ...ToolRegistry::INTERFACE], $extra))
             ->pluck('id');
     }
 

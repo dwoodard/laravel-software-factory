@@ -54,7 +54,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(57)->and(ToolDefinition::where('approved', true)->count())->toBe(57)
+    expect(ToolDefinition::count())->toBe(59)->and(ToolDefinition::where('approved', true)->count())->toBe(59)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -66,7 +66,7 @@ test('a sync leaves a revoked tool revoked', function () {
     ToolRegistry::sync();
 
     expect(ToolDefinition::where('name', 'write_page')->value('approved'))->toBeFalse()
-        ->and(ToolDefinition::where('approved', true)->count())->toBe(56);
+        ->and(ToolDefinition::where('approved', true)->count())->toBe(58);
 });
 
 test('a new factory agent starts with every tool but the coding tools while the default is the wildcard', function () {
@@ -79,7 +79,7 @@ test('a new factory agent starts with every tool but the coding tools while the 
 
     // Every tool but the coding tools, which a person switches on for the agent that should have them, and the
     // meta-factory's tools, which only the meta blueprint switches on.
-    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff([...ToolRegistry::OPT_IN, ...ToolRegistry::META])->sort()->values()->all());
+    expect($enabled)->toBe(collect(array_keys(ToolRegistry::all()))->diff([...ToolRegistry::OPT_IN, ...ToolRegistry::META, ...ToolRegistry::INTERFACE])->sort()->values()->all());
 
     // A named list limits it again.
     config(['factory.default_tools' => ['list_pages']]);

@@ -8,6 +8,7 @@ import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
+import MetaFocus from '@/components/factory/MetaFocus.vue';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import TeamRoom from '@/components/factory/TeamRoom.vue';
 import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
@@ -20,7 +21,11 @@ import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import { costLabel, costTitle } from '@/lib/cost';
 import type { Command } from '@/lib/palette';
 import type {
+    AgentListPayload,
     AgentSummary,
+    BlueprintDetail,
+    ChangeFocus,
+    FocusRequest,
     ApprovalView,
     DoneWithoutYouView,
     ContextInfo,
@@ -73,6 +78,10 @@ const props = defineProps<{
     active: boolean;
     nextJob: { name: string; at: string } | null;
     cost: CostToday;
+    agentList: AgentListPayload | null;
+    blueprint: BlueprintDetail | null;
+    change: ChangeFocus | null;
+    focus: FocusRequest | null;
 }>();
 
 const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } =
@@ -181,8 +190,25 @@ const liveProps = () => [
     'active',
     'nextJob',
     'cost',
+    'agentList',
+    'blueprint',
+    'change',
+    'focus',
 ];
 const refresh = () => router.reload({ only: liveProps() });
+
+// An agent pointed the person's screen at something (focus_ui). The page follows each request once, and only one made
+// in the last minute; the first one seen on opening the page is taken as already followed.
+const followed = ref<number | null>(props.focus?.id ?? null);
+watch(
+    () => props.focus,
+    (focus) => {
+        if (!focus || focus.id === followed.value) return;
+        followed.value = focus.id;
+        router.visit(`${base.value}?${focus.query}`, { preserveScroll: true });
+        toast(`${focus.by} is showing you this`);
+    },
+);
 
 // Live updates arrive over Reverb and only trigger a refetch. Polling runs while work is active as a fallback.
 useEcho(`factory.${props.factory.uuid}`, '.factory.updated', refresh);
@@ -582,6 +608,10 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :is-lead="agent?.role === 'lead'"
                     :team="team"
                     :can-manage="can.manage"
+                    :list="agent?.list ?? null"
+                    :agent-list="agentList"
+                    :selected-blueprint="blueprint?.key ?? null"
+                    :selected-change="change?.id ?? null"
                 />
             </div>
             <template v-if="panels.list">
@@ -607,6 +637,14 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 :can-manage="can.manage"
                 :lines="agent?.chat_lines ?? 0"
                 :team="team"
+            />
+            <MetaFocus
+                v-else-if="panels.focus && (blueprint || change)"
+                class="col-start-3 row-start-1"
+                :base="base"
+                :blueprint="blueprint"
+                :change="change"
+                :can-manage="can.manage"
             />
             <FactoryFocus
                 v-else-if="panels.focus"

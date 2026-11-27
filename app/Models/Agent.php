@@ -25,6 +25,13 @@ final class Agent extends Model implements ProjectScoped
     /** What an agent does in a coding pipeline. A factory runs one with exactly one developer and at most one reviewer. */
     public const DUTIES = ['none', 'planner', 'developer', 'tester', 'reviewer'];
 
+    /**
+     * The one list an agent keeps, which is all the list pane shows while it is open: its conversations, the work items,
+     * the pages, the blueprints (the meta-factory's keeper) or a factory's change log (an owner). Without one the pane
+     * shows everything, as it always did.
+     */
+    public const LISTS = ['conversations', 'work-items', 'pages', 'blueprints', 'changes'];
+
     /** What an agent can say about where it stands, with team_status. */
     public const STATES = ['idle', 'working', 'waiting', 'needs-person', 'done'];
 
@@ -57,6 +64,13 @@ final class Agent extends Model implements ProjectScoped
     public function status(): ?array
     {
         return $this->status_state ? ['state' => (string) $this->status_state, 'text' => $this->status_text, 'at' => $this->getAttribute('status_at')?->toIso8601String()] : null;
+    }
+
+    public function list(): ?string
+    {
+        $list = data_get($this->settings, 'list');
+
+        return in_array($list, self::LISTS, true) ? $list : null;
     }
 
     public function isLead(): bool
