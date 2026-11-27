@@ -1206,12 +1206,12 @@ HELP;
     printResult($r);
     exit($r['run']['status'] === 'failed' ? 1 : 0);
 } elseif ($command === 'open') {
+    // Open this folder's factory. A folder that is not set up yet gets set up first: init registers it and ends by opening.
     $id = projectId($projectFile);
-    if (! $id) {
-        fail('No .factory/project.yaml with a project id. Run factory init.');
+    $project = $id ? (api('GET', 'projects?uuid='.$id)[1]['data'][0] ?? null) : null;
+    if (! $project) {
+        exit(runSelf(array_merge(['init'], array_slice($argv, 2))));
     }
-    [, $json] = api('GET', 'projects?uuid='.$id);
-    $project = $json['data'][0] ?? fail('Project is not registered on the server. Run factory init.');
 
     // Same choice as every other command: --factory, the saved one, the only one, a new one if there are none, or a prompt.
     $factory = currentFactory($project, $argv, $configDir);
