@@ -10,10 +10,8 @@ use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CliRuntime;
-use App\Tools\ToolRegistry;
 use App\Workspaces\SiteUrls;
 use App\Workspaces\WorkingCopy;
-use App\Workspaces\Workspace;
 use App\Workspaces\Worktrees;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -31,35 +29,6 @@ afterEach(function () {
     File::deleteDirectory((string) config('factory.workspaces_path'));
     File::deleteDirectory((string) config('factory.working_copies_path'));
 });
-
-/** Switch tools on for an agent: the coding tools, and the Worktrees harness unless told not to. */
-function equip(Agent $agent, bool $worktrees = true): Agent
-{
-    $names = [...ToolRegistry::OPT_IN, ...($worktrees ? ['list_worktrees'] : [])];
-    foreach (ToolDefinition::query()->whereIn('name', $names)->pluck('id') as $tool) {
-        DB::table('factory_agent_tool')->insert(['agent_id' => $agent->id, 'tool_id' => $tool, 'enabled' => true]);
-    }
-
-    return $agent;
-}
-
-/** @return array{0: User, 1: FactoryInstance, 2: string} an owner, a factory whose project follows a git checkout here, and that checkout */
-function worktreeFactory(bool $followsFolder = true): array
-{
-    $owner = User::factory()->create();
-    $checkout = sourceRepo('checkout');
-    $project = grant(Project::factory()->create(['local_path' => $followsFolder ? $checkout : null]), $owner);
-    $factory = FactoryInstance::factory()->for($project, 'project')->create(['slug' => 'ruckus']);
-    $factory->createDefaultAgent();
-    Workspace::for($project)->sync($checkout);
-
-    return [$owner, $factory, $checkout];
-}
-
-function gitIn(string $dir, string ...$args): string
-{
-    return trim(Process::path($dir)->run(['git', ...$args])->output());
-}
 
 test('an agent with the Worktrees harness writes in a worktree of the person\'s checkout, on its own branch, and the checkout\'s files do not change', function () {
     [, $factory, $checkout] = worktreeFactory();

@@ -5,13 +5,16 @@ use App\Models\Conversation;
 use App\Models\Decision;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Tools\ToolContext;
 use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
+use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
@@ -70,4 +73,33 @@ function sourceRepo(string $name, array $files = []): string
     }
 
     return $dir;
+}
+
+/** Switch tools on for an agent: the coding tools, and the Worktrees harness unless told not to. */
+function equip(Agent $agent, bool $worktrees = true): Agent
+{
+    $names = [...ToolRegistry::OPT_IN, ...($worktrees ? ['list_worktrees'] : [])];
+    foreach (ToolDefinition::query()->whereIn('name', $names)->pluck('id') as $tool) {
+        DB::table('factory_agent_tool')->insert(['agent_id' => $agent->id, 'tool_id' => $tool, 'enabled' => true]);
+    }
+
+    return $agent;
+}
+
+/** @return array{0: User, 1: FactoryInstance, 2: string} an owner, a factory whose project follows a git checkout here, and that checkout */
+function worktreeFactory(bool $followsFolder = true): array
+{
+    $owner = User::factory()->create();
+    $checkout = sourceRepo('checkout');
+    $project = grant(Project::factory()->create(['local_path' => $followsFolder ? $checkout : null]), $owner);
+    $factory = FactoryInstance::factory()->for($project, 'project')->create(['slug' => 'ruckus']);
+    $factory->createDefaultAgent();
+    Workspace::for($project)->sync($checkout);
+
+    return [$owner, $factory, $checkout];
+}
+
+function gitIn(string $dir, string ...$args): string
+{
+    return trim(Process::path($dir)->run(['git', ...$args])->output());
 }
