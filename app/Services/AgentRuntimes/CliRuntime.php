@@ -241,7 +241,8 @@ abstract class CliRuntime implements AgentRuntime
     }
 
     /**
-     * Where the CLI starts: the copy the factory's coding tools change (the run's in a run, otherwise the factory's), once
+     * Where the CLI starts: the copy the agent's coding tools change (the run's in a run, its own with the Worktrees
+     * harness, otherwise the factory's), once
      * there is one, so the CLI's own Read, Glob and Grep see what those tools wrote. An agent that can change code gets its
      * copy made before the turn, so a file it writes in this turn can be read in this turn. Otherwise the project's
      * snapshot, or an empty folder when the project has none.
@@ -249,11 +250,11 @@ abstract class CliRuntime implements AgentRuntime
     private function directory(Agent $agent, ?StepRun $step): string
     {
         $factory = $agent->factoryInstance;
-        $copy = WorkingCopy::forContext($factory, $step);
+        $copy = WorkingCopy::forContext($factory, $step, $agent);
         if (! $copy->exists() && Workspace::for($factory->project)->exists() && array_intersect_key($this->toolsFor($agent, $step), array_flip(self::COPY_TOOLS)) !== []) {
             $copy->prepare();
         }
-        $workspace = WorkingCopy::reader($factory, $step);
+        $workspace = WorkingCopy::reader($factory, $step, $agent);
 
         return $workspace->exists() ? $workspace->root : $this->emptyDirectory();
     }

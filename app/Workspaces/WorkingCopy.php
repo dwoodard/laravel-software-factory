@@ -2,6 +2,7 @@
 
 namespace App\Workspaces;
 
+use App\Models\Agent;
 use App\Models\FactoryInstance;
 use App\Models\StepRun;
 use App\Models\WorkflowRun;
@@ -9,13 +10,16 @@ use App\Operations\OperationException;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 
 /**
- * A writable copy of a project's code, for the coding tools. A factory has one for its conversations, and every workflow
- * run gets its own, so two runs never see each other's files and a run never starts on another's leftovers. Each is a
- * clone of the project's read-only workspace, kept under storage. It is never the live application checkout and never
- * the read-only workspace itself, so nothing an agent writes or runs here touches the code a person works in. Work
- * leaves it only when a person takes it out (the copy is an ordinary git repository on its own branch).
+ * A writable copy of a project's code, for the coding tools. A factory has one for its conversations, every workflow
+ * run gets its own, and an agent with the Worktrees harness gets its own, so no two of them see each other's files.
+ * The factory's and a run's are clones of the project's read-only workspace, kept under storage. An agent's is a git
+ * worktree of the person's checkout when the project follows a folder on this machine (a new branch, in a folder under
+ * storage, which a local server such as Flock serves at a URL of its own), and a clone otherwise. None is ever the
+ * checkout's own working tree or the read-only workspace, so nothing an agent writes or runs here touches the files a
+ * person works in. Work leaves it only on its branch, for a person to look at and merge.
  */
 final class WorkingCopy
 {
@@ -29,7 +33,8 @@ final class WorkingCopy
     /** The same files the read-only workspace never shows are never written here. */
     private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
-    private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home) {}
+    /** @param  string|null  $worktreeOf  the person's checkout this copy is a git worktree of, or null for a clone */
+    private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home, private readonly ?string $worktreeOf = null) {}
 
     /** The factory's copy, for its conversations. */
     public static function for(FactoryInstance $factory): self
@@ -48,10 +53,52 @@ final class WorkingCopy
         return new self($factory, self::base()."/runs/{$factory->id}/{$run->id}", "factory/wi-{$run->work_item_id}-r{$run->id}", self::base().'/home/'.$factory->id);
     }
 
-    /** The copy a tool call works in: its run's when it is part of one, otherwise the factory's. */
-    public static function forContext(FactoryInstance $factory, ?StepRun $step): self
+    /**
+     * An agent's own copy, on a branch named for its factory and its handle at the time the copy is made. It is a worktree
+     * of the person's checkout when the project follows a folder here, so the branch lands in their repository; otherwise
+     * a clone of the workspace like the factory's.
+     */
+    public static function forAgent(Agent $agent): self
     {
-        return $step ? self::forRun($step->workflowRun) : self::for($factory);
+        $factory = $agent->factoryInstance;
+        $project = $factory->project;
+        $branch = 'factory/'.(Str::slug((string) $factory->slug) ?: 'factory-'.$factory->id).'/'.(Str::slug((string) $agent->handle) ?: 'agent-'.$agent->id);
+
+        return new self($factory, self::agentsFolder($factory)."/{$agent->id}", $branch, self::base().'/home/'.$factory->id, $project->followsFolder() ? (string) $project->local_path : null);
+    }
+
+    /** Where a factory's agents keep their own copies, one folder per agent id. */
+    private static function agentsFolder(FactoryInstance $factory): string
+    {
+        return self::base().'/agents/'.$factory->id;
+    }
+
+    /**
+     * Remove every agent copy a factory has, for a factory that is going. A worktree's changes are committed to its branch
+     * first, so the work stays in the person's repository.
+     */
+    public static function destroyAgentCopies(FactoryInstance $factory): void
+    {
+        if (! is_dir(self::agentsFolder($factory))) {
+            return;
+        }
+        foreach (File::directories(self::agentsFolder($factory)) as $dir) {
+            (new self($factory, $dir, '', self::base().'/home/'.$factory->id))->destroy();
+        }
+        @rmdir(self::agentsFolder($factory));
+    }
+
+    /**
+     * The copy a tool call works in: its run's when it is part of one, the agent's own when it has the Worktrees harness,
+     * otherwise the factory's.
+     */
+    public static function forContext(FactoryInstance $factory, ?StepRun $step, ?Agent $agent = null): self
+    {
+        return match (true) {
+            $step !== null => self::forRun($step->workflowRun),
+            $agent !== null && $agent->worksInOwnCopy() => self::forAgent($agent),
+            default => self::for($factory),
+        };
     }
 
     public static function base(): string
@@ -61,13 +108,25 @@ final class WorkingCopy
 
     public function exists(): bool
     {
-        return is_dir($this->root.'/.git');
+        return is_dir($this->root.'/.git') || is_file($this->root.'/.git');
     }
 
-    /** What the read tools read: the run's or factory's working copy once there is one, otherwise the project's snapshot. */
-    public static function reader(FactoryInstance $factory, ?StepRun $step = null): Workspace
+    /** True when the copy is a git worktree of a person's checkout, not a clone. */
+    public function isWorktree(): bool
     {
-        $copy = self::forContext($factory, $step);
+        return is_file($this->root.'/.git');
+    }
+
+    /** The branch the copy is on now, which is the one it was made on unless someone switched it. Null without a copy. */
+    public function currentBranch(): ?string
+    {
+        return $this->exists() ? trim($this->git(['rev-parse', '--abbrev-ref', 'HEAD'], $this->root)) : null;
+    }
+
+    /** What the read tools read: the copy the agent writes in once there is one, otherwise the project's snapshot. */
+    public static function reader(FactoryInstance $factory, ?StepRun $step = null, ?Agent $agent = null): Workspace
+    {
+        $copy = self::forContext($factory, $step, $agent);
 
         return $copy->exists() ? Workspace::at($copy->root) : Workspace::for($factory->project);
     }
@@ -76,6 +135,11 @@ final class WorkingCopy
     public function prepare(): void
     {
         if ($this->exists()) {
+            return;
+        }
+        if ($this->worktreeOf !== null) {
+            $this->addWorktree($this->worktreeOf);
+
             return;
         }
 
@@ -89,6 +153,24 @@ final class WorkingCopy
         $this->git(['checkout', '-b', $this->branch], $this->root);
     }
 
+    /**
+     * A worktree of the person's checkout on the copy's branch: the branch as it is when it is already there (an agent's
+     * earlier work), otherwise a new one from the checkout's current commit, or an empty one when it has no commits yet.
+     * Only the checkout's git folder gains the branch and the worktree's entry; its files are not touched.
+     */
+    private function addWorktree(string $checkout): void
+    {
+        @mkdir(dirname($this->root), 0775, true);
+        $this->git(['worktree', 'prune'], $checkout);
+        $has = fn (string $ref): bool => Process::path($checkout)->run(['git', 'rev-parse', '--verify', '--quiet', $ref])->successful();
+
+        $this->git(match (true) {
+            $has("refs/heads/{$this->branch}") => ['worktree', 'add', '--quiet', $this->root, $this->branch],
+            $has('HEAD') => ['worktree', 'add', '--quiet', '-b', $this->branch, $this->root, 'HEAD'],
+            default => ['worktree', 'add', '--quiet', '--orphan', '-b', $this->branch, $this->root],
+        }, $checkout);
+    }
+
     /** The commit the copy is on: the workspace's commit right after prepare(). */
     public function head(): string
     {
@@ -97,14 +179,30 @@ final class WorkingCopy
 
     /**
      * Remove the copy with everything in it. Only ever a folder named by a factory id directly inside the working copies
-     * folder, or one named by a run id directly inside that factory's folder of run copies.
+     * folder, or one named by a run or agent id directly inside that factory's folder of run or agent copies. A worktree's
+     * changes are committed to its branch first and the worktree is taken off the person's checkout, so its branch and
+     * the agent's work stay in their repository.
      */
     public function destroy(): bool
     {
         $factoryCopy = dirname($this->root) === self::base();
         $runCopy = dirname($this->root) === self::base().'/runs/'.$this->factory->id;
-        if (! is_dir($this->root) || ! ctype_digit(basename($this->root)) || ! ($factoryCopy || $runCopy)) {
+        $agentCopy = dirname($this->root) === self::agentsFolder($this->factory);
+        if (! is_dir($this->root) || ! ctype_digit(basename($this->root)) || ! ($factoryCopy || $runCopy || $agentCopy)) {
             return false;
+        }
+
+        if ($agentCopy && $this->isWorktree()) {
+            // A worktree whose work could not be committed is left where it is, rather than lose that work.
+            try {
+                $checkout = dirname(trim($this->git(['rev-parse', '--path-format=absolute', '--git-common-dir'], $this->root)));
+                $this->commitAll('Work left in the factory\'s worktree when it was removed');
+                $this->git(['worktree', 'remove', '--force', $this->root], $checkout);
+            } catch (OperationException) {
+                return false;
+            }
+
+            return true;
         }
 
         return File::deleteDirectory($this->root);
@@ -177,7 +275,7 @@ final class WorkingCopy
         @mkdir($home, 0775, true);
         // A temporary folder of the copy's own, inside its .git where no tool writes and which goes when the copy goes. With
         // none set, every copy shared the system's, and a tool that caches there (PHPStan) used another copy's paths.
-        $tmp = $this->root.'/.git/factory-tmp';
+        $tmp = ($this->isWorktree() ? trim($this->git(['rev-parse', '--absolute-git-dir'], $this->root)) : $this->root.'/.git').'/factory-tmp';
         @mkdir($tmp, 0775, true);
 
         // Every variable the server has is taken away, then the few a command needs are given back.

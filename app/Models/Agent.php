@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Contracts\ProjectScoped;
 use App\Operations\TeamRooms;
 use App\Tools\ToolRegistry;
+use App\Workspaces\WorkingCopy;
 use Database\Factories\AgentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -45,6 +46,8 @@ final class Agent extends Model implements ProjectScoped
             $agent->role ??= (clone $team)->where('role', self::LEAD)->exists() ? self::MEMBER : self::LEAD;
             $agent->handle ??= $agent->role === self::LEAD ? self::LEAD : self::nextHandle($agent->factory_id);
         });
+        // A removed agent's worktree goes with it. Its branch, with its work committed, stays in the person's repository.
+        self::deleted(fn (self $agent) => $agent->factoryInstance && WorkingCopy::forAgent($agent)->destroy());
     }
 
     /** The lowest free "member-N" in a factory. */
@@ -88,6 +91,12 @@ final class Agent extends Model implements ProjectScoped
         $groups = array_unique(array_map(fn ($tool) => $tool->group(), array_intersect_key(ToolRegistry::all(), array_flip($on))));
 
         return array_values(array_filter(array_map(fn (string $g): ?string => ToolRegistry::HARNESSES[$g]['key'] ?? null, $groups)));
+    }
+
+    /** True when the agent has the Worktrees harness: its coding tools work in a copy of its own, on its own branch. */
+    public function worksInOwnCopy(): bool
+    {
+        return in_array('worktrees', $this->harnesses(), true);
     }
 
     public function isLead(): bool

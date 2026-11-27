@@ -58,6 +58,6 @@ final class ShowDiff implements FactoryTool
     {
         $run = $context->stepRun?->workflowRun;
 
-        return WorkingCopy::forContext($context->factory, $context->stepRun)->diff($run?->base_commit, path: isset($input['path']) ? (string) $input['path'] : null, from: (int) ($input['from'] ?? 0));
+        return WorkingCopy::forContext($context->factory, $context->stepRun, $context->agent)->diff($run?->base_commit, path: isset($input['path']) ? (string) $input['path'] : null, from: (int) ($input['from'] ?? 0));
     }
 }

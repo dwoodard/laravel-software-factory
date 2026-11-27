@@ -48,6 +48,7 @@ import type {
     SelectedItem,
     TeamMember,
     WorkItemSummary,
+    WorktreeRow,
 } from '@/types/factory';
 
 defineOptions({
@@ -70,6 +71,7 @@ const props = defineProps<{
     conversation: Conversation | null;
     workItems: WorkItemSummary[];
     copy: CopyChanges | null;
+    worktrees: WorktreeRow[];
     selectedItem: SelectedItem | null;
     pages: PageNode[];
     page: PageView | null;
@@ -183,6 +185,7 @@ const liveProps = () => [
     'conversation',
     'workItems',
     'copy',
+    'worktrees',
     'selectedItem',
     'pages',
     'page',
@@ -669,6 +672,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :base="base"
                     :work-items="workItems"
                     :copy="copy"
+                    :worktrees="worktrees"
                     :pages="pages"
                     :selected-id="selectedItem?.id ?? null"
                     :selected-page-id="page?.id ?? null"

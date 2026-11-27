@@ -27,7 +27,10 @@ final class FactoryInstance extends Model implements ProjectScoped
     protected static function booted(): void
     {
         self::deleting(fn (self $factory) => $factory->purge());
-        self::deleted(fn (self $factory) => WorkingCopy::for($factory)->destroy());
+        self::deleted(function (self $factory): void {
+            WorkingCopy::for($factory)->destroy();
+            WorkingCopy::destroyAgentCopies($factory);
+        });
     }
 
     /**

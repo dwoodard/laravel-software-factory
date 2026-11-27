@@ -52,9 +52,10 @@ final class Workspace
         return new self(self::base().'/'.$project->id);
     }
 
+    /** A git checkout is here: a clone, or a worktree (whose .git is a file pointing at its repository). */
     public function exists(): bool
     {
-        return is_dir($this->root.'/.git');
+        return file_exists($this->root.'/.git');
     }
 
     /** The folder all workspaces live in. */

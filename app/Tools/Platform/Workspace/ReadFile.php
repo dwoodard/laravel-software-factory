@@ -75,7 +75,7 @@ final class ReadFile implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = WorkingCopy::reader($context->factory, $context->stepRun);
+        $workspace = WorkingCopy::reader($context->factory, $context->stepRun, $context->agent);
 
         if (! isset($input['files'])) {
             return ['snapshot' => $workspace->snapshot()] + $workspace->read((string) $input['path'], (int) ($input['start_line'] ?? 1), (int) ($input['limit'] ?? 120));

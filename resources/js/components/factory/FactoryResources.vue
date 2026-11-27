@@ -27,6 +27,7 @@ import type {
     RoomSummary,
     TeamMember,
     WorkItemSummary,
+    WorktreeRow,
 } from '@/types/factory';
 
 const props = defineProps<{
@@ -34,6 +35,8 @@ const props = defineProps<{
     workItems: WorkItemSummary[];
     /** What agents changed in the factory's copy outside a run, so the person sees it and how to take it. */
     copy?: CopyChanges | null;
+    /** The person's checkout and each agent's own worktree, shown to an agent with the Worktrees harness. */
+    worktrees?: WorktreeRow[];
     pages: PageNode[];
     selectedId: number | null;
     selectedPageId: number | null;
@@ -709,6 +712,57 @@ const href = (extra: Record<string, string | number | null>) => {
                         </span>
                     </Link>
                 </template>
+            </div>
+
+            <div
+                v-if="has('worktrees') && worktrees?.length"
+                :style="{ order: sectionIndex('work-items') * 2 + 1 }"
+            >
+                <header
+                    class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
+                >
+                    <span class="font-semibold">Worktrees</span>
+                    <span class="text-xs text-muted-foreground"
+                        >each agent on its own branch</span
+                    >
+                </header>
+                <ul class="divide-y text-xs" data-testid="worktrees">
+                    <li
+                        v-for="w in worktrees"
+                        :key="w.agent_id ?? 'checkout'"
+                        class="space-y-0.5 px-4 py-2"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="truncate font-medium">{{ w.name }}</span>
+                            <span
+                                v-if="w.files"
+                                class="shrink-0 text-muted-foreground"
+                                >{{ w.files }} files, +{{ w.insertions }} −{{
+                                    w.deletions
+                                }}</span
+                            >
+                            <span
+                                v-else-if="!w.made"
+                                class="shrink-0 text-muted-foreground"
+                                >not started</span
+                            >
+                        </div>
+                        <code
+                            v-if="w.branch"
+                            class="block truncate text-muted-foreground"
+                            :title="w.path ?? undefined"
+                            >{{ w.branch }}</code
+                        >
+                        <a
+                            v-if="w.url"
+                            :href="w.url"
+                            target="_blank"
+                            rel="noopener"
+                            class="block truncate text-primary underline-offset-2 hover:underline"
+                            >{{ w.url }}</a
+                        >
+                    </li>
+                </ul>
             </div>
 
             <div v-if="has('work-items') && copy?.files.length" :style="{ order: sectionIndex('work-items') * 2 + 1 }">

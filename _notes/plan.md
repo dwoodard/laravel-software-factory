@@ -146,7 +146,7 @@ Read in this order before changing any code:
 9.  The loop before the platform. A feature is in scope only if the Phase 3 trial cannot run without it.
 10. Strong model first, cheap model second. Prove the design on a hosted frontier model (claude-cli with sonnet, or laravel-ai with an Anthropic or OpenAI key). Only then step down to local models and record what breaks. Never debug the architecture and the model at the same time.
 11. Done is a check, not a sentence. A run passes only when its acceptance checks pass in the database or on disk. An agent's summary is evidence for a person, never proof.
-12. Isolation by default. Agents never write to the live checkout or the read-only workspace. Every run gets its own working copy and branch. Nothing leaves the factory without a person's accept.
+12. Isolation by default. Agents never write to the live checkout's files or the read-only workspace. Every run gets its own working copy and branch, and an agent with the Worktrees harness gets its own git worktree of the checkout on its own branch (decided by Dustin, 2026-11-27): the checkout's repository gains the branch, never a change to its files or to main. Nothing is merged without a person.
 13. Same rules for people and agents. Every write goes through FactoryOperations with an Actor and is recorded as a FactoryEvent.
 14. Authority comes from the owner, ahead of time. Unattended runs work because a project owner granted specific commands and tools in advance (the checks model), not because approvals are switched off.
 15. Everything is reconstructable. For any work item, the database answers: what was asked, which agents and tools ran, what changed, which checks ran with which exit codes, who accepted, how long it took, what it cost.

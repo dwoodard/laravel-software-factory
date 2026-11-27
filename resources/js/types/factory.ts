@@ -196,6 +196,21 @@ export type CopyChanges = {
     deletions: number;
 };
 
+/** The person's checkout or an agent's own worktree, with the link it is served at when a local server serves it. */
+export type WorktreeRow = {
+    kind: 'checkout' | 'agent';
+    agent_id: number | null;
+    name: string;
+    handle: string | null;
+    made: boolean;
+    branch: string | null;
+    path: string | null;
+    url: string | null;
+    files: number;
+    insertions: number;
+    deletions: number;
+};
+
 export type StepView = {
     key: string;
     type: string;

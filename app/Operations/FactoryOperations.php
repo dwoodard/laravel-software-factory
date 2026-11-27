@@ -60,6 +60,9 @@ final class FactoryOperations
     /** The run whose own working copy the coding operations use. Without one they use the factory's copy. */
     private ?WorkflowRun $run = null;
 
+    /** The agent whose own copy the coding operations use outside a run, when it has the Worktrees harness. */
+    private ?Agent $agent = null;
+
     private function __construct(private readonly FactoryInstance $factory) {}
 
     /** The same operations, working in this run's own copy of the code. */
@@ -67,19 +70,23 @@ final class FactoryOperations
     {
         $ops = new self($this->factory);
         $ops->run = $run;
+        $ops->agent = $this->agent;
 
         return $ops;
     }
 
-    /** The operations a tool call uses: in its run's copy when it is part of a run. */
+    /** The operations a tool call uses: in its run's copy when it is part of a run, else in its agent's own when it has one. */
     public static function forContext(ToolContext $context): self
     {
-        return self::for($context->factory)->inRun($context->stepRun?->workflowRun);
+        $ops = self::for($context->factory)->inRun($context->stepRun?->workflowRun);
+        $ops->agent = $context->agent;
+
+        return $ops;
     }
 
     private function copy(): WorkingCopy
     {
-        return $this->run ? WorkingCopy::forRun($this->run) : WorkingCopy::for($this->factory);
+        return $this->run ? WorkingCopy::forRun($this->run) : WorkingCopy::forContext($this->factory, null, $this->agent);
     }
 
     public static function for(FactoryInstance $factory): self

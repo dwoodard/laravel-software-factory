@@ -1,0 +1,189 @@
+<?php
+
+use App\Models\Agent;
+use App\Models\FactoryInstance;
+use App\Models\Project;
+use App\Models\ToolDefinition;
+use App\Models\User;
+use App\Tools\ToolRegistry;
+use App\Workspaces\SiteUrls;
+use App\Workspaces\WorkingCopy;
+use App\Workspaces\Workspace;
+use App\Workspaces\Worktrees;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function () {
+    config(['factory.workspaces_path' => sys_get_temp_dir().'/factory-ws-'.uniqid(), 'factory.working_copies_path' => sys_get_temp_dir().'/factory-wc-'.uniqid()]);
+});
+
+afterEach(function () {
+    File::deleteDirectory((string) config('factory.workspaces_path'));
+    File::deleteDirectory((string) config('factory.working_copies_path'));
+});
+
+/** Switch tools on for an agent: the coding tools, and the Worktrees harness unless told not to. */
+function equip(Agent $agent, bool $worktrees = true): Agent
+{
+    $names = [...ToolRegistry::OPT_IN, ...($worktrees ? ['list_worktrees'] : [])];
+    foreach (ToolDefinition::query()->whereIn('name', $names)->pluck('id') as $tool) {
+        DB::table('factory_agent_tool')->insert(['agent_id' => $agent->id, 'tool_id' => $tool, 'enabled' => true]);
+    }
+
+    return $agent;
+}
+
+/** @return array{0: User, 1: FactoryInstance, 2: string} an owner, a factory whose project follows a git checkout here, and that checkout */
+function worktreeFactory(bool $followsFolder = true): array
+{
+    $owner = User::factory()->create();
+    $checkout = sourceRepo('checkout');
+    $project = grant(Project::factory()->create(['local_path' => $followsFolder ? $checkout : null]), $owner);
+    $factory = FactoryInstance::factory()->for($project, 'project')->create(['slug' => 'ruckus']);
+    $factory->createDefaultAgent();
+    Workspace::for($project)->sync($checkout);
+
+    return [$owner, $factory, $checkout];
+}
+
+function gitIn(string $dir, string ...$args): string
+{
+    return trim(Process::path($dir)->run(['git', ...$args])->output());
+}
+
+test('an agent with the Worktrees harness writes in a worktree of the person\'s checkout, on its own branch, and the checkout\'s files do not change', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $lead = equip($factory->lead());
+
+    $made = callTool('write_file', $lead, ['path' => 'app/Farewell.php', 'content' => "<?php\n\nreturn 'bye';\n"]);
+    $copy = WorkingCopy::forAgent($lead);
+
+    expect($made['created'])->toBeTrue()
+        ->and($copy->isWorktree())->toBeTrue()
+        ->and($copy->root)->toBe(WorkingCopy::base()."/agents/{$factory->id}/{$lead->id}")
+        ->and($copy->currentBranch())->toBe('factory/ruckus/lead')
+        ->and(file_get_contents($copy->root.'/app/Farewell.php'))->toContain("'bye'")
+        // The person's files and branch are as they were; only the branch was added to their repository.
+        ->and(file_exists($checkout.'/app/Farewell.php'))->toBeFalse()
+        ->and(gitIn($checkout, 'status', '--porcelain'))->toBe('')
+        ->and(gitIn($checkout, 'branch', '--list', 'factory/ruckus/lead'))->toContain('factory/ruckus/lead')
+        // The read tools read the agent's own copy, and the factory's shared copy was never made.
+        ->and(json_encode(callTool('read_file', $lead, ['path' => 'app/Farewell.php'])))->toContain('bye')
+        ->and(WorkingCopy::for($factory)->exists())->toBeFalse();
+});
+
+test('two agents with worktrees never see each other\'s files', function () {
+    [, $factory] = worktreeFactory();
+    $lead = equip($factory->lead());
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+
+    callTool('write_file', $lead, ['path' => 'routes/web.php', 'content' => "lead\n"]);
+    callTool('write_file', $dev, ['path' => 'routes/web.php', 'content' => "developer\n"]);
+
+    expect(file_get_contents(WorkingCopy::forAgent($lead)->root.'/routes/web.php'))->toBe("lead\n")
+        ->and(file_get_contents(WorkingCopy::forAgent($dev)->root.'/routes/web.php'))->toBe("developer\n")
+        ->and(WorkingCopy::forAgent($dev)->currentBranch())->toBe('factory/ruckus/developer');
+});
+
+test('an agent without the Worktrees harness keeps working in the factory\'s shared copy', function () {
+    [, $factory] = worktreeFactory();
+    $lead = equip($factory->lead(), worktrees: false);
+
+    callTool('write_file', $lead, ['path' => 'shared.txt', 'content' => "x\n"]);
+
+    expect($lead->worksInOwnCopy())->toBeFalse()
+        ->and(file_exists(WorkingCopy::for($factory)->root.'/shared.txt'))->toBeTrue()
+        ->and(WorkingCopy::forAgent($lead)->exists())->toBeFalse();
+});
+
+test('without a folder on this machine an agent\'s copy is a clone of the workspace, with no link', function () {
+    [, $factory] = worktreeFactory(followsFolder: false);
+    $lead = equip($factory->lead());
+
+    callTool('write_file', $lead, ['path' => 'a.txt', 'content' => "a\n"]);
+    $copy = WorkingCopy::forAgent($lead);
+    $row = collect(Worktrees::for($factory))->firstWhere('handle', 'lead');
+
+    expect($copy->exists())->toBeTrue()->and($copy->isWorktree())->toBeFalse()
+        ->and($copy->currentBranch())->toBe('factory/ruckus/lead')
+        ->and(collect(Worktrees::for($factory))->firstWhere('kind', 'checkout'))->toBeNull()
+        ->and($row['url'])->toBeNull()->and($row['files'])->toBe(1);
+});
+
+test('removing an agent commits its work to its branch and takes the worktree off the checkout', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'kept.txt', 'content' => "kept\n"]);
+    $root = WorkingCopy::forAgent($dev)->root;
+
+    $dev->delete();
+
+    expect(is_dir($root))->toBeFalse()
+        ->and(gitIn($checkout, 'worktree', 'list'))->not->toContain($root)
+        ->and(gitIn($checkout, 'show', 'factory/ruckus/developer:kept.txt'))->toBe('kept');
+});
+
+test('deleting a factory removes its agents\' worktrees and leaves their branches', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $lead = equip($factory->lead());
+    callTool('write_file', $lead, ['path' => 'kept.txt', 'content' => "kept\n"]);
+    $root = WorkingCopy::forAgent($lead)->root;
+
+    $factory->delete();
+
+    expect(is_dir($root))->toBeFalse()
+        ->and(gitIn($checkout, 'show', 'factory/ruckus/lead:kept.txt'))->toBe('kept');
+});
+
+test('list_worktrees shows the person\'s checkout first and each agent\'s branch, and is refused to an agent without it', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $lead = equip($factory->lead());
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']), worktrees: false);
+    callTool('write_file', $lead, ['path' => 'a.txt', 'content' => "a\n"]);
+
+    $rows = callTool('list_worktrees', $lead, [])['worktrees'];
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0]['kind'])->toBe('checkout')->and($rows[0]['branch'])->toBe(gitIn($checkout, 'rev-parse', '--abbrev-ref', 'HEAD'))
+        ->and($rows[1])->toMatchArray(['kind' => 'agent', 'handle' => 'lead', 'made' => true, 'branch' => 'factory/ruckus/lead', 'files' => 1, 'url' => null])
+        ->and($rows[1])->not->toHaveKey('path')
+        ->and(callTool('list_worktrees', $dev, [])['error'])->toContain('not enabled');
+});
+
+test('the links come from Flock\'s tables, folders with spaces included, and there are none without Flock', function () {
+    $table = <<<'TXT'
+    SITE                      BRANCH                       URL                                    DATABASE    PATH
+    ruckus                    factory/ruckus/lead          http://factory-ruckus-lead.ruckus.test the site's  /tmp/Application Support/agents/1/2
+    TXT;
+    expect(SiteUrls::parse($table))->toBe(['/tmp/Application Support/agents/1/2' => 'http://factory-ruckus-lead.ruckus.test'])
+        ->and(SiteUrls::for('/tmp/Application Support/agents/1/2'))->toBeNull();
+
+    $flock = sys_get_temp_dir().'/flock-'.uniqid();
+    file_put_contents($flock, "#!/bin/sh\n");
+    chmod($flock, 0755);
+    config(['factory.flock_binary' => $flock]);
+    Process::fake([
+        "'{$flock}' 'sites'" => Process::result("SITE  PHP  URL                PATH\nruckus  8.5  https://ruckus.test  public (detected)  /tmp/sites/ruckus\n"),
+        '*' => Process::result(''),
+    ]);
+
+    expect(SiteUrls::for('/tmp/sites/ruckus'))->toBe('https://ruckus.test');
+    @unlink($flock);
+});
+
+test('the factory page lists the worktrees for an agent with the harness and nothing for one without', function () {
+    [$owner, $factory] = worktreeFactory();
+    $lead = equip($factory->lead());
+    callTool('write_file', $lead, ['path' => 'a.txt', 'content' => "a\n"]);
+
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertOk()
+        ->assertInertia(fn ($page) => $page->has('worktrees', 2)->where('worktrees.0.kind', 'checkout')->where('worktrees.1.branch', 'factory/ruckus/lead'));
+
+    DB::table('factory_agent_tool')->where('agent_id', $lead->id)->delete();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertOk()->assertInertia(fn ($page) => $page->has('worktrees', 0));
+});

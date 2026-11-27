@@ -64,7 +64,7 @@ final class ListFiles implements FactoryTool
      */
     public function handle(ToolContext $context, array $input): array
     {
-        $workspace = WorkingCopy::reader($context->factory, $context->stepRun);
+        $workspace = WorkingCopy::reader($context->factory, $context->stepRun, $context->agent);
 
         $depth = (int) ($input['depth'] ?? 1);
 

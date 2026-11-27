@@ -40,6 +40,8 @@ return [
     ],
     // Where each factory keeps its own writable copy of the code, for the coding tools. Never the live application checkout, and never the read-only workspaces.
     'working_copies_path' => env('FACTORY_WORKING_COPIES_PATH', storage_path('app/factory/working')),
+    // Flock's CLI, for the links to a checkout and each agent's worktree. Empty: found on the PATH or where Flock installs it. none: no links.
+    'flock_binary' => env('FACTORY_FLOCK_BINARY', ''),
     // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.
     'model_loading' => [
         'enabled' => (bool) env('FACTORY_PRELOAD_MODELS', true),

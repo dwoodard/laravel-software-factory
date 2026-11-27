@@ -50,8 +50,9 @@ If behaviour looks impossible, suspect a stale worker first. New classes must wo
 
 ## Safety
 
-- Agents write only inside a working copy, never the live checkout or the read-only workspace. Keep `WorkingCopy`'s
-  path confinement, denied names and stripped environment as they are.
+- Agents write only inside a working copy, never the live checkout's files or the read-only workspace. An agent's own
+  worktree adds a branch to the checkout's repository and nothing else. Keep `WorkingCopy`'s path confinement, denied
+  names and stripped environment as they are.
 - Commands from agents run only as checks a project owner set, or with a person's approval of that exact command.
 - No secrets reach an agent. Never add `.env`, keys or the server environment to anything an agent reads.
 - Never auto-merge, deploy, push, or run migrations against production. A person accepts every change that leaves the

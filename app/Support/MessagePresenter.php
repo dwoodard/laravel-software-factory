@@ -418,6 +418,7 @@ final class MessagePresenter
             'list_work_items' => $plural($n('work_items'), 'item'),
             'create_work_item' => isset($r['work_items']) ? $plural($n('work_items'), 'item').' created' : '#'.data_get($r, 'work_item.id').' '.data_get($r, 'work_item.title'),
             'list_cron_jobs' => $plural($n('cron_jobs'), 'job'),
+            'list_worktrees' => $plural($n('worktrees'), 'worktree'),
             'create_cron_job' => isset($r['jobs']) ? $plural($n('jobs'), 'job').' scheduled' : $s('schedule'),
             'delete_cron_job' => 'deleted '.$s('deleted'),
             'list_team' => $plural($n('team'), 'agent').' on the team',
