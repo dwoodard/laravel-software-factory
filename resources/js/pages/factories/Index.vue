@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 import { Trash2 } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { confirmAction } from '@/composables/useConfirm';
+import { ago } from '@/lib/time';
 
 defineOptions({
     layout: {
@@ -23,8 +24,16 @@ type FactoryCard = {
     uuid: string;
     name: string;
     mission: string | null;
-    lifecycle: string;
-    status: string;
+    /** The server's meta-factory, which builds the other factories. */
+    meta: boolean;
+    state: 'live' | 'not-live' | 'retired';
+    /** The team's names, the lead first. */
+    team: string[];
+    /** The blueprint it started from, by name. */
+    from: string | null;
+    /** Questions and approvals waiting on the person there. */
+    waiting: number;
+    active_at: string | null;
 };
 type ProjectGroup = {
     id: number;
@@ -35,11 +44,37 @@ type ProjectGroup = {
 
 type TemplateOption = { key: string; name: string; description: string };
 
-defineProps<{
+const props = defineProps<{
     projects: ProjectGroup[];
     /** Teams a factory can start from, besides a lead alone. */
     templates?: TemplateOption[];
 }>();
+
+// The page reads top down: what waits on the person, the team builder, the projects that have teams, then the projects
+// that have none yet on one line, so empty projects do not push the teams off the screen.
+const meta = computed(() =>
+    props.projects
+        .flatMap((p) => p.factories.map((f) => ({ ...f, project: p })))
+        .find((f) => f.meta),
+);
+const working = computed(() =>
+    props.projects
+        .map((p) => ({ ...p, factories: p.factories.filter((f) => !f.meta) }))
+        .filter((p) => p.factories.length),
+);
+const teamless = computed(() =>
+    props.projects.filter((p) => !p.factories.some((f) => !f.meta)),
+);
+const waiting = computed(() =>
+    props.projects
+        .flatMap((p) => p.factories)
+        .filter((f) => f.waiting > 0),
+);
+const STATE: Record<FactoryCard['state'], { label: string; title: string; class: string }> = {
+    live: { label: 'Live', title: 'It runs work and its scheduled jobs.', class: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' },
+    'not-live': { label: 'Not live yet', title: 'You can talk to its lead. It runs no work until you press Go Live in it.', class: 'bg-amber-500/15 text-amber-700 dark:text-amber-400' },
+    retired: { label: 'Retired', title: 'It runs nothing. Restore it to use it again.', class: 'bg-muted text-muted-foreground' },
+};
 
 // The project a new factory is being made in. null while the form is closed.
 const creatingIn = ref<ProjectGroup | null>(null);
@@ -99,18 +134,63 @@ const remove = async (factory: FactoryCard) => {
     <Head title="Factories" />
 
     <div class="flex flex-col gap-8 p-6">
+        <header class="max-w-3xl space-y-1">
+            <h1 class="text-xl font-semibold">Factories</h1>
+            <p class="text-sm text-muted-foreground">
+                A factory is a team of AI agents working on one project: a
+                lead you talk to, and members who each own part of the work.
+                Open one to give its lead work.
+            </p>
+        </header>
+
         <p v-if="!projects.length" class="text-muted-foreground">
             No projects yet. Run <code>factory init</code> in a project to
             register it. After that you can create factories here.
         </p>
 
         <section
-            v-for="project in projects"
+            v-if="waiting.length"
+            class="rounded-lg border border-amber-500/50 p-3 text-sm"
+            data-testid="waiting-on-you"
+        >
+            <span class="font-medium">Waiting on you:</span>
+            <template v-for="(f, i) in waiting" :key="f.uuid">
+                <span v-if="i" class="text-muted-foreground">, </span>
+                <Link :href="`/factories/${f.uuid}`" class="underline"
+                    >{{ f.name }} ({{ f.waiting }})</Link
+                >
+            </template>
+        </section>
+
+        <section v-if="meta" class="space-y-2" data-testid="team-builder">
+            <h2 class="text-sm font-medium text-muted-foreground">
+                Team builder
+            </h2>
+            <Link
+                :href="`/factories/${meta.uuid}`"
+                class="block max-w-3xl rounded-lg border p-4 transition hover:bg-muted"
+            >
+                <div class="font-medium">{{ meta.name }}</div>
+                <p class="mt-1 text-sm text-muted-foreground">
+                    Go here to create a new team or change how teams are set
+                    up (their blueprints). Your day-to-day work happens in the
+                    teams below.
+                </p>
+            </Link>
+        </section>
+
+        <section
+            v-for="project in working"
             :key="project.id"
             class="flex flex-col gap-3"
         >
             <div class="flex items-center justify-between gap-3">
-                <h2 class="text-lg font-semibold">{{ project.name }}</h2>
+                <h2 class="text-lg font-semibold">
+                    {{ project.name }}
+                    <span class="text-sm font-normal text-muted-foreground"
+                        >project</span
+                    >
+                </h2>
                 <Button
                     size="sm"
                     variant="outline"
@@ -118,28 +198,59 @@ const remove = async (factory: FactoryCard) => {
                     >New factory</Button
                 >
             </div>
-            <p
-                v-if="!project.factories.length"
-                class="text-sm text-muted-foreground"
-            >
-                No factories yet.
-            </p>
             <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 <div
                     v-for="factory in project.factories"
                     :key="factory.uuid"
                     class="group relative rounded-lg border transition hover:bg-muted"
+                    :data-testid="`factory-${factory.uuid}`"
                 >
                     <Link
                         :href="`/factories/${factory.uuid}`"
-                        class="block p-4"
+                        class="block space-y-2 p-4"
                     >
-                        <div class="pr-8 font-medium">{{ factory.name }}</div>
-                        <div class="text-xs text-muted-foreground">
-                            {{ factory.lifecycle }} · {{ factory.status }}
+                        <div class="flex items-center gap-2 pr-8">
+                            <span class="font-medium">{{ factory.name }}</span>
+                            <span
+                                class="rounded px-1.5 py-0.5 text-xs font-medium"
+                                :class="STATE[factory.state].class"
+                                :title="STATE[factory.state].title"
+                                >{{ STATE[factory.state].label }}</span
+                            >
+                            <span
+                                v-if="factory.waiting"
+                                class="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
+                                >{{ factory.waiting }} waiting on you</span
+                            >
                         </div>
-                        <p v-if="factory.mission" class="mt-2 text-sm">
+                        <p
+                            v-if="factory.mission"
+                            class="line-clamp-2 text-sm"
+                            :title="factory.mission"
+                        >
                             {{ factory.mission }}
+                        </p>
+                        <p
+                            v-if="factory.team.length"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Team: {{ factory.team.join(', ') }}
+                        </p>
+                        <p class="text-xs text-muted-foreground">
+                            <span v-if="factory.from"
+                                >Made from {{ factory.from }}</span
+                            >
+                            <span v-if="factory.from && factory.active_at">
+                                ·
+                            </span>
+                            <span v-if="factory.active_at"
+                                >Active
+                                {{
+                                    ago(factory.active_at) === 'now'
+                                        ? 'just now'
+                                        : `${ago(factory.active_at)} ago`
+                                }}</span
+                            >
                         </p>
                     </Link>
                     <button
@@ -154,6 +265,32 @@ const remove = async (factory: FactoryCard) => {
                     </button>
                 </div>
             </div>
+        </section>
+
+        <section
+            v-if="teamless.length"
+            class="space-y-2"
+            data-testid="teamless-projects"
+        >
+            <h2 class="text-sm font-medium text-muted-foreground">
+                Projects with no team yet
+            </h2>
+            <ul class="flex flex-wrap gap-2">
+                <li
+                    v-for="project in teamless"
+                    :key="project.id"
+                    class="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
+                >
+                    {{ project.name }}
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        class="h-6 px-2"
+                        @click="startCreate(project)"
+                        >Start a team</Button
+                    >
+                </li>
+            </ul>
         </section>
 
         <Dialog

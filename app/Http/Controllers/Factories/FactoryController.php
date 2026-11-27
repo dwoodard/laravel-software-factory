@@ -6,8 +6,10 @@ use App\FactoryJobs\JobCatalog;
 use App\Http\Controllers\Api\WorkItemChangeSetController;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\ChangeSet;
 use App\Models\Conversation;
+use App\Models\FactoryBlueprint;
 use App\Models\FactoryChange;
 use App\Models\FactoryEvent;
 use App\Models\FactoryInstance;
@@ -54,15 +56,28 @@ class FactoryController extends Controller
 {
     public function index(Request $request): Response
     {
-        $projects = Project::query()->visibleTo($request->user())->with('factories')->orderBy('name')->get();
+        $projects = Project::query()->visibleTo($request->user())->orderBy('name')->with(['factories' => fn ($q) => $q->orderBy('name')
+            ->with(['agents' => fn ($a) => $a->select(['id', 'factory_id', 'name', 'role'])->orderByRaw('role = ? desc', [Agent::LEAD])->orderBy('id')])
+            ->withCount(['decisions as questions_waiting' => fn ($d) => $d->where('status', 'pending')])->withMax('events as active_at', 'created_at')])->get();
+        $ids = $projects->flatMap(fn (Project $p) => $p->factories->pluck('id'));
+        $approvals = ApprovalRequest::query()->whereIn('factory_id', $ids)->where('status', 'pending')->where('expires_at', '>', now())
+            ->selectRaw('factory_id, count(*) as waiting')->groupBy('factory_id')->pluck('waiting', 'factory_id');
+        $blueprints = FactoryBlueprint::query()->pluck('name', 'key');
 
         return Inertia::render('factories/Index', [
+            // Each factory as a person needs to see it to choose where to go: whether it is live, who is on its team, what it
+            // started from, when it last did something, and how much waits on them there.
             'projects' => $projects->map(fn (Project $p) => [
                 'id' => $p->id,
                 'name' => $p->name,
                 'owner' => $p->roleOf($request->user()) === 'owner',
                 'factories' => $p->factories->map(fn (FactoryInstance $f) => [
-                    'uuid' => $f->uuid, 'name' => $f->name, 'mission' => $f->mission, 'lifecycle' => $f->lifecycle, 'status' => $f->status,
+                    'uuid' => $f->uuid, 'name' => $f->name, 'mission' => $f->mission, 'meta' => $f->isMeta(),
+                    'state' => $f->isRetired() ? 'retired' : ($f->stage() === 'empty' ? 'not-live' : 'live'),
+                    'team' => $f->agents->pluck('name')->values(),
+                    'from' => ($key = data_get($f->settings, 'blueprint.key')) ? ($blueprints[$key] ?? null) : null,
+                    'waiting' => (int) $f->getAttribute('questions_waiting') + (int) ($approvals[$f->id] ?? 0),
+                    'active_at' => $f->getAttribute('active_at') ? Carbon::parse($f->getAttribute('active_at'))->toIso8601String() : null,
                 ])->values(),
             ])->values(),
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values(),

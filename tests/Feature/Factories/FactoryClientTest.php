@@ -3,12 +3,15 @@
 use App\Agents\FactoryAgent;
 use App\Jobs\ExecuteWorkflowRun;
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\Conversation;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\WorkItem;
+use App\Services\Activity;
 use App\Services\LoginLinks;
+use App\Support\Blueprints;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -33,6 +36,29 @@ test('the factory list shows only factories the user can access', function () {
 
     $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page
         ->component('factories/Index')->has('projects', 1)->where('projects.0.factories.0.name', 'Mine'));
+});
+
+test('the factory list says for each factory whether it is live, who is on it, where it came from and what waits on you', function () {
+    $me = User::factory()->create();
+    $factory = factoryFor($me, 'Billing');
+    $factory->decisions()->create(['agent_id' => $factory->agents()->value('id'), 'question' => 'Which?']);
+    $factory->decisions()->create(['agent_id' => $factory->agents()->value('id'), 'question' => 'Done?', 'status' => 'answered']);
+    ApprovalRequest::query()->create(['factory_id' => $factory->id, 'key' => 'k', 'summary' => 's', 'status' => 'pending', 'expires_at' => now()->addHour()]);
+    ApprovalRequest::query()->create(['factory_id' => $factory->id, 'key' => 'k2', 'summary' => 's', 'status' => 'pending', 'expires_at' => now()->subHour()]);
+    $factory->update(['settings' => ['stage' => 'empty', 'blueprint' => ['key' => 'dev-team', 'version' => 1]]]);
+    Blueprints::seed();
+    Activity::record($factory, 'x', 'Something happened');
+
+    $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page
+        ->where('projects.0.factories.0.state', 'not-live')->where('projects.0.factories.0.meta', false)
+        ->where('projects.0.factories.0.team', [$factory->agents()->value('name')])
+        ->where('projects.0.factories.0.from', 'Dev team')
+        // One open question and one approval that has not expired; the answered one and the expired one do not count.
+        ->where('projects.0.factories.0.waiting', 2)
+        ->whereNot('projects.0.factories.0.active_at', null));
+
+    $factory->update(['status' => 'archived']);
+    $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page->where('projects.0.factories.0.state', 'retired'));
 });
 
 test('a factory page loads its own data and is hidden from non-members', function () {
