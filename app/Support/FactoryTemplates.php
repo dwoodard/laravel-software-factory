@@ -134,7 +134,7 @@ TXT;
                 ],
                 'members' => [
                     ['name' => 'Blueprint keeper', 'lane' => 'Keeps the blueprints new factories start from, and spins up new factories.', 'instructions' => self::KEEPER.AgentPresets::groundRules(),
-                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'build_capability', 'submit_capability', 'write_file', 'edit_file', 'show_diff', 'list_checks', 'run_check', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints', 'harnesses_off' => ['work-items'],
+                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'capture_factory', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'build_capability', 'submit_capability', 'write_file', 'edit_file', 'show_diff', 'list_checks', 'run_check', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints', 'harnesses_off' => ['work-items'],
                         'jobs' => ['factory-spin-up', 'graduation-check', 'template-change', 'templates-scan']],
                 ],
             ],

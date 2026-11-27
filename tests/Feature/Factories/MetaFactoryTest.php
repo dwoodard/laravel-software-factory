@@ -477,3 +477,44 @@ test('the empty blueprint is a lead alone, and a factory needs no name', functio
     // The empty blueprint is not listed for a person: Lead only gives the same.
     $this->actingAs($owner)->get('/factories')->assertInertia(fn ($page) => $page->where('templates', fn ($t) => ! collect($t)->contains('key', 'empty')));
 });
+
+test('the keeper captures a running factory as a blueprint, and a factory started from it gets the same team', function () {
+    $owner = User::factory()->create();
+    $meta = metaFactory($owner);
+    $keeper = keeper($meta);
+    $dev = devFactory($owner, name: 'Ruckus');
+    $ops = FactoryOperations::for($dev);
+    $tester = $dev->agents()->where('name', 'Tester')->firstOrFail();
+    $ops->agentSettingsUpdate(Actor::human($owner), $tester, ['model' => 'haiku', 'reason' => 'Cheaper.']);
+    $ops->agentDutySet(Actor::human($owner), $dev->lead(), 'none', 'The planner plans.');
+    $read = ToolDefinition::query()->where('name', 'read_file')->value('id');
+    $dev->lead()->tools()->syncWithoutDetaching([$read => ['enabled' => true]]);
+
+    $captured = callTool('capture_factory', $keeper, ['factory' => 'Ruckus', 'key' => 'ruckus-team', 'name' => 'Ruckus team', 'reason' => 'Reuse the Ruckus team.']);
+    expect($captured['blueprint'])->toBe('ruckus-team v1')->and($captured['status'])->toBe('draft')
+        ->and($captured['members'])->toBe(['Developer', 'Tester', 'Reviewer']);
+
+    $body = Blueprints::find('ruckus-team')->body;
+    $members = collect($body['members'])->keyBy('name');
+    expect($body['lead_duty'])->toBe('none')->and($body['lead_tools'])->toContain('read_file')
+        ->and($members['Tester']['model'])->toBe('haiku')->and($members['Developer'])->not->toHaveKey('model')
+        ->and($members['Developer']['tools'])->toContain('write_file')->not->toContain('read_file');
+
+    // Activated and started: the same team, the tester on its own model, the lead keeping its reading tools.
+    MetaFactory::for($meta)->blueprintActivate(Actor::human($owner), 'ruckus-team', 1);
+    $copy = FactoryInstance::factory()->for($dev->project, 'project')->create(['name' => 'Copy']);
+    $copy->createDefaultAgent();
+    FactoryOperations::for($copy)->templateApply(Actor::human($owner), 'ruckus-team');
+    $copy->refresh();
+    $team = $copy->agents()->get()->keyBy('name');
+    expect($team['Tester']->model)->toBe('haiku')->and($team['Developer']->model)->toBe($dev->agents()->where('name', 'Developer')->value('model'))
+        ->and($copy->lead()->tools()->wherePivot('enabled', true)->where('name', 'read_file')->exists())->toBeTrue()
+        ->and($copy->lead()->duty)->toBe('none');
+
+    // A taken key, the meta-factory itself, an unknown member runtime, and an agent outside the meta-factory are refused.
+    expect(callTool('capture_factory', $keeper, ['factory' => 'Ruckus', 'key' => 'ruckus-team', 'name' => 'Again', 'reason' => 'x'])['error'])->toContain('exists')
+        ->and(callTool('capture_factory', $keeper, ['factory' => (string) $meta->id, 'key' => 'meta-copy', 'name' => 'x', 'reason' => 'x'])['error'])->toContain('No factory')
+        ->and(fn () => Blueprints::validate(['runtime' => 'claude-cli', 'model' => 'sonnet', 'members' => [['name' => 'X', 'runtime' => 'nope']]]))->toThrow(OperationException::class, 'A runtime is one of');
+    $dev->lead()->tools()->syncWithoutDetaching([ToolDefinition::query()->where('name', 'capture_factory')->value('id') => ['enabled' => true]]);
+    expect(callTool('capture_factory', $dev->lead(), ['factory' => 'Ruckus', 'key' => 'x2', 'name' => 'x', 'reason' => 'x'])['error'])->toContain('Only the meta-factory');
+});

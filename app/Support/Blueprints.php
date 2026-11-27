@@ -23,7 +23,7 @@ final class Blueprints
     /** What a blueprint body may say, and nothing else. */
     public const BODY_KEYS = ['mission', 'runtime', 'model', 'lead_duty', 'lead_instructions', 'lead_tools', 'lead_list', 'lead_harnesses_off', 'owner', 'members', 'collections'];
 
-    public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list', 'jobs', 'harnesses_off'];
+    public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list', 'jobs', 'harnesses_off', 'runtime', 'model'];
 
     /** Seed version 1 of every template in code that has no blueprint yet. Safe to call again, and from two workers at once. */
     public static function seed(): void
@@ -138,6 +138,11 @@ final class Blueprints
             if ($unknown = array_diff(array_keys($m), self::MEMBER_KEYS)) {
                 throw new OperationException('invalid', 'A member does not have: '.implode(', ', $unknown).'. It has: '.implode(', ', self::MEMBER_KEYS).'.');
             }
+            // A member may run on its own runtime and model; without them it runs on the team's.
+            $runtime = $text($m['runtime'] ?? null, "a member's runtime", 32);
+            if ($runtime !== null && ! in_array($runtime, AgentRuntimeRegistry::names(), true)) {
+                throw new OperationException('invalid', 'A runtime is one of: '.implode(', ', AgentRuntimeRegistry::names()).'.');
+            }
             if (isset($m['preset']) && ! array_key_exists($m['preset'], AgentPresets::all())) {
                 throw new OperationException('invalid', 'Unknown preset. Use one of: '.implode(', ', array_keys(AgentPresets::all())).'.');
             }
@@ -147,6 +152,7 @@ final class Blueprints
                 'instructions' => $text($m['instructions'] ?? null, "a member's prompt", 20000), 'tools' => isset($m['tools']) ? self::tools($m['tools']) : null,
                 'duty' => isset($m['duty']) ? self::duty($m['duty']) : null, 'preset' => $m['preset'] ?? null, 'list' => isset($m['list']) ? self::list($m['list']) : null, 'jobs' => isset($m['jobs']) ? self::jobs($m['jobs']) : null,
                 'harnesses_off' => isset($m['harnesses_off']) ? self::harnessesOff($m['harnesses_off']) : null,
+                'runtime' => $runtime, 'model' => $text($m['model'] ?? null, "a member's model", 120),
             ], fn (mixed $v): bool => $v !== null && $v !== []);
         }, $members);
 

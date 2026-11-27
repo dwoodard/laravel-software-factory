@@ -424,6 +424,7 @@ final class MessagePresenter
             'create_work_item' => isset($r['work_items']) ? $plural($n('work_items'), 'item').' created' : '#'.data_get($r, 'work_item.id').' '.data_get($r, 'work_item.title'),
             'list_cron_jobs' => $plural($n('cron_jobs'), 'job'),
             'list_worktrees' => $plural($n('worktrees'), 'worktree'),
+            'capture_factory' => 'drafted '.$s('blueprint'),
             'cli_read', 'cli_grep', 'cli_glob' => '',
             'merge_teammate_branch' => 'brought in '.$s('branch').', '.$plural($n('commits'), 'commit').($n('not_brought') ? ', '.$n('not_brought').' uncommitted not brought' : ''),
             'create_cron_job' => isset($r['jobs']) ? $plural($n('jobs'), 'job').' scheduled' : $s('schedule'),

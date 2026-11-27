@@ -28,7 +28,7 @@ final class ChangeBlueprint implements FactoryTool
 
     public function description(): string
     {
-        return 'Draft the next version of a blueprint. Give only what changes: mission, runtime, model, lead_duty, lead_instructions, lead_tools, owner, members or collections (each a whole list: read_blueprint first and send it back changed). A harness that only stores records, such as notes, is a collection: {key, name, about, fields: [{name, type: text|markdown|number|boolean|date, required}]}, and the lead gets its own tools named after it (notes_save, notes_list, notes_read, notes_delete) and a Settings tab, with no code. Each call makes a new draft with your reason in its change log. A person activates it; running factories move to it only when a person upgrades them.';
+        return 'Draft the next version of a blueprint. Give only what changes: mission, runtime, model, lead_duty, lead_instructions, lead_tools, owner, members or collections (each a whole list: read_blueprint first and send it back changed). A member may name its own runtime and model; without them it runs on the blueprint\'s. lead_duty is one of none, planner, developer, tester or reviewer. A harness that only stores records, such as notes, is a collection: {key, name, about, fields: [{name, type: text|markdown|number|boolean|date, required}]}, and the lead gets its own tools named after it (notes_save, notes_list, notes_read, notes_delete) and a Settings tab, with no code. Each call makes a new draft with your reason in its change log. A person activates it; running factories move to it only when a person upgrades them.';
     }
 
     public function readOnly(): bool

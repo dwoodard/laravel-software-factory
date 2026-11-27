@@ -1234,7 +1234,9 @@ final class FactoryOperations
         $members = [];
         foreach ($template['members'] as $spec) {
             $member = $this->teamAdd($actor, array_intersect_key($spec, array_flip(['name', 'lane', 'instructions', 'preset'])));
-            $this->teamUpdate($actor, $member, $runs + ['reason' => $why] + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
+            // A member that names its own runtime or model runs on it; the rest of the team runs on the template's.
+            $own = isset($spec['runtime']) || isset($spec['model']) ? ['runtime' => $spec['runtime'] ?? $runs['runtime'], 'provider' => null, 'model' => $spec['model'] ?? $runs['model']] : $runs;
+            $this->teamUpdate($actor, $member, $own + ['reason' => $why] + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
             isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty'], $why);
             isset($spec['list']) && $this->agentListSet($actor, $member, $spec['list']);
             isset($spec['jobs']) && $this->agentJobsSet($actor, $member, $spec['jobs']);

@@ -17,6 +17,7 @@ use App\Tools\Platform\Cron\ListCronJobs;
 use App\Tools\Platform\Identity\AgentIdentity;
 use App\Tools\Platform\Interface\FocusUi;
 use App\Tools\Platform\Meta\BuildCapability;
+use App\Tools\Platform\Meta\CaptureFactory;
 use App\Tools\Platform\Meta\ChangeBlueprint;
 use App\Tools\Platform\Meta\ChangeFactory;
 use App\Tools\Platform\Meta\CloneBlueprint;
@@ -84,7 +85,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class, BuildCapability::class, SubmitCapability::class, ListWorktrees::class, MergeTeammateBranch::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class, BuildCapability::class, SubmitCapability::class, ListWorktrees::class, MergeTeammateBranch::class, CaptureFactory::class];
 
     /**
      * The tools a new agent starts with when config('factory.default_tools') is '*'. Every other registered tool starts
@@ -107,7 +108,7 @@ final class ToolRegistry
      * The meta-factory's tools: blueprints, other factories, owners, backports and the mailbox. No agent starts with them:
      * the meta blueprint switches them on for its own team.
      */
-    public const META = ['factory_registry', 'list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'hire_factory_owner', 'change_factory', 'propose_backport', 'mailbox_send', 'mailbox_list', 'mailbox_read', 'request_capability', 'list_template_changes', 'land_capability', 'retire_factory', 'run_job', 'factory_open', 'decline_template_change', 'build_capability', 'submit_capability'];
+    public const META = ['factory_registry', 'list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'hire_factory_owner', 'change_factory', 'propose_backport', 'mailbox_send', 'mailbox_list', 'mailbox_read', 'request_capability', 'list_template_changes', 'land_capability', 'retire_factory', 'run_job', 'factory_open', 'decline_template_change', 'build_capability', 'submit_capability', 'capture_factory'];
 
     /** Tools that act on the person's screen. No agent starts with them: a blueprint or a person switches them on. */
     public const INTERFACE = ['focus_ui'];

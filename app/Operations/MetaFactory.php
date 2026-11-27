@@ -87,6 +87,51 @@ final class MetaFactory
     }
 
     /**
+     * Start a new blueprint from a running factory, as a draft version 1: its mission, its lead's prompt, duty, list and
+     * tools, and each member's name, lane, prompt, tools, duty, list, runtime and model, as they are now. Only the tools
+     * an agent does not start with are kept, plus the reading tools a lead keeps. A person activates it.
+     */
+    public function blueprintCapture(Actor $actor, FactoryInstance $factory, string $key, string $name, ?string $description = null, ?string $reason = null): FactoryBlueprint
+    {
+        $key = Str::slug($key);
+        if ($key === '' || strlen($key) > 64) {
+            throw new OperationException('invalid', 'A blueprint key is a short slug, such as notes-team.');
+        }
+        if (FactoryBlueprint::query()->where('key', $key)->exists()) {
+            throw new OperationException('invalid', "A blueprint called \"{$key}\" exists. Change it with change_blueprint, or pick another key.");
+        }
+        if ($factory->isMeta()) {
+            throw new OperationException('invalid', 'The meta-factory has its own blueprint (meta). Capture a factory it keeps.');
+        }
+        $this->requireReason($actor, $reason);
+        $lead = $factory->lead() ?? throw new OperationException('invalid', "{$factory->name} has no lead to capture.");
+
+        $on = fn (Agent $a): array => $a->tools()->wherePivot('enabled', true)->pluck('name')->all();
+        $extra = [...ToolRegistry::optional(), ...ToolRegistry::LEAD];
+        $body = array_filter([
+            'mission' => $factory->mission, 'runtime' => $lead->runtime, 'model' => $lead->model ?: config('factory.default_model'),
+            'lead_duty' => $lead->duty, 'lead_instructions' => $lead->instructions, 'lead_list' => $lead->list(),
+            'lead_tools' => array_values(array_intersect($on($lead), [...$extra, ...ToolRegistry::TEAM, ...(array) config('factory.team.lead_gives_up')])),
+            'members' => $factory->agents()->where('role', Agent::MEMBER)->orderBy('id')->get()->map(fn (Agent $m): array => array_filter([
+                'name' => $m->name, 'lane' => $m->lane, 'instructions' => $m->instructions, 'duty' => $m->duty, 'list' => $m->list(),
+                'tools' => array_values(array_intersect($on($m), $extra)),
+                'runtime' => $m->runtime !== $lead->runtime ? $m->runtime : null, 'model' => $m->model !== $lead->model ? $m->model : null,
+            ], fn (mixed $v): bool => $v !== null && $v !== '' && $v !== []))->all(),
+        ], fn (mixed $v): bool => $v !== null && $v !== '');
+        $body = Blueprints::validate($body);
+
+        $blueprint = FactoryBlueprint::query()->create([
+            'key' => $key, 'version' => 1, 'status' => 'draft', 'name' => Str::limit(trim($name) ?: $key, 255, ''),
+            'description' => $description ?? "Captured from {$factory->name}.", 'body' => $body, 'created_by' => $actor->label(),
+        ]);
+        $this->log($actor, $blueprint, 'capture', null, ['from_factory' => $factory->name], $reason);
+        $this->ops()->record($actor, 'blueprint.captured', "Blueprint {$blueprint->ref()} drafted from the running factory {$factory->name}", "blueprint:{$key}");
+        $this->waiting($blueprint, "Blueprint {$blueprint->ref()} drafted from {$factory->name}, waiting for you to activate it.");
+
+        return $blueprint;
+    }
+
+    /**
      * Draft the next version of a blueprint with some of its body replaced. The newest version is the base, so a chain of
      * drafts builds on itself. Nothing uses a draft until a person activates it.
      *
@@ -420,13 +465,16 @@ final class MetaFactory
         return FactoryInstance::query()->whereIn('project_id', $this->projects()->select('factory_projects.id'))->whereKeyNot($this->meta->id);
     }
 
-    /** A factory the meta-factory reaches, by its id or uuid. */
+    /** A factory the meta-factory reaches, by its id, uuid or name. A name two factories share is refused: give the id. */
     public function factoryFind(string|int $ref): FactoryInstance
     {
-        $ref = (string) $ref;
+        $ref = trim((string) $ref);
+        $found = $this->factories()->where(fn ($q) => ctype_digit($ref) ? $q->whereKey((int) $ref) : $q->where('uuid', $ref)->orWhere('name', $ref))->limit(2)->get();
+        if ($found->count() > 1) {
+            throw new OperationException('invalid', "Several factories are called \"{$ref}\". Give its id, as list_factories shows it.");
+        }
 
-        return $this->factories()->where(fn ($q) => ctype_digit($ref) ? $q->whereKey((int) $ref) : $q->where('uuid', $ref))->first()
-            ?? throw new OperationException('not_found', "No factory \"{$ref}\" that this meta-factory reaches. Call list_factories to see them.");
+        return $found->first() ?? throw new OperationException('not_found', "No factory \"{$ref}\" that this meta-factory reaches. Call list_factories to see them.");
     }
 
     /** @return list<array<string, mixed>> */
