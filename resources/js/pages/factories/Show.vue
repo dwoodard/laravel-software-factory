@@ -676,6 +676,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     :team="team"
                     :can-manage="can.manage"
                     :list="agent?.list ?? null"
+                    :pages-on="agent?.pages ?? false"
                     :agent-list="agentList"
                     :selected-blueprint="blueprint?.key ?? null"
                     :selected-change="change?.id ?? null"

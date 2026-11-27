@@ -105,6 +105,8 @@ export type AgentSummary = {
     role: 'lead' | 'member';
     lane: string | null;
     list: AgentListKind | null;
+    /** Whether the agent has its Pages tools on. The Pages list shows in the resources pane only then. */
+    pages: boolean;
     name: string;
     runtime: string;
     provider: string | null;

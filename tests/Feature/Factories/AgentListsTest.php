@@ -4,6 +4,7 @@ use App\Models\Agent;
 use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
@@ -153,6 +154,26 @@ test('a blueprint shows every harness, with exactly the tools its team starts wi
     $metaHarnesses = collect(MetaFactory::for($meta)->blueprintDetail('meta')['harnesses'])->keyBy('group');
     expect($metaHarnesses['Meta factory']['agents'])->toEqualCanonicalizing(['Lead', 'Blueprint keeper'])
         ->and($metaHarnesses['Factory control']['on'])->toContain('focus_ui');
+});
+
+test('the pages list follows the agent\'s Pages tools: a person switches them on, and the list shows beside its own list', function () {
+    $owner = User::factory()->create();
+    [$meta, , $ownerAgent] = metaWithOwner($owner);
+    $ops = FactoryOperations::for($meta);
+    $pageTools = ToolDefinition::query()->whereIn('name', ['create_folder', 'delete_page', 'list_pages', 'move_page', 'read_page', 'write_page'])->pluck('id');
+    $switch = fn (bool $on) => $ownerAgent->tools()->get()->mapWithKeys(fn ($t) => [$t->id => (bool) $t->pivot->enabled])
+        ->replace($pageTools->mapWithKeys(fn ($id) => [$id => $on]))->all();
+    $page = fn () => $this->actingAs($owner)->get("/factories/{$meta->uuid}?m={$ownerAgent->handle}");
+
+    $ops->agentToolsSet(Actor::human($owner), $ownerAgent, $switch(false));
+    $page()->assertInertia(fn (Assert $p) => $p->where('agent.list', 'changes')->where('agent.pages', false));
+
+    $ops->agentToolsSet(Actor::human($owner), $ownerAgent, $switch(true));
+    $page()->assertInertia(fn (Assert $p) => $p->where('agent.list', 'changes')->where('agent.pages', true));
+
+    // An agent cannot switch the harness on for itself.
+    expect(fn () => $ops->agentToolsSet(Actor::agent($ownerAgent), $ownerAgent, $switch(false)))->toThrow(OperationException::class);
+    expect($ownerAgent->refresh()->hasPages())->toBeTrue();
 });
 
 test('an owner whose factory is gone gets an empty change list with no factory, not a half list the page cannot draw', function () {

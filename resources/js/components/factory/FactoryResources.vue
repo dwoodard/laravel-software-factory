@@ -44,6 +44,8 @@ const props = defineProps<{
     canManage?: boolean;
     /** The open agent's one list. When it keeps one, the pane shows only that list. */
     list?: AgentListKind | null;
+    /** Whether the open agent has its Pages tools on. The Pages list follows that switch, beside any other list. */
+    pagesOn?: boolean;
     agentList?: AgentListPayload | null;
     selectedBlueprint?: string | null;
     selectedChange?: number | null;
@@ -315,7 +317,7 @@ const href = (extra: Record<string, string | number | null>) => {
             </template>
 
             <PageTree
-                v-if="shows('pages')"
+                v-if="pagesOn"
                 :base="base"
                 :pages="pages"
                 :selected-page-id="selectedPageId"

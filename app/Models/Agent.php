@@ -73,6 +73,14 @@ final class Agent extends Model implements ProjectScoped
         return in_array($list, self::LISTS, true) ? $list : null;
     }
 
+    /** Whether the agent has any of its Pages tools on. The Pages list in the resources pane shows only then. */
+    public function hasPages(): bool
+    {
+        $names = array_keys(array_filter(ToolRegistry::all(), fn ($tool) => $tool->group() === 'Pages'));
+
+        return $this->exists && $this->tools()->wherePivot('enabled', true)->whereIn('name', $names)->exists();
+    }
+
     public function isLead(): bool
     {
         return $this->role === self::LEAD;
