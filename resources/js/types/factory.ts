@@ -395,7 +395,7 @@ export type ContextInfo = {
     force_at_pct: number;
     bar: 'inline' | 'full' | 'hidden';
     estimated: boolean;
-    /** Whether older messages are summarized when the window fills. Off for a CLI runtime, which keeps its own memory. */
+    /** Whether older messages are summarized when the window fills. On a CLI the next turn then starts a fresh session. */
     compaction: boolean;
     /** Whether this conversation has been summarized at least once. */
     compacted: boolean;

@@ -13,6 +13,7 @@ use App\Operations\FactoryOperations;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CodexCliRuntime;
+use App\Services\Compaction;
 use App\Support\Evidence;
 use App\Support\MessagePresenter;
 use Illuminate\Process\PendingProcess;
@@ -395,4 +396,31 @@ test('a read seen as it streamed and again in the whole output is recorded once,
     (new ReflectionProperty($runtime, 'turn'))->setValue($runtime, null);
     $call('afterOutput', claudeStream('Done.', [['Read', ['file_path' => '/tmp/b.txt'], false]]));
     expect(ToolCall::query()->count())->toBe(1);
+});
+
+test('a CLI agent is compacted: its CLI writes the summary, and its next turn starts a fresh session given it', function () {
+    [$agent, $conversation, $user] = codexSetup();
+    $agent->update(['runtime' => 'claude-cli', 'model' => 'sonnet']);
+    $runtime = app(ClaudeCliRuntime::class);
+    Process::fake(['*' => Process::sequence()
+        ->push(Process::result(claudeOutput('Friday.', 'c-9')))
+        ->push(Process::result(claudeOutput('From main.', 'c-9')))
+        ->push(Process::result(claudeOutput('SUMMARY: release on Friday, from main.', 'w-1')))
+        ->push(Process::result(claudeOutput('Friday, as agreed.', 'c-10')))]);
+    $runtime->reply($agent->fresh(), $conversation->id, $user, 'When do we release?');
+    $runtime->reply($agent->fresh(), $conversation->id, $user, 'From which branch?');
+    expect($conversation->fresh()->external_session_id)->toBe('claude-cli:c-9');
+
+    $conversation->update(['turn_status' => 'idle']);
+    expect(FactoryOperations::for($agent->factoryInstance)->conversationCompact(Actor::human($user), $conversation->fresh()))->toBeTrue();
+    $compacted = $conversation->fresh();
+    expect($compacted->summary)->toBe('SUMMARY: release on Friday, from main.')->and($compacted->external_session_id)->toBeNull()
+        ->and(Compaction::settings($agent->fresh())['window'])->toBe(200000);
+
+    $runtime->reply($agent->fresh(), $conversation->id, $user, 'Remind me of the day.');
+    Process::assertRan(fn (PendingProcess $p) => ! in_array('--resume', $p->command, true)
+        && str_contains((string) $p->input, 'This conversation was compacted') && str_contains((string) $p->input, 'SUMMARY: release on Friday')
+        && str_contains((string) $p->input, 'From which branch?') && str_ends_with((string) $p->input, 'Remind me of the day.'));
+    expect(ConversationMessage::query()->where('conversation_id', $conversation->id)->where('role', 'user')->orderByDesc('created_at')->orderByDesc('id')->value('content'))->toBe('Remind me of the day.')
+        ->and($conversation->fresh()->external_session_id)->toBe('claude-cli:c-10');
 });

@@ -1876,14 +1876,10 @@ const err = (key: string) => props.errors[key];
                                     role="switch"
                                     :aria-checked="form.compaction"
                                     aria-label="Automatic compaction"
-                                    :disabled="
-                                        !canManage ||
-                                        form.runtime !== 'laravel-ai'
-                                    "
+                                    :disabled="!canManage"
                                     class="relative h-5 w-[34px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                                     :class="
-                                        form.compaction &&
-                                        form.runtime === 'laravel-ai'
+                                        form.compaction
                                             ? 'bg-primary'
                                             : 'bg-muted-foreground/40'
                                     "
@@ -1893,8 +1889,7 @@ const err = (key: string) => props.errors[key];
                                     <span
                                         class="absolute top-0.5 left-0.5 size-4 rounded-full bg-background transition-transform"
                                         :class="
-                                            form.compaction &&
-                                            form.runtime === 'laravel-ai'
+                                            form.compaction
                                                 ? 'translate-x-3.5'
                                                 : ''
                                         "
@@ -1902,29 +1897,23 @@ const err = (key: string) => props.errors[key];
                                 </button>
                             </div>
                             <p class="text-muted-foreground">
-                                <template v-if="form.runtime !== 'laravel-ai'"
-                                    >This agent runs on a CLI, which keeps its
-                                    own memory, so the factory does not compact
-                                    it.</template
-                                >
-                                <template v-else
-                                    >Automatic compaction is
-                                    {{ form.compaction ? 'on' : 'off' }}.
-                                    Summarized messages stay in the conversation
-                                    for you to read. The agent is given the
-                                    summary in their place.</template
-                                >
+                                Automatic compaction is
+                                {{ form.compaction ? 'on' : 'off' }}.
+                                Summarized messages stay in the conversation
+                                for you to read. The agent is given the
+                                summary in their place<template
+                                    v-if="form.runtime !== 'laravel-ai'"
+                                    >: on a CLI, its next turn starts a fresh
+                                    session with the summary and the newest
+                                    messages</template
+                                >.
                             </p>
                             <div class="flex flex-wrap gap-2">
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    :disabled="
-                                        !conversationId ||
-                                        compacting ||
-                                        form.runtime !== 'laravel-ai'
-                                    "
+                                    :disabled="!conversationId || compacting"
                                     :title="
                                         conversationId
                                             ? 'Summarize the older messages of the open conversation now'

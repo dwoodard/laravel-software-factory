@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Agent;
 use App\Models\Conversation;
+use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\LaravelAiRuntime;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +14,8 @@ use Laravel\Ai\Models\ConversationMessage;
 /**
  * Keeps a long conversation inside the model's context window. The older messages are summarized by the agent's own
  * model, and from then on the agent is given that summary in place of them. Nothing is deleted: a person still sees
- * every message. Only the factory agent runtime is compacted. A CLI runtime keeps its own session and is left alone.
+ * every message. An agent on a CLI runtime is compacted too: its summary is written by its own CLI, and its next turn
+ * starts a fresh CLI session that is given the summary and the newest messages instead of the long old session.
  */
 final class Compaction
 {
@@ -31,7 +33,8 @@ TXT;
     /** @return array{window: int, compact_at_pct: int, force_at_pct: int, bar: string, compaction: bool, chat_lines: int} */
     public static function settings(Agent $agent): array
     {
-        $context = ((array) $agent->context) + ['window' => config('factory.default_context_window'), 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true, 'chat_lines' => 0];
+        $window = $agent->runtime === 'laravel-ai' ? config('factory.default_context_window') : config('factory.cli_context_window');
+        $context = ((array) $agent->context) + ['window' => $window, 'compact_at_pct' => 70, 'force_at_pct' => 90, 'bar' => 'inline', 'compaction' => true, 'chat_lines' => 0];
 
         return ['window' => (int) $context['window'], 'compact_at_pct' => (int) $context['compact_at_pct'], 'force_at_pct' => (int) $context['force_at_pct'], 'bar' => (string) $context['bar'], 'compaction' => (bool) $context['compaction'],
             // How many lines of each message this agent's chat shows before "Show all". Zero shows everything.
@@ -63,7 +66,7 @@ TXT;
     public static function due(Conversation $conversation, Agent $agent): ?string
     {
         $settings = self::settings($agent);
-        if (! $settings['compaction'] || $agent->runtime !== 'laravel-ai') {
+        if (! $settings['compaction']) {
             return null;
         }
 
@@ -83,7 +86,7 @@ TXT;
     public function compact(Conversation $conversation): bool
     {
         $agent = $conversation->agent;
-        if (! $agent || $agent->runtime !== 'laravel-ai') {
+        if (! $agent) {
             return false;
         }
 
@@ -105,15 +108,32 @@ TXT;
         // A copy that is not saved has no team and no tools: it only writes the summary.
         $writer = $agent->replicate();
         $writer->instructions = self::PROMPT;
-        $summary = trim($this->runtime->run($writer, $transcript));
+        $runtime = $agent->runtime === 'laravel-ai' ? $this->runtime : app(AgentRuntimeRegistry::class)->for($agent->runtime);
+        $summary = trim($runtime->run($writer, $transcript));
         if ($summary === '') {
             return false;
         }
 
         $before = $conversation->compacted_through;
 
+        // A CLI's long session is let go: its next turn starts a fresh one, given the summary in its place.
         return DB::table('factory_conversations')->where('id', $conversation->id)
             ->when($before, fn ($q) => $q->where('compacted_through', $before), fn ($q) => $q->whereNull('compacted_through'))
-            ->update(['summary' => $summary, 'compacted_through' => $older->last()->id]) === 1;
+            ->update(['summary' => $summary, 'compacted_through' => $older->last()->id] + ($agent->runtime === 'laravel-ai' ? [] : ['external_session_id' => null])) === 1;
+    }
+
+    /**
+     * What a fresh CLI session is told first about a compacted conversation: the summary and the newest messages word for
+     * word, which the old session held and the new one does not. Empty when the conversation was never compacted.
+     */
+    public static function carryOver(Conversation $conversation): string
+    {
+        if (trim((string) $conversation->summary) === '') {
+            return '';
+        }
+        $newest = self::live($conversation)->map(fn (ConversationMessage $m) => ($m->role === 'user' ? 'Person' : 'You').': '.Str::limit(trim((string) $m->content), 4000))->implode("\n\n");
+
+        return "[Note from the factory, not from the person. This conversation was compacted, so you start a fresh session here. Summary of the earlier part, which you no longer have word for word:\n{$conversation->summary}"
+            .($newest !== '' ? "\n\nThe newest messages, word for word:\n{$newest}" : '').']';
     }
 }

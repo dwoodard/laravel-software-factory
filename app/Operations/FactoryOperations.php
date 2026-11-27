@@ -2510,9 +2510,6 @@ final class FactoryOperations
         if ($conversation->factory_id !== $this->factory->id) {
             throw new OperationException('not_found', 'No such conversation in this factory.');
         }
-        if ($conversation->agent?->runtime !== 'laravel-ai') {
-            throw new OperationException('invalid', 'This agent runs on a CLI, which keeps its own memory. Start a new conversation to give it a new context.');
-        }
         if (in_array($conversation->turn_status, ['thinking', 'stopping'], true)) {
             throw new OperationException('invalid', 'The agent is still answering here. Compact it after the answer.');
         }

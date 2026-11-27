@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Operations\Collections;
 use App\Pipeline\PipelineTools;
 use App\Services\AgentToolServer;
+use App\Services\Compaction;
 use App\Services\ImageUploads;
 use App\Tools\CollectionTool;
 use App\Tools\FactoryTool;
@@ -193,8 +194,11 @@ abstract class CliRuntime implements AgentRuntime
     final public function reply(Agent $agent, string $conversationId, User $user, string $message, array $images = []): string
     {
         $conversation = Conversation::query()->findOrFail($conversationId);
+        $session = $this->savedSession($conversation);
+        // A fresh session for a compacted conversation is told what came before; the stored message stays the person's own.
+        $carry = $session === null ? Compaction::carryOver($conversation) : '';
 
-        $result = $this->execute($agent, $message, $this->savedSession($conversation), array_map(ImageUploads::absolute(...), $images), persist: true, conversation: $conversation, user: $user);
+        $result = $this->execute($agent, $carry === '' ? $message : "{$carry}\n\n{$message}", $session, array_map(ImageUploads::absolute(...), $images), persist: true, conversation: $conversation, user: $user);
         $this->store($conversation, $agent, $user, $message, $images, $result);
 
         return $result['text'];
