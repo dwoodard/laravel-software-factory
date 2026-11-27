@@ -412,5 +412,7 @@ test('members are told a lane is focus, not a fence, and the lead gives a delive
     FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Developer', 'lane' => 'Backend.']);
 
     expect($member->teamRules())->toContain('It is not a fence')->toContain('build it yourself in your own copy')->not->toContain('Work inside your lane')
-        ->and($factory->lead()->teamRules())->toContain('to the member who owns its outcome')->toContain('never hand one member a small piece of another\'s deliverable');
+        ->and($factory->lead()->teamRules())->toContain('to the member who owns its outcome')->toContain('never hand one member a small piece of another\'s deliverable')
+        // It names things for the person: a number alone means nothing to them.
+        ->and($factory->lead()->teamRules())->toContain('call it by its name or title and what it is for')->toContain('A number means nothing to them');
 });
