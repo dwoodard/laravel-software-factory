@@ -45,7 +45,8 @@ final class UpdateTeamMember implements FactoryTool
             'member' => $schema->string()->description('The handle of the member, from list_team.')->required(),
             'reason' => $schema->string()->description('Why, in one line a person can check. Needed when you change its prompt, provider, model, reasoning, runtime or tools: those go in the factory\'s change log.'),
             'lane' => $schema->string()->description('The kind of work this member owns, in one or two sentences.'),
-            'instructions' => $schema->string()->description('The member\'s full prompt: who it is, how it works and what it must not do. It replaces the prompt it has now.'),
+            'instructions' => $schema->string()->description('The member\'s full prompt: who it is, how it works and what it must not do. It replaces the prompt it has now: read it first with list_team and prompts set.'),
+            'add_instructions' => $schema->string()->description('A paragraph added to the end of the member\'s prompt, keeping the rest as it is. Use it instead of instructions to add a rule or a habit.'),
             'name' => $schema->string()->description('A new display name. The handle stays the same.'),
             'provider' => $schema->string()->description('The model provider, from list_models.'),
             'model' => $schema->string()->description('The model, from list_models.'),
@@ -63,6 +64,7 @@ final class UpdateTeamMember implements FactoryTool
             'member' => ['required', 'string', 'max:64'],
             'lane' => ['sometimes', 'nullable', 'string', 'max:500'],
             'instructions' => ['sometimes', 'nullable', 'string', 'max:20000'],
+            'add_instructions' => ['sometimes', 'nullable', 'string', 'max:4000', 'prohibits:instructions'],
             'name' => ['sometimes', 'string', 'max:60'],
             'provider' => ['sometimes', 'nullable', 'string', 'max:64'],
             'model' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -86,7 +88,7 @@ final class UpdateTeamMember implements FactoryTool
             throw new \RuntimeException('A subagent cannot change the team.');
         }
         if (count(array_diff_key($input, ['reason' => 1])) < 2) {
-            throw new \RuntimeException('Say what to change: lane, instructions, name, runtime, provider, model, reasoning, enable_tools or disable_tools.');
+            throw new \RuntimeException('Say what to change: lane, instructions, add_instructions, name, runtime, provider, model, reasoning, enable_tools or disable_tools.');
         }
 
         $ops = FactoryOperations::for($context->factory);

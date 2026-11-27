@@ -27,7 +27,7 @@ final class ListTeam implements FactoryTool
 
     public function description(): string
     {
-        return "List this factory's team: the lead and each member, with the handle to address it by, its lane, its model, the tools it has, whether it is answering now, and the status it last set for itself.";
+        return "List this factory's team: the lead and each member, with the handle to address it by, its lane, its model, the tools it has, whether it is answering now, and the status it last set for itself. Set prompts to also read each one's own prompt, before you change one with update_team_member.";
     }
 
     public function readOnly(): bool
@@ -38,13 +38,13 @@ final class ListTeam implements FactoryTool
     /** @return array<string, mixed> */
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return ['prompts' => $schema->boolean()->description("Also return each agent's own prompt (its instructions), to read before changing one.")];
     }
 
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return [];
+        return ['prompts' => ['sometimes', 'boolean']];
     }
 
     /**
@@ -62,6 +62,6 @@ final class ListTeam implements FactoryTool
             'says' => $a->status(),
             'tools' => $a->tools()->wherePivot('enabled', true)->orderBy('name')->pluck('name')->all(),
             'you' => $a->id === $context->agent->id,
-        ])->all()];
+        ] + (($input['prompts'] ?? false) ? ['instructions' => (string) $a->instructions] : []))->all()];
     }
 }

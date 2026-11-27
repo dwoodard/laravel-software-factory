@@ -1266,6 +1266,13 @@ final class FactoryOperations
             $this->requireApproval($actor, "team.tools {$member->id} ".implode(',', $new), "Give {$member->name} ({$member->handle}) the tools: ".implode(', ', $new));
         }
 
+        // A paragraph to add goes under the prompt the member has, which stays as it is.
+        if (filled($data['add_instructions'] ?? null)) {
+            $data['instructions'] = rtrim((string) $member->instructions)."\n\n".trim((string) $data['add_instructions']);
+            if (mb_strlen($data['instructions']) > 20000) {
+                throw new OperationException('invalid', 'That would make the prompt longer than 20000 characters. Read it with list_team and send a shorter whole prompt in instructions.');
+            }
+        }
         // A runtime change goes through the same check as an agent changing its own: a person approves that exact switch.
         $settings = array_intersect_key($data, array_flip(['name', 'lane', 'instructions', 'provider', 'model', 'reasoning', 'runtime']));
         $settingsReason = isset($data['reason']) ? ['reason' => $data['reason']] : [];

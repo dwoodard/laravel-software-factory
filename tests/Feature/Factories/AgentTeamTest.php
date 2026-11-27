@@ -383,3 +383,34 @@ test('deleting a factory with a team, nested pages, runs and conversations leave
     $project->delete();
     expect(FactoryInstance::query()->count())->toBe(0)->and(Agent::query()->count())->toBe(0);
 });
+
+test('the lead reads a member\'s prompt and adds to it without replacing it', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $lead = $factory->lead();
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Designer', 'instructions' => "You are the designer.\nHow you work: read the plan first."]);
+
+    $team = collect(callTool('list_team', $lead, ['prompts' => true])['team'])->keyBy('handle');
+    expect($team['designer']['instructions'])->toBe("You are the designer.\nHow you work: read the plan first.")
+        ->and(collect(callTool('list_team', $lead, [])['team'])->firstWhere('handle', 'designer'))->not->toHaveKey('instructions');
+
+    $changed = callTool('update_team_member', $lead, ['member' => 'designer', 'add_instructions' => 'Build what your own work needs, routes included.', 'reason' => 'It waited on the developer for a preview page.']);
+    expect($changed['updated'])->toContain('instructions')
+        ->and($member->fresh()->instructions)->toBe("You are the designer.\nHow you work: read the plan first.\n\nBuild what your own work needs, routes included.");
+
+    // Adding and replacing at once is refused, and a member cannot change a teammate.
+    expect(callTool('update_team_member', $lead, ['member' => 'designer', 'add_instructions' => 'x', 'instructions' => 'y'])['error'])->toContain('prohibit')
+        ->and($member->fresh()->instructions)->toEndWith('routes included.');
+    $other = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Developer']);
+    expect(fn () => FactoryOperations::for($factory)->teamUpdate(Actor::agent($other), $member, ['add_instructions' => 'Do less.']))->toThrow(OperationException::class);
+});
+
+test('members are told a lane is focus, not a fence, and the lead gives a deliverable whole to its owner', function () {
+    $owner = User::factory()->create();
+    $factory = teamFactory($owner);
+    $member = FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Designer', 'lane' => 'Visual identity.']);
+    FactoryOperations::for($factory)->teamAdd(Actor::human($owner), ['name' => 'Developer', 'lane' => 'Backend.']);
+
+    expect($member->teamRules())->toContain('It is not a fence')->toContain('build it yourself in your own copy')->not->toContain('Work inside your lane')
+        ->and($factory->lead()->teamRules())->toContain('to the member who owns its outcome')->toContain('never hand one member a small piece of another\'s deliverable');
+});
