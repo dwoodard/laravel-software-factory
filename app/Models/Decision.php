@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
  * A question an agent put to a person, with the options it offered and, once given, the person's answer.
  *
  * @property Carbon|null $answered_at
+ * @property list<string>|null $options the choices the agent offered, or null for an open question
  */
 final class Decision extends Model implements ProjectScoped
 {

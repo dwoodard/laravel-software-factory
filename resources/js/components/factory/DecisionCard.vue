@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import { toast } from 'vue-sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { DecisionView } from '@/types/factory';
 
 // A question an agent put to the person. One click on an option answers it, or the person writes their own answer.
-// The answer goes to the agent as a message, and the card stays as a record in Settings, Approvals.
+// A person who is not sure yet asks the agent to explain first: the question stays open while the agent answers in the
+// conversation. The answer goes to the agent as a message, and the card stays as a record in Settings, Approvals.
 const props = defineProps<{
     base: string;
     decision: DecisionView;
@@ -15,14 +17,23 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>();
 
 const own = ref('');
-const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
+const send = (
+    path: 'answer' | 'dismiss' | 'explain',
+    data: Record<string, string> = {},
+) =>
     router.post(`${props.base}/decisions/${props.decision.id}/${path}`, data, {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
             own.value = '';
+            path === 'explain' &&
+                toast.success(
+                    `Asked ${props.decision.asked_by ?? 'the agent'} to explain. The question stays open.`,
+                );
             emit('changed');
         },
+        onError: (e) =>
+            toast.error(String(Object.values(e)[0] ?? 'That did not work.')),
     });
 </script>
 
@@ -96,8 +107,8 @@ const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
                     maxlength="2000"
                     :placeholder="
                         decision.options.length
-                            ? 'Other: write your own answer'
-                            : 'Write your answer'
+                            ? 'Other: write your own answer, or what is unclear'
+                            : 'Write your answer, or what is unclear'
                     "
                     :aria-label="`Answer question ${decision.id}`"
                     class="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs"
@@ -107,6 +118,16 @@ const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
                     size="sm"
                     :disabled="!canManage || !own.trim()"
                     >Send</Button
+                >
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :disabled="!canManage"
+                    title="Not sure yet? The agent explains what each choice would do, with an example. The question stays open."
+                    data-testid="decision-explain"
+                    @click="send('explain', { about: own })"
+                    >Explain first</Button
                 >
                 <Button
                     type="button"

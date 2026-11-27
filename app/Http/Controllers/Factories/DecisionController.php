@@ -29,6 +29,21 @@ class DecisionController extends Controller
         return back();
     }
 
+    public function explain(Request $request, FactoryInstance $factory, int $decision): RedirectResponse
+    {
+        Gate::authorize('view', $factory);
+        $data = $request->validate(['about' => ['nullable', 'string', 'max:2000']]);
+        $found = $factory->decisions()->whereKey($decision)->firstOrFail();
+
+        try {
+            FactoryOperations::for($factory)->decisionExplain(Actor::human($request->user()), $found, $data['about'] ?? null);
+        } catch (OperationException $e) {
+            throw ValidationException::withMessages(['decision' => $e->getMessage()]);
+        }
+
+        return back();
+    }
+
     public function dismiss(Request $request, FactoryInstance $factory, int $decision): RedirectResponse
     {
         Gate::authorize('view', $factory);

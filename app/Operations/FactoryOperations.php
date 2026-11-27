@@ -252,6 +252,36 @@ final class FactoryOperations
         $this->settleDecision($actor, $decision, ['status' => 'answered', 'answer' => $answer, 'answered_by_user_id' => $user->id, 'answered_at' => now()], 'answered');
     }
 
+    /**
+     * A person who is not ready to decide asks the agent to explain first: what each option would do, with an example.
+     * The question stays open on its card, so the person answers it once they understand it. Their own words about what
+     * is unclear go with it.
+     */
+    public function decisionExplain(Actor $actor, Decision $decision, ?string $about = null): void
+    {
+        $this->ownDecision($decision);
+        if (! $actor->isHuman() || ! $actor->user) {
+            throw new OperationException('denied', 'Only a person asks for a question to be explained.');
+        }
+        if ($decision->status !== 'pending') {
+            throw new OperationException('invalid', 'This question was already answered or dismissed.');
+        }
+        $about = trim((string) $about);
+        if (mb_strlen($about) > 2000) {
+            throw new OperationException('invalid', 'Say what is unclear in at most 2000 characters.');
+        }
+        $conversation = $decision->conversation_id ? $this->factory->conversations()->whereKey($decision->conversation_id)->first() : null;
+        if (! $conversation) {
+            throw new OperationException('invalid', 'This question did not come from a conversation, so there is no one to explain it. Answer it, or dismiss it and ask in a conversation.');
+        }
+
+        $asked = Str::limit($decision->question, 160);
+        $options = $decision->options ? ' The options: '.implode(' / ', $decision->options).'.' : '';
+        $this->conversationSend($actor, $conversation, "[Automatic message: Before I answer your question {$decision->id} (\"{$asked}\"), I need to understand it.".($about !== '' ? " {$about}" : '').$options
+            .' Explain in plain words what each choice would do, with a short example of what happens after it, and which you would pick and why. Do not act on any choice yet. The question stays open, and I will answer it on its card.]');
+        $this->record($actor, 'decision.explain', "Asked for question {$decision->id} to be explained first", "decision:{$decision->id}");
+    }
+
     /** A person sets a question aside. The agent is told, and does not ask it again unless the person says so. */
     public function decisionDismiss(Actor $actor, Decision $decision): void
     {

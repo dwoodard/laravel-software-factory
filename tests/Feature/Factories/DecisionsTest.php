@@ -288,3 +288,28 @@ test('an assumption must be one of the options offered, and a question without o
         ->and($plain)->not->toHaveKey('assumed')->and($plain['message'])->toContain('end your turn')
         ->and($factory->decisions()->count())->toBe(1)->and($factory->decisions()->value('assumed'))->toBeNull();
 });
+
+test('a person not ready to decide asks the agent to explain first, and the question stays open', function () {
+    Queue::fake([ReplyToConversation::class, TellDecisionAsker::class]);
+    [$owner, $factory] = decisionFactory();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    askPerson($factory, $factory->lead(), ['question' => 'Keep the AGENTS.md ignore line?', 'options' => ['Remove the line', 'Keep it']], $conversation);
+    $decision = $factory->decisions()->first();
+
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/explain", ['about' => 'What would happen either way?'])->assertSessionHasNoErrors();
+
+    expect($decision->fresh()->status)->toBe('pending')
+        ->and($factory->events()->where('kind', 'decision.explain')->where('subject', "decision:{$decision->id}")->exists())->toBeTrue();
+    Queue::assertPushed(ReplyToConversation::class, fn (ReplyToConversation $job) => $job->conversationId === $conversation->id
+        && str_contains($job->message, "question {$decision->id}") && str_contains($job->message, 'What would happen either way?')
+        && str_contains($job->message, 'Remove the line / Keep it') && str_contains($job->message, 'Do not act on any choice yet'));
+    // It still waits on the card, so the person answers once they understand it.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingDecisions', 1));
+
+    // Only a person asks, and only while the question is open and came from a conversation.
+    expect(fn () => FactoryOperations::for($factory)->decisionExplain(Actor::agent($factory->lead()), $decision))->toThrow(OperationException::class, 'Only a person');
+    $fromRun = $factory->decisions()->create(['agent_id' => $factory->lead()->id, 'question' => 'From a run?']);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$fromRun->id}/explain")->assertSessionHasErrors('decision');
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/answer", ['answer' => 'Remove the line']);
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/decisions/{$decision->id}/explain")->assertSessionHasErrors('decision');
+});
