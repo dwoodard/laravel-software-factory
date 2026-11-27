@@ -507,6 +507,11 @@ if ($command === 'login') {
 } elseif ($command === 'init') {
     [$status, $project] = registerProject();
     echo ($status === 201 ? 'Registered new project' : 'Connected to existing project')." \"{$project['name']}\" ({$project['uuid']}).\n";
+    // Finish setup: pick (or make) the factory, then open it, so init leaves nothing to do by hand.
+    $factory = currentFactory($project, $argv, $configDir);
+    saveLocal($configDir.'/local.yaml', $factory['slug'], null);
+    echo "Using factory \"{$factory['name']}\" ({$factory['slug']}).\n";
+    exit(runSelf(array_merge(['open', '--factory='.$factory['slug']], in_array('--no-browser', $argv, true) ? ['--no-browser'] : [])));
 } elseif ($command === 'server') {
     // The servers this machine can talk to. One is active. --server=<name> on any command uses another for that command only.
     $sub = $argv[2] ?? 'list';
@@ -1208,22 +1213,8 @@ HELP;
     [, $json] = api('GET', 'projects?uuid='.$id);
     $project = $json['data'][0] ?? fail('Project is not registered on the server. Run factory init.');
 
-    $slug = null;
-    foreach (array_slice($argv, 2) as $a) {
-        if (str_starts_with($a, '--factory=')) {
-            $slug = substr($a, 10);
-        }
-    }
-    $slug ??= localFactory($configDir.'/local.yaml');
-    if (! $slug) {
-        [, $list] = api('GET', "projects/{$project['id']}/factories");
-        if (count($list['data']) !== 1) {
-            fail('Choose a factory first: factory use <slug>  (see: factory list)');
-        }
-        $slug = $list['data'][0]['slug'];
-    }
-
-    $factory = findFactory($project, $slug);
+    // Same choice as every other command: --factory, the saved one, the only one, a new one if there are none, or a prompt.
+    $factory = currentFactory($project, $argv, $configDir);
     [, $link] = api('POST', "factories/{$factory['id']}/open-link");
     echo "Opening \"{$factory['name']}\" (link works once, for {$link['expires_in']} seconds)\n{$link['url']}\n";
 
