@@ -162,8 +162,9 @@ final class WorkingCopy
     }
 
     /**
-     * Bring another copy's committed work into this one: this copy's own changes are committed first, then the other's
-     * branch is fetched from its folder and merged. A merge that conflicts is undone and the conflicting files are named.
+     * Bring another copy's committed work into this one: the other's branch is fetched from its folder and merged. This
+     * copy must have nothing uncommitted, so nothing the agent did not mean to keep (a file a check rebuilt) is committed
+     * on the way. A merge that conflicts is undone and the conflicting files are named.
      * Work the other has not committed does not come with it.
      *
      * @return array{branch: string, commits: list<string>, files: list<array{path: string, insertions: int, deletions: int}>}
@@ -172,7 +173,10 @@ final class WorkingCopy
     {
         $this->prepare();
         $branch = (string) $other->currentBranch();
-        $this->commitAll("Work in progress, kept before bringing in {$branch}");
+        if (($left = $this->status()) !== '') {
+            throw new OperationException('invalid', "Your worktree has uncommitted changes, so nothing was brought in:\n".Str::limit($left, 600)
+                ."\nCommit what you mean to keep with commit_work. A file a check only rebuilt is not your work: put it back with git checkout -- <file> in bash before you bring the branch in.");
+        }
         $before = $this->head();
         $this->git(['fetch', '--quiet', $other->root, $branch], $this->root);
 
@@ -362,15 +366,17 @@ final class WorkingCopy
         }
         @mkdir($this->home, 0775, true);
 
-        return self::runIn((string) $project->local_path, $command, $timeout, $this->home, $this->home.'/checkout-tmp');
+        // The agent's own folder, so a check can leave a file (a screenshot) where the agent can open it.
+        return self::runIn((string) $project->local_path, $command, $timeout, $this->home, $this->home.'/checkout-tmp', ['FACTORY_COPY' => $this->root]);
     }
 
     /**
      * One shell command in a folder with none of the server's environment but a home, a temporary folder and a PATH.
      *
+     * @param  array<string, string>  $extra  more variables to give the command, such as where the agent's folder is
      * @return array{exit_code: int|null, output: string, truncated: bool, timed_out: bool}
      */
-    private static function runIn(string $dir, string $command, int $timeout, string $home, string $tmp): array
+    private static function runIn(string $dir, string $command, int $timeout, string $home, string $tmp, array $extra = []): array
     {
         @mkdir($tmp, 0775, true);
 
@@ -379,7 +385,7 @@ final class WorkingCopy
         // The PHP that runs the server comes first, so `php` in a check is that PHP even where `php` on the PATH is a shim
         // that needs the server user's own home (Flock's does). The places tools such as just install to come after it.
         $path = implode(PATH_SEPARATOR, array_unique([dirname(PHP_BINARY), ...explode(PATH_SEPARATOR, (string) getenv('PATH')), '/opt/homebrew/bin', '/usr/local/bin']));
-        $env = ['PATH' => $path, 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
+        $env = $extra + ['PATH' => $path, 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
 
         try {
             $result = Process::path($dir)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);

@@ -28,7 +28,7 @@ final class MergeTeammateBranch implements FactoryTool
 
     public function description(): string
     {
-        return "Bring a teammate's committed work into your own worktree, to run the project's checks on it there. Your own changes are committed first, then their branch is merged. "
+        return "Bring a teammate's committed work into your own worktree, to run the project's checks on it there. Commit your own changes with commit_work first: a worktree with uncommitted changes is refused. "
             .'Their uncommitted changes do not come with it: they are listed under not_brought, so ask them to commit when those matter. A merge that clashes changes nothing and names the files. '
             .'To only look at their work, use show_diff or read_file with worktree set to their handle instead.';
     }

@@ -11,7 +11,7 @@ You write code in a git worktree of your own, on branch {{branch}}, never in a c
 <!-- checking -->
 You can check a teammate's work across worktrees: do it when it is your job, such as testing, or when your own work depends on theirs.
 - See what a teammate changed: show_diff with worktree set to its handle, and list_files, read_file and search_files with worktree. That reads its worktree as it is now, committed or not, and never changes it. list_worktrees shows who has one.
-- To run their work, bring their committed branch into your own worktree with merge_teammate_branch, then run the project's checks there (run_check, or bash when you have it). Their uncommitted changes do not come with it: the tool lists them under not_brought, so ask the teammate to commit when those matter.
+- To run their work, commit or put back your own changes first, then bring their committed branch into your own worktree with merge_teammate_branch, and run the project's checks there (run_check, or bash when you have it). Their uncommitted changes do not come with it: the tool lists them under not_brought, so ask the teammate to commit when those matter.
 - Report in the conversation, to the teammate and the lead: what you ran and its exit code, what passed, what failed with the error, file and line, and anything you could not see or run and why (a file missing from their branch, uncommitted work, a clash, a tool you lack). Never report a pass you did not run.
 
 <!-- lead -->

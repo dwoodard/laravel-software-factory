@@ -249,6 +249,10 @@ test('a tester reads a teammate\'s worktree as it is, brings in its committed br
         ->and(json_encode(callTool('read_file', $tester, ['path' => 'draft.txt', 'worktree' => 'developer'])))->toContain('not yet')
         ->and(json_encode(callTool('list_files', $tester, ['worktree' => 'developer'])))->toContain('routes');
 
+    // Uncommitted work is not brought along by accident: the tester commits what it means to keep first.
+    expect(callTool('merge_teammate_branch', $tester, ['member' => 'developer'])['error'])->toContain('uncommitted changes')
+        ->and(gitIn(WorkingCopy::forAgent($tester)->root, 'log', '--oneline'))->not->toContain('Brand route');
+    callTool('commit_work', $tester, ['message' => 'test: brand']);
     $merged = callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
     $mine = WorkingCopy::forAgent($tester)->root;
 
@@ -256,7 +260,7 @@ test('a tester reads a teammate\'s worktree as it is, brings in its committed br
         ->and($merged['commits'])->toHaveCount(1)->and($merged['commits'][0])->toContain('Brand route')
         ->and($merged['not_brought'])->toBe(['draft.txt'])
         ->and(file_exists("{$mine}/routes/brand.php"))->toBeTrue()->and(file_exists("{$mine}/draft.txt"))->toBeFalse()
-        // The tester's own test was kept, committed on its branch before the merge.
+        // The tester's own test was kept, as it committed it.
         ->and(file_exists("{$mine}/tests/BrandTest.php"))->toBeTrue()->and(gitIn($mine, 'status', '--porcelain'))->toBe('')
         // The developer's worktree and the person's checkout are as they were.
         ->and(file_get_contents(WorkingCopy::forAgent($dev)->root.'/draft.txt'))->toBe("not yet\n")
@@ -274,13 +278,14 @@ test('a clash changes nothing, and reading or merging is refused without the har
     callTool('write_file', $dev, ['path' => 'README.md', 'content' => "dev\n"]);
     WorkingCopy::forAgent($dev)->commitAll('Dev readme');
     callTool('write_file', $tester, ['path' => 'README.md', 'content' => "tester\n"]);
+    callTool('commit_work', $tester, ['message' => 'Tester readme']);
     $before = WorkingCopy::forAgent($tester)->head();
 
     $clash = callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
     expect($clash['error'])->toContain('does not merge cleanly')->toContain('README.md')
         ->and(file_get_contents(WorkingCopy::forAgent($tester)->root.'/README.md'))->toBe("tester\n")
         ->and(gitIn(WorkingCopy::forAgent($tester)->root, 'status', '--porcelain'))->toBe('')
-        ->and(WorkingCopy::forAgent($tester)->head())->not->toBe($before); // only its own work was committed
+        ->and(WorkingCopy::forAgent($tester)->head())->toBe($before);
 
     expect(callTool('read_file', $plain, ['path' => 'README.md', 'worktree' => 'developer'])['error'])->toContain('Worktrees harness')
         ->and(callTool('show_diff', $tester, ['worktree' => 'nobody'])['error'])->toContain('No teammate')
@@ -419,12 +424,12 @@ test('a check the owner marks checkout: runs in their checkout with its .env, an
     putenv('FACTORY_SERVER_SECRET=hunter2');
     FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), [
         'where' => 'pwd',
-        'deploy' => 'checkout: pwd && grep ROKU_IP .env && echo "server=[$FACTORY_SERVER_SECRET]"',
+        'deploy' => 'checkout: pwd && grep ROKU_IP .env && echo "server=[$FACTORY_SERVER_SECRET]" && echo "copy=[$FACTORY_COPY]"',
     ]);
 
     $here = callTool('run_check', $dev, ['name' => 'deploy']);
     expect($here['exit_code'])->toBe(0)->and($here['output'])->toContain((string) realpath($checkout))->toContain('ROKU_IP=192.168.68.2')
-        ->and($here['output'])->toContain('server=[]')
+        ->and($here['output'])->toContain('server=[]')->toContain('copy=['.WorkingCopy::forAgent($dev)->root.']')
         ->and($factory->events()->where('kind', 'check.ran')->latest('id')->value('summary'))->toContain('in the checkout');
     expect(callTool('run_check', $dev, ['name' => 'where'])['output'])->toContain((string) realpath(WorkingCopy::forAgent($dev)->root));
     putenv('FACTORY_SERVER_SECRET');
