@@ -391,6 +391,25 @@ class FactoryController extends Controller
         return $shown === null ? null : ['author' => $shown['subagent'] ? $shown['author'] : 'You'] + $shown;
     }
 
+    /**
+     * Who made a work item and where, for its header: the agent or person from the log, and the team conversation it
+     * came out of, or the one-to-one conversation's title when it came from one.
+     *
+     * @return array{by: string|null, room: array{ref: string, title: string}|null, conversation_title: string|null}
+     */
+    private static function origin(WorkItem $item): array
+    {
+        $actor = FactoryEvent::query()->where('factory_id', $item->factory_id)->where('kind', 'work-item.created')->where('subject', "work-item:{$item->id}")->orderBy('id')->value('actor');
+        $room = $item->conversation_id ? DB::table('factory_room_members')->join('factory_rooms', 'factory_rooms.id', '=', 'factory_room_members.room_id')
+            ->where('factory_room_members.conversation_id', $item->conversation_id)->where('factory_rooms.factory_id', $item->factory_id)->first(['factory_rooms.number', 'factory_rooms.title']) : null;
+
+        return [
+            'by' => $actor ? Str::after((string) $actor, 'agent:') : null,
+            'room' => $room ? ['ref' => "C-{$room->number}", 'title' => (string) $room->title] : null,
+            'conversation_title' => $item->conversation_id && ! $room ? Conversation::query()->whereKey($item->conversation_id)->value('title') : null,
+        ];
+    }
+
     /** The owner opening a work item whose change waits for them starts their review. */
     private static function opened(ChangeSet $set): ChangeSet
     {
@@ -417,6 +436,7 @@ class FactoryController extends Controller
             'status' => $item->status,
             'conversation_id' => $item->conversation_id,
             'created_at' => $item->created_at?->toIso8601String(),
+            'origin' => self::origin($item),
             'spec' => [
                 'status' => $item->spec_status, 'goal' => $item->goal, 'scope' => $item->scope, 'approved_by' => $item->specApprovedBy?->name, 'source' => $item->source,
                 'drafted_by' => $item->spec_drafted_by, 'sent_back_at' => $item->spec_sent_back_at?->toIso8601String(),

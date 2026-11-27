@@ -207,16 +207,35 @@ const duration = (seconds: number) =>
     seconds < 60
         ? `${seconds} sec`
         : `${Math.floor(seconds / 60)} min ${seconds % 60} sec`;
-// Where a work item came from, in a few words above its title.
-const sourceLabel = computed(
-    () =>
-        ({
+// Where a work item came from, in a few words above its title: who made it, and how when no one is named.
+const sourceLabel = computed(() => {
+    const by = props.item?.origin?.by;
+    const source = props.item?.spec?.source ?? '';
+    if (by && source !== 'cron')
+        return `${source === 'agent' ? 'Created' : 'Asked'} by ${by}${source === 'cli' ? ' from the CLI' : ''}`;
+
+    return (
+        {
             person: 'Asked in the client',
             cli: 'Asked from the CLI',
             agent: 'Created by an agent',
             cron: 'From a scheduled job',
-        })[props.item?.spec?.source ?? ''] ?? null,
-);
+        }[source] ?? null
+    );
+});
+// The conversation it came out of: the team conversation when there is one, so the link opens where everyone said it.
+const originLink = computed(() => {
+    const item = props.item;
+    if (!item?.conversation_id) return null;
+    const room = item.origin?.room;
+
+    return room
+        ? { href: `${props.base}?open=${room.ref}&item=${item.id}`, label: `${room.ref} ${room.title}` }
+        : {
+              href: `${props.base}?conversation=${item.conversation_id}&item=${item.id}`,
+              label: item.origin?.conversation_title ?? 'a conversation',
+          };
+});
 const time = (value: string | null) =>
     value ? new Date(value).toLocaleString() : '';
 </script>
@@ -334,13 +353,17 @@ const time = (value: string | null) =>
                                 : `${ago(item.created_at)} ago`
                         }}
                     </span>
-                    <Link
-                        v-if="item.conversation_id"
-                        :href="`${base}?conversation=${item.conversation_id}&item=${item.id}`"
-                        class="ml-2 text-xs text-muted-foreground underline"
+                    <span
+                        v-if="originLink"
+                        class="ml-2 text-xs text-muted-foreground"
+                        >in
+                        <Link
+                            :href="originLink.href"
+                            class="underline hover:text-foreground"
+                            data-testid="item-origin"
+                            >{{ originLink.label }}</Link
+                        ></span
                     >
-                        from conversation
-                    </Link>
                 </div>
                 <div class="flex gap-2">
                     <Button v-if="canManage" variant="ghost" @click="removeItem"

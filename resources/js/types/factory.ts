@@ -318,6 +318,12 @@ export type SelectedItem = {
     status: string;
     conversation_id: string | null;
     created_at: string | null;
+    /** Who made it and the conversation it came out of. */
+    origin: {
+        by: string | null;
+        room: { ref: string; title: string } | null;
+        conversation_title: string | null;
+    };
     spec: SpecView;
     changeSet: ChangeSetView | null;
     runs: RunView[];
