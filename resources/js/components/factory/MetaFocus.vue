@@ -397,9 +397,9 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
 
             <div v-else class="space-y-3 text-sm">
                 <p class="text-muted-foreground">
-                    What changed in {{ blueprint.name }}, newest first. Changes
-                    that take code are built by the builder factory and land
-                    here when a person accepts them.
+                    What changed in {{ blueprint.name }}, newest first. The
+                    keeper writes changes that take code; they land here after
+                    your one yes and your pull.
                 </p>
 
                 <article
@@ -472,6 +472,78 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                         :decision="t.decision"
                         :can-manage="canManage"
                     />
+                    <div
+                        v-if="t.code"
+                        class="mt-3 rounded-md border"
+                        data-testid="template-change-code"
+                    >
+                        <p
+                            class="flex flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground"
+                        >
+                            <span
+                                >FILES {{ t.code.files_changed }} ·
+                                <span class="text-green-600"
+                                    >+{{ t.code.insertions }}</span
+                                >
+                                <span class="text-red-600"
+                                    >−{{ t.code.deletions }}</span
+                                ></span
+                            >
+                            <span v-if="t.code.commit" class="font-mono"
+                                >commit {{ t.code.commit }}</span
+                            >
+                            <span
+                                v-for="k in t.code.checks"
+                                :key="k.check"
+                                :class="
+                                    k.passed ? 'text-green-600' : 'text-red-600'
+                                "
+                                >{{ k.passed ? '✓' : '✗' }} {{ k.check }}</span
+                            >
+                        </p>
+                        <details
+                            v-for="f in t.code.files"
+                            :key="f.path"
+                            class="group border-b last:border-b-0"
+                        >
+                            <summary
+                                class="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 font-mono text-xs [&::-webkit-details-marker]:hidden"
+                            >
+                                <span class="truncate">{{ f.path }}</span>
+                                <span
+                                    ><span class="text-green-600"
+                                        >+{{ f.insertions }}</span
+                                    >
+                                    <span class="text-red-600"
+                                        >−{{ f.deletions }}</span
+                                    ></span
+                                >
+                            </summary>
+                            <pre
+                                class="max-h-80 overflow-auto bg-muted/40 px-3 py-2 text-[11px] leading-snug"
+                            ><span
+                                v-for="(line, n) in f.diff.split('\n')"
+                                :key="n"
+                                class="block"
+                                :class="
+                                    line.startsWith('+') &&
+                                    !line.startsWith('+++')
+                                        ? 'bg-green-500/10 text-green-700 dark:text-green-400'
+                                        : line.startsWith('-') &&
+                                            !line.startsWith('---')
+                                          ? 'bg-red-500/10 text-red-700 dark:text-red-400'
+                                          : ''
+                                "
+                                >{{ line }}</span
+                            ></pre>
+                        </details>
+                        <p
+                            v-if="t.code.pull"
+                            class="px-3 py-1.5 font-mono text-xs"
+                        >
+                            {{ t.code.pull }}
+                        </p>
+                    </div>
                     <p class="mt-2 text-xs text-muted-foreground">
                         Tools: {{ t.tools.join(', ')
                         }}<template v-if="t.agents">

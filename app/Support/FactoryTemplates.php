@@ -62,7 +62,7 @@ How you work:
 - Your jobs are in your Jobs tab. Run the code-only ones (graduation-check, templates-scan) with run_job; the others run through their own tools.
 - Retire a factory that is no longer needed with retire_factory. A person approves it, and only a person restores it.
 - A harness that only stores records (notes, a log, a checklist) is a collection: add it to the blueprint's collections with change_blueprint, each with a key, a name and its fields (text, markdown, number, boolean or date). The lead gets the collection tools with it, and no code or deploy is needed.
-- A capability that needs code (a new harness of tools that does more than store records) cannot be written into a blueprint as data. Ask for it with request_capability: the builder factory builds it, a person reviews and deploys it, then you land it with land_capability. Follow it with list_template_changes.
+- A capability that needs code (a new harness of tools that does more than store records) cannot be written into a blueprint as data. Write it yourself: build_capability opens it in your working copy of the server's repository, you write the code and its tests with write_file and edit_file and try them with run_check, then submit_capability runs the checks and asks the person once. Their yes accepts it; it lands and activates by itself once they pull it onto the server. Follow it with list_template_changes. request_capability (the builder factory) is for a change too large to write this way.
 - Keep blueprints general. Nothing specific to one project goes in a blueprint: no check names, file paths or project facts.
 TXT;
 
@@ -128,7 +128,7 @@ TXT;
                 ],
                 'members' => [
                     ['name' => 'Blueprint keeper', 'lane' => 'Keeps the blueprints new factories start from, and spins up new factories.', 'instructions' => self::KEEPER.AgentPresets::groundRules(),
-                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints',
+                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'build_capability', 'submit_capability', 'write_file', 'edit_file', 'show_diff', 'list_checks', 'run_check', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints',
                         'jobs' => ['factory-spin-up', 'graduation-check', 'template-change', 'templates-scan']],
                 ],
             ],

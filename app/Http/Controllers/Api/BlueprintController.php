@@ -12,7 +12,9 @@ use App\Operations\TemplateChanges;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * The server's blueprints through the API, for the CLI. Anyone who can see the meta-factory reads them; only its project's
@@ -105,6 +107,18 @@ class BlueprintController extends Controller
         $reason = $request->validate(['reason' => ['nullable', 'string', 'max:500']])['reason'] ?? null;
 
         return $this->act(fn () => TemplateChanges::for($meta)->present(TemplateChanges::for($meta)->abandon(Actor::human($request->user()), $change, $reason)));
+    }
+
+    /** An accepted direct template change's patch, for `factory blueprints pull`: what the person takes onto the server. */
+    public function patch(int $change): Response
+    {
+        $meta = $this->meta();
+        Gate::authorize('update', $meta);
+        $c = TemplateChanges::for($meta)->find($change);
+        abort_unless($c->isDirect() && in_array($c->status, ['accepted', 'landed', 'activated'], true), 422, "CH-{$c->id} is {$c->status}. Only an accepted change the keeper wrote is pulled.");
+        abort_unless($c->patch_path && Storage::disk('local')->exists($c->patch_path), 404, 'This change has no patch.');
+
+        return response((string) Storage::disk('local')->get($c->patch_path), 200, ['Content-Type' => 'text/x-patch; charset=utf-8']);
     }
 
     private function meta(): FactoryInstance

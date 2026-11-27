@@ -672,6 +672,23 @@ export type TemplateChangeView = {
     next: string | null;
     steps: { step: string; at: string; by: string; note: string | null }[];
     at: string | null;
+    /** builder: built by the builder factory. direct: written by the keeper, one yes. */
+    mode: 'builder' | 'direct';
+    /** A direct change's code once submitted: its files with their diffs, and the checks it ran. */
+    code: {
+        commit: string | null;
+        files_changed: number;
+        insertions: number;
+        deletions: number;
+        files: {
+            path: string;
+            insertions: number;
+            deletions: number;
+            diff: string;
+        }[];
+        checks: { check: string; passed: boolean; exit_code: number | null }[];
+        pull: string | null;
+    } | null;
 };
 
 /** One of an agent's jobs, as its Jobs tab lists it. */

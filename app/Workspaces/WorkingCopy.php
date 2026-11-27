@@ -296,6 +296,29 @@ final class WorkingCopy
         return $this->head();
     }
 
+    /**
+     * Put the copy back to a commit, dropping everything after it, committed or not. For a change a person turned down or
+     * stopped, so the next one does not start on top of it. Only ever a commit this copy already has.
+     */
+    public function resetTo(string $commit): void
+    {
+        if (! preg_match('/\A[0-9a-f]{40}\z/', $commit)) {
+            throw new OperationException('invalid', 'Not a commit.');
+        }
+        $this->git(['reset', '-q', '--hard', $commit], $this->root);
+        $this->git(['clean', '-q', '-fd'], $this->root);
+    }
+
+    /**
+     * The files changed since a base, committed or not, each with its line counts.
+     *
+     * @return list<array{path: string, insertions: int, deletions: int}>
+     */
+    public function filesSince(string $base): array
+    {
+        return $this->changedFiles($base);
+    }
+
     /** The commits since a base as one mailbox patch, which `git am` applies. */
     public function patch(string $base): string
     {

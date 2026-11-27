@@ -74,6 +74,7 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::post('projects/{project}/spin-up', [BlueprintController::class, 'spinUp']);
     Route::get('template-changes', [BlueprintController::class, 'changes']);
     Route::post('template-changes/{change}/abandon', [BlueprintController::class, 'abandon'])->whereNumber('change');
+    Route::get('template-changes/{change}/patch', [BlueprintController::class, 'patch'])->whereNumber('change');
     Route::put('meta/builder', [BlueprintController::class, 'builder']);
     Route::apiResource('tools', ToolDefinitionController::class);
 });

@@ -28,7 +28,7 @@ final class RequestCapability implements FactoryTool
 
     public function description(): string
     {
-        return 'Start a template change: a capability a blueprint needs that takes code, such as a new harness of tools. Name the new tools (snake_case, not existing ones) and the blueprint agents that should get them (Lead or a member\'s name; all when left out). The builder factory gets a work item and its lead drafts the spec; a person approves the spec, the change is built and reviewed, and once a person accepts and deploys it you land it with land_capability. For tools that exist already, or a harness that only stores records (a collection, such as notes), use change_blueprint instead.';
+        return 'Hand a template change to the builder factory: a capability that takes code and is too large to write yourself with build_capability, which is the usual way. Name the new tools (snake_case, not existing ones) and the blueprint agents that should get them (Lead or a member\'s name; all when left out). The builder factory gets a work item and its lead drafts the spec; a person approves the spec, the change is built and reviewed, and once a person accepts and deploys it you land it with land_capability. For tools that exist already, or a harness that only stores records (a collection, such as notes), use change_blueprint instead.';
     }
 
     public function readOnly(): bool

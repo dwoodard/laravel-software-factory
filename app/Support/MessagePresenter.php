@@ -330,6 +330,8 @@ final class MessagePresenter
             'factory_registry' => $plural($n('blueprints'), 'blueprint').', '.$plural($n('factories'), 'factory').', '.((int) data_get($r, 'waiting_on_person.approvals') + (int) data_get($r, 'waiting_on_person.decisions') + (int) data_get($r, 'waiting_on_person.drafts')).' waiting on you',
             'request_capability' => 'template change '.data_get($r, 'template_change.id').' requested: '.data_get($r, 'template_change.title'),
             'list_template_changes' => $plural($n('template_changes'), 'template change'),
+            'build_capability' => 'opened template change '.data_get($r, 'template_change.id').': '.data_get($r, 'template_change.title'),
+            'submit_capability' => 'checks passed, asked the person about template change '.data_get($r, 'template_change.id'),
             'land_capability' => 'landed as '.data_get($r, 'template_change.blueprint').' v'.data_get($r, 'template_change.blueprint_version'),
             'run_job' => $s('summary'),
             'team_withdraw' => 'withdrew '.$s('withdrawn'),

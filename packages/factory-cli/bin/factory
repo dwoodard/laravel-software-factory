@@ -1293,6 +1293,34 @@ HELP;
         echo ($r['data']['builder'] ? "Template changes are built by {$r['data']['builder']['name']}." : 'No factory builds template changes now.')."\n";
         exit(0);
     }
+    if ($sub === 'pull') {
+        // An accepted change the keeper wrote: its patch, applied with git am --3way onto a new branch in this checkout.
+        $id = $argv[3] ?? '';
+        ctype_digit($id) || fail('Usage: factory blueprints pull <template change id>');
+        $root = getcwd();
+        is_dir($root.'/.git') || fail('Run this in the server\'s git checkout.');
+        $git = fn (array $args): array => [exec('git -C '.escapeshellarg($root).' '.implode(' ', array_map('escapeshellarg', $args)).' 2>&1', $out, $code), $out, $code];
+        [, $dirty] = $git(['status', '--porcelain', '--untracked-files=no']);
+        $dirty === [] || fail('This checkout has uncommitted changes. Commit or stash them first, so the change lands on a clean branch.');
+        $branch = "factory/ch-{$id}";
+        [, , $exists] = $git(['rev-parse', '--verify', '--quiet', $branch]);
+        $exists === 0 && fail("Branch {$branch} already exists. Delete it or pull onto it by hand.");
+        $patch = tempnam(sys_get_temp_dir(), 'factory-patch-');
+        file_put_contents($patch, apiText("template-changes/{$id}/patch"));
+        [, $current] = $git(['rev-parse', '--abbrev-ref', 'HEAD']);
+        [, $out, $code] = $git(['checkout', '-q', '-b', $branch]);
+        $code === 0 || fail(implode("\n", $out));
+        [, $out, $code] = $git(['am', '--3way', '-q', $patch]);
+        @unlink($patch);
+        if ($code !== 0) {
+            $git(['am', '--abort']);
+            $git(['checkout', '-q', $current[0] ?? '-']);
+            $git(['branch', '-D', $branch]);
+            fail("The change did not apply cleanly:\n".implode("\n", $out)."\nNothing was changed: you are back on ".($current[0] ?? 'your branch').", and {$branch} was removed.");
+        }
+        echo "Applied CH-{$id} onto branch {$branch}. Review it, merge it, run its migrations and restart Horizon. It lands and activates in its blueprint by itself once its tools are on the server.\n";
+        exit(0);
+    }
     if ($sub === 'abandon') {
         $id = $argv[3] ?? '';
         ctype_digit($id) || fail('Usage: factory blueprints abandon <template change id> [--reason="..."]');
@@ -1300,7 +1328,7 @@ HELP;
         echo "CH-{$r['data']['id']} {$r['data']['title']} is abandoned.\n";
         exit(0);
     }
-    fail('Usage: factory blueprints [list | show <key> [<version>] | activate <key> <version> | retire <key> <version> | upgrade <factory id> | changes | builder <factory id>|none | abandon <id>]');
+    fail('Usage: factory blueprints [list | show <key> [<version>] | activate <key> <version> | retire <key> <version> | upgrade <factory id> | changes | builder <factory id>|none | pull <id> | abandon <id>]');
 } elseif ($command === 'spin-up') {
     // Spin up an empty factory here, in this repo's project, from a blueprint the meta-factory keeps. Running it is your yes.
     $words = array_values(array_filter(array_slice($argv, 2), fn ($a) => ! str_starts_with($a, '--')));
@@ -1330,5 +1358,5 @@ HELP;
     echo "{$r['data']['name']} is {$r['data']['stage']}.\n";
     exit(0);
 } else {
-    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade|changes|builder|abandon] | spin-up <blueprint> [\"name\"] | live|retire|restore <factory id> | open\n";
+    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade|changes|builder|pull|abandon] | spin-up <blueprint> [\"name\"] | live|retire|restore <factory id> | open\n";
 }

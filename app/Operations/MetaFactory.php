@@ -337,6 +337,9 @@ final class MetaFactory
             $from = (int) data_get($c, 'after.source.template_change', 0);
             $change = $from ? TemplateChange::query()->with('workItem')->find($from) : null;
             $set = $change?->workItem ? ChangeSet::query()->where('work_item_id', $change->work_item_id)->where('status', 'accepted')->latest('id')->first() : null;
+            // A direct change keeps its own commit and patch, as a change set does.
+            $set ??= $change?->isDirect() ? new ChangeSet(['commit' => $change->commit, 'patch_path' => $change->patch_path, 'files' => $change->files, 'files_changed' => count($change->files ?? []),
+                'insertions' => array_sum(array_column($change->files ?? [], 'insertions')), 'deletions' => array_sum(array_column($change->files ?? [], 'deletions'))]) : null;
 
             return $c + [
                 // What a clone or a seed means, so the first entry explains where the blueprint came from.
@@ -352,7 +355,7 @@ final class MetaFactory
                 },
                 'harness' => $change ? ['id' => $change->id, 'title' => $change->title, 'goal' => $change->goal, 'tools' => $change->tools, 'agents' => $change->agents,
                     'commit' => $set?->commit ? substr((string) $set->commit, 0, 7) : null, 'files_changed' => $set?->files_changed, 'insertions' => $set?->insertions, 'deletions' => $set?->deletions,
-                    'files' => $set ? self::patchFiles($set) : [], 'review' => $set && $change->builder ? "/factories/{$change->builder->uuid}?item={$set->work_item_id}" : null] : null,
+                    'files' => $set ? self::patchFiles($set->patch_path, $set->files ?? []) : [], 'review' => $set && $change->builder ? "/factories/{$change->builder->uuid}?item={$set->work_item_id}" : null] : null,
             ];
         }, Blueprints::changes($key, 50));
     }
@@ -366,11 +369,12 @@ final class MetaFactory
      * An accepted change's files, each with what changed in it, from its stored patch: the changelog opens each file to
      * its own diff. A long diff is cut and says so; the whole patch stays with the change set.
      *
+     * @param  list<array{path: string, insertions: int, deletions: int}>  $changed
      * @return list<array{path: string, insertions: int, deletions: int, diff: string}>
      */
-    private static function patchFiles(ChangeSet $set): array
+    public static function patchFiles(?string $patchPath, array $changed): array
     {
-        $patch = $set->patch_path && Storage::disk('local')->exists($set->patch_path) ? (string) Storage::disk('local')->get($set->patch_path) : '';
+        $patch = $patchPath && Storage::disk('local')->exists($patchPath) ? (string) Storage::disk('local')->get($patchPath) : '';
         $parts = [];
         foreach (preg_split('/^(?=diff --git )/m', $patch) ?: [] as $part) {
             if (preg_match('#^diff --git a/(\S+) b/(\S+)#', $part, $m)) {
@@ -380,7 +384,7 @@ final class MetaFactory
 
         $budget = self::PATCH_CHARS;
         $files = [];
-        foreach ($set->files ?? [] as $f) {
+        foreach ($changed as $f) {
             $diff = (string) ($parts[$f['path']] ?? '');
             $cut = mb_substr($diff, 0, max(0, min(self::FILE_DIFF_CHARS, $budget)));
             $budget -= mb_strlen($cut);

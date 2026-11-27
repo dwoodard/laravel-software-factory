@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property list<string> $tools
  * @property list<string>|null $agents
  * @property list<array{step: string, at: string, by: string, note: string|null}>|null $steps
+ * @property list<array{path: string, insertions: int, deletions: int}>|null $files
+ * @property list<array{check: string, command: string, exit_code: int|null, timed_out: bool, output: string}>|null $checks
  */
 final class TemplateChange extends Model
 {
@@ -26,7 +28,7 @@ final class TemplateChange extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['tools' => 'array', 'agents' => 'array', 'steps' => 'array', 'blueprint_version' => 'integer'];
+        return ['tools' => 'array', 'agents' => 'array', 'steps' => 'array', 'files' => 'array', 'checks' => 'array', 'blueprint_version' => 'integer'];
     }
 
     /** @return BelongsTo<WorkItem, $this> */
@@ -39,6 +41,12 @@ final class TemplateChange extends Model
     public function builder(): BelongsTo
     {
         return $this->belongsTo(FactoryInstance::class, 'builder_factory_id');
+    }
+
+    /** The keeper writes the code itself, in the meta-factory's copy, and a person's one yes accepts it. */
+    public function isDirect(): bool
+    {
+        return $this->mode === 'direct';
     }
 
     /** Add a step to the job's record. */
