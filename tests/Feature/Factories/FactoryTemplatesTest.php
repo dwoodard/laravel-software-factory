@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
 use App\Operations\OperationException;
+use App\Support\Blueprints;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -93,4 +94,21 @@ test('a factory that already has a team cannot take a template', function () {
     $ops->teamAdd(Actor::human($owner), ['name' => 'Docs', 'lane' => 'Writes the docs.']);
 
     expect(fn () => $ops->templateApply(Actor::human($owner), 'dev-team'))->toThrow(OperationException::class, 'already has a team');
+});
+
+test('a lead keeps the reading tools its blueprint names, and steps back from the rest when its first member joins', function () {
+    $owner = User::factory()->create();
+    $project = grant(Project::factory()->create(), $owner);
+    $named = Blueprints::active('dev-team');
+    $named->update(['body' => ['lead_tools' => ['list_worktrees', 'read_file', 'list_files', 'search_files']] + $named->body]);
+
+    $this->actingAs($owner)->post("/projects/{$project->id}/factories", ['name' => 'reads', 'template' => 'dev-team'])->assertSessionHasNoErrors();
+    $lead = FactoryInstance::query()->where('name', 'reads')->firstOrFail()->lead();
+    expect(toolsOn($lead))->toContain('read_file', 'list_files', 'search_files', 'list_worktrees')
+        // What the blueprint did not name still goes when the team gets members.
+        ->not->toContain('delegate_task', 'get_subagent_run');
+
+    $named->update(['body' => array_diff_key($named->body, ['lead_tools' => 1])]);
+    $this->actingAs($owner)->post("/projects/{$project->id}/factories", ['name' => 'plain', 'template' => 'dev-team'])->assertSessionHasNoErrors();
+    expect(toolsOn(FactoryInstance::query()->where('name', 'plain')->firstOrFail()->lead()))->not->toContain('read_file', 'list_files', 'search_files');
 });

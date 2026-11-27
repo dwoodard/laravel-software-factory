@@ -1227,14 +1227,6 @@ final class FactoryOperations
         $why = "Started from the {$template['name']} template";
         $lead && $this->agentSettingsUpdate($actor, $lead, $runs + (isset($template['lead_instructions']) ? ['instructions' => $template['lead_instructions']] : []) + ['reason' => $why]);
         $lead && isset($template['lead_duty']) && $this->agentDutySet($actor, $lead, $template['lead_duty'], $why);
-        if ($lead && filled($template['lead_tools'] ?? null)) {
-            $before = $lead->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
-            $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', $template['lead_tools'])->pluck('id');
-            $lead->tools()->syncWithoutDetaching($ids->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
-            $after = $lead->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
-            $before !== $after && $this->recordChange($actor, 'tools', "agent:{$lead->id}", ['enabled' => $before], ['enabled' => $after], $why);
-        }
-
         $lead && isset($template['lead_list']) && $this->agentListSet($actor, $lead, $template['lead_list']);
         $lead && filled($template['lead_harnesses_off'] ?? null) && $this->agentHarnessesOff($actor, $lead, $template['lead_harnesses_off'], $template['lead_tools'] ?? [], $why);
         filled($template['collections'] ?? null) && Collections::for($this->factory)->apply($actor, $template['collections'], $why);
@@ -1248,6 +1240,16 @@ final class FactoryOperations
             isset($spec['jobs']) && $this->agentJobsSet($actor, $member, $spec['jobs']);
             filled($spec['harnesses_off'] ?? null) && $this->agentHarnessesOff($actor, $member, $spec['harnesses_off'], $spec['tools'] ?? [], $why);
             $members[] = $member;
+        }
+
+        // The lead's own tools from the blueprint go on after the members joined: the first member makes the lead step back
+        // from its reading tools, and a blueprint that names one of them for its lead means it to keep it.
+        if ($lead && filled($template['lead_tools'] ?? null)) {
+            $before = $lead->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+            $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', $template['lead_tools'])->pluck('id');
+            $lead->tools()->syncWithoutDetaching($ids->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
+            $after = $lead->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
+            $before !== $after && $this->recordChange($actor, 'tools', "agent:{$lead->id}", ['enabled' => $before], ['enabled' => $after], $why);
         }
 
         // Which blueprint version it started from, so its owner can propose a backport and a person can see what it missed since.
