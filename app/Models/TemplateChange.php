@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 final class TemplateChange extends Model
 {
     /** The job's steps in order, and the statuses that mean each is done. */
-    public const STEPS = ['draft', 'build', 'review', 'land', 'activate'];
+    public const STEPS = ['draft', 'build', 'review', 'ask', 'land', 'activate'];
 
     public const OPEN = ['requested', 'building', 'in_review', 'accepted', 'landed'];
 

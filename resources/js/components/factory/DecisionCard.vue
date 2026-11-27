@@ -33,18 +33,37 @@ const send = (path: 'answer' | 'dismiss', data: Record<string, string> = {}) =>
         :data-testid="`decision-${decision.id}`"
     >
         <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-muted-foreground"
-                >Question from {{ decision.asked_by ?? 'an agent' }}</span
+            <span class="flex items-center gap-2 text-xs text-muted-foreground"
+                ><span
+                    class="rounded bg-amber-500/20 px-1.5 py-0.5 font-medium tracking-wide whitespace-nowrap text-amber-700 uppercase dark:text-amber-400"
+                    >Decision for you</span
+                >from {{ decision.asked_by ?? 'an agent' }}</span
             >
-            <Badge variant="secondary">{{ decision.status }}</Badge>
+            <span
+                class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"
+            >
+                <span
+                    v-if="
+                        decision.status === 'pending' &&
+                        decision.options.join() === 'Yes,No'
+                    "
+                    class="whitespace-nowrap"
+                    >Yes or no</span
+                >
+                <Badge variant="secondary">{{
+                    decision.status === 'pending'
+                        ? 'waits on you'
+                        : decision.status
+                }}</Badge>
+            </span>
         </div>
         <p class="mt-1 font-medium">{{ decision.question }}</p>
         <p
             v-if="decision.assumed && decision.status === 'pending'"
             class="mt-1 text-xs text-muted-foreground"
         >
-            Going ahead with "{{ decision.assumed }}" until you answer.
-            Answer only to change it.
+            Going ahead with "{{ decision.assumed }}" until you answer. Answer
+            only to change it.
         </p>
         <p
             v-if="decision.status === 'answered'"

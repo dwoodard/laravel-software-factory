@@ -625,7 +625,13 @@ export type TemplateChangeView = {
     tools: string[];
     agents: string[] | null;
     status: string;
-    step: 'draft' | 'build' | 'review' | 'land' | 'activate';
+    step: 'draft' | 'build' | 'review' | 'ask' | 'land' | 'activate';
+    /** Where it is on the human-near-the-loop strip. */
+    stage: 'detected' | 'drafted' | 'built' | 'asked' | 'approved' | 'promoted';
+    /** The next move is the person's. */
+    waits_on_you: boolean;
+    /** The question that gates landing it, when the keeper asked. */
+    decision: DecisionView | null;
     blueprint_version: number | null;
     requested_by: string;
     builder: { name: string; uuid: string } | null;
@@ -657,6 +663,7 @@ export type BlueprintLogEntry = BlueprintChangeView & {
     heading: string;
     explains: string | null;
     harness: {
+        id: number;
         title: string;
         goal: string;
         tools: string[];
@@ -665,6 +672,14 @@ export type BlueprintLogEntry = BlueprintChangeView & {
         files_changed: number | null;
         insertions: number | null;
         deletions: number | null;
+        files: {
+            path: string;
+            insertions: number;
+            deletions: number;
+            diff: string;
+        }[];
+        /** The work item in the builder, where the whole change is reviewed. */
+        review: string | null;
     } | null;
 };
 

@@ -3,6 +3,7 @@
 namespace App\Tools\Platform\Meta;
 
 use App\Operations\Actor;
+use App\Operations\ApprovalWaiting;
 use App\Operations\TemplateChanges;
 use App\Tools\FactoryTool;
 use App\Tools\ToolContext;
@@ -28,7 +29,7 @@ final class LandCapability implements FactoryTool
 
     public function description(): string
     {
-        return 'Land an accepted template change once its tools are on this server: it drafts the next version of its blueprint with the tools on for the agents it names. A person activates that version. Refused while the change is not accepted, or its tools are not deployed yet.';
+        return 'Land an accepted template change once its tools are on this server. The first call asks the person to approve landing it and stops: wait for their answer. When they say yes, call it again: it drafts the next version of its blueprint with the tools on for the agents it names, and a person activates that version. Refused while the change is not accepted, its tools are not deployed, or the question waits.';
     }
 
     public function readOnly(): bool
@@ -59,7 +60,11 @@ final class LandCapability implements FactoryTool
         }
 
         $ops = TemplateChanges::for($context->factory);
-        $change = $ops->land(Actor::agent($context->agent), (int) $input['id'], $input['reason'] ?? null);
+        try {
+            $change = $ops->land(Actor::agent($context->agent), (int) $input['id'], $input['reason'] ?? null, $context->conversation);
+        } catch (ApprovalWaiting $e) {
+            return ['status' => 'waiting', 'decision_id' => $e->decisionId, 'message' => $e->getMessage().' End your turn now; the answer arrives as a message.'];
+        }
 
         return ['template_change' => $ops->present($change), 'message' => "Landed as {$change->blueprint_key} v{$change->blueprint_version}, a draft. A person activates it."];
     }

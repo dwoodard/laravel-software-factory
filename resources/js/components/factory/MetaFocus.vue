@@ -2,6 +2,7 @@
 import { Link, router } from '@inertiajs/vue3';
 import { ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
+import DecisionCard from '@/components/factory/DecisionCard.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/composables/useConfirm';
@@ -54,12 +55,20 @@ const upgrade = async (uuid: string, name: string, version: number) => {
             done(`${name} upgraded.`),
         );
 };
-// The template-change job's steps, and which of them a change has done.
-const steps = ['draft', 'build', 'review', 'land', 'activate'] as const;
-const stepDone = (t: TemplateChangeView, step: string) =>
-    t.status === 'activated' ||
-    steps.indexOf(step as (typeof steps)[number]) <
-        steps.indexOf(t.step as (typeof steps)[number]);
+// Human near the loop: every change waits for the person's yes. These are the stages it goes through on the way.
+const stages = [
+    'detected',
+    'drafted',
+    'built',
+    'asked',
+    'approved',
+    'promoted',
+] as const;
+const stageIndex = (t: TemplateChangeView) => stages.indexOf(t.stage);
+// Which files an entry has open, and the longest change among them, so each file's bar is to scale.
+const openFiles = ref<Record<number, boolean>>({});
+const widest = (files: { insertions: number; deletions: number }[]) =>
+    Math.max(1, ...files.map((f) => f.insertions + f.deletions));
 const abandon = async (id: number) => {
     const ok = await confirmAction({
         title: `Abandon CH-${id}?`,
@@ -419,29 +428,50 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                                 t.title
                             }}</span></span
                         >
-                        <Badge variant="outline">{{
-                            t.status.replace('_', ' ')
-                        }}</Badge>
+                        <span class="flex items-center gap-2">
+                            <span
+                                v-if="t.waits_on_you"
+                                class="text-xs text-amber-600"
+                                data-testid="waits-on-you"
+                                >● waits on you</span
+                            >
+                            <Badge variant="outline">{{
+                                t.status.replace('_', ' ')
+                            }}</Badge>
+                        </span>
                     </div>
                     <p class="mt-1 line-clamp-3 text-muted-foreground">
                         {{ t.goal }}
                     </p>
-                    <ol class="mt-2 flex flex-wrap gap-1 text-xs">
-                        <li
-                            v-for="step in steps"
-                            :key="step"
-                            class="rounded border px-2 py-0.5"
-                            :class="
-                                stepDone(t, step)
-                                    ? 'bg-muted text-foreground'
-                                    : t.step === step
-                                      ? 'border-foreground/60'
-                                      : 'text-muted-foreground'
-                            "
-                        >
-                            {{ step }}
-                        </li>
-                    </ol>
+                    <div class="mt-3" data-testid="change-stages">
+                        <div class="flex justify-between text-[11px]">
+                            <span
+                                v-for="st in stages"
+                                :key="st"
+                                :class="
+                                    stageIndex(t) >= stages.indexOf(st)
+                                        ? 'text-foreground'
+                                        : 'text-muted-foreground'
+                                "
+                                >{{ st }}</span
+                            >
+                        </div>
+                        <div class="mt-1 h-1.5 rounded-full bg-muted">
+                            <div
+                                class="h-1.5 rounded-full bg-emerald-500 transition-[width]"
+                                :style="{
+                                    width: `${(stageIndex(t) / (stages.length - 1)) * 100}%`,
+                                }"
+                            />
+                        </div>
+                    </div>
+                    <DecisionCard
+                        v-if="t.decision"
+                        class="mt-3"
+                        :base="base"
+                        :decision="t.decision"
+                        :can-manage="canManage"
+                    />
                     <p class="mt-2 text-xs text-muted-foreground">
                         Tools: {{ t.tools.join(', ')
                         }}<template v-if="t.agents">
@@ -526,21 +556,132 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                         <p v-if="c.explains" class="text-muted-foreground">
                             {{ c.explains }}
                         </p>
-                        <p
-                            v-if="c.harness?.files_changed"
-                            class="text-xs text-muted-foreground"
-                        >
-                            <span v-if="c.harness.commit" class="font-mono">{{
-                                c.harness.commit
-                            }}</span>
-                            · {{ c.harness.files_changed }} files changed ·
-                            <span class="text-green-600"
-                                >+{{ c.harness.insertions }}</span
-                            >
-                            <span class="text-red-600"
-                                >−{{ c.harness.deletions }}</span
-                            >
+                        <p v-if="c.harness" class="text-muted-foreground">
+                            {{ c.harness.goal }}
                         </p>
+                        <template v-if="c.harness?.files.length">
+                            <ul class="space-y-0.5" aria-hidden="true">
+                                <li
+                                    v-for="f in c.harness.files.slice(0, 8)"
+                                    :key="`bar-${f.path}`"
+                                    class="flex items-center justify-end gap-2 font-mono text-[11px] text-muted-foreground"
+                                >
+                                    <span
+                                        class="h-1.5 rounded-full bg-emerald-500/70"
+                                        :style="{
+                                            width: `${Math.max(4, ((f.insertions + f.deletions) / widest(c.harness.files)) * 160)}px`,
+                                        }"
+                                    />
+                                    <span class="w-40 truncate">{{
+                                        f.path.split('/').pop()
+                                    }}</span>
+                                </li>
+                            </ul>
+                            <p
+                                class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                            >
+                                <span
+                                    v-if="c.harness.commit"
+                                    class="font-mono"
+                                    >{{ c.harness.commit }}</span
+                                >
+                                <span
+                                    >{{ c.harness.files_changed }} files changed
+                                    <span class="text-green-600"
+                                        >+{{ c.harness.insertions }}</span
+                                    >
+                                    <span class="text-red-600"
+                                        >−{{ c.harness.deletions }}</span
+                                    ></span
+                                >
+                                <button
+                                    type="button"
+                                    class="underline hover:text-foreground"
+                                    data-testid="open-change"
+                                    @click="openFiles[c.id] = !openFiles[c.id]"
+                                >
+                                    {{
+                                        openFiles[c.id]
+                                            ? 'Close the change'
+                                            : 'Open the change and its diff'
+                                    }}
+                                </button>
+                                <a
+                                    v-if="c.harness.review"
+                                    :href="c.harness.review"
+                                    class="underline hover:text-foreground"
+                                    >Review in the builder</a
+                                >
+                            </p>
+                            <div
+                                v-if="openFiles[c.id]"
+                                class="rounded-md border"
+                                data-testid="change-files"
+                            >
+                                <p
+                                    class="border-b px-3 py-1.5 text-xs text-muted-foreground"
+                                >
+                                    FILES {{ c.harness.files.length }} ·
+                                    <span class="text-green-600"
+                                        >+{{ c.harness.insertions }}</span
+                                    >
+                                    <span class="text-red-600"
+                                        >−{{ c.harness.deletions }}</span
+                                    >
+                                    <template v-if="c.harness.commit">
+                                        · commit
+                                        {{ c.harness.commit }}</template
+                                    >
+                                </p>
+                                <details
+                                    v-for="f in c.harness.files"
+                                    :key="f.path"
+                                    class="group border-b last:border-b-0"
+                                >
+                                    <summary
+                                        class="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 font-mono text-xs [&::-webkit-details-marker]:hidden"
+                                    >
+                                        <span
+                                            class="flex min-w-0 items-center gap-1.5"
+                                            ><span
+                                                class="text-muted-foreground transition-transform group-open:rotate-90"
+                                                aria-hidden="true"
+                                                >›</span
+                                            ><span class="truncate">{{
+                                                f.path
+                                            }}</span></span
+                                        >
+                                        <span
+                                            ><span class="text-green-600"
+                                                >+{{ f.insertions }}</span
+                                            >
+                                            <span class="text-red-600"
+                                                >−{{ f.deletions }}</span
+                                            ></span
+                                        >
+                                    </summary>
+                                    <pre
+                                        class="max-h-80 overflow-auto bg-muted/40 px-3 py-2 text-[11px] leading-snug"
+                                    ><span
+                                        v-for="(line, n) in f.diff.split('\n')"
+                                        :key="n"
+                                        class="block"
+                                        :class="
+                                            line.startsWith('+') &&
+                                            !line.startsWith('+++')
+                                                ? 'bg-green-500/10 text-green-700 dark:text-green-400'
+                                                : line.startsWith('-') &&
+                                                    !line.startsWith('---')
+                                                  ? 'bg-red-500/10 text-red-700 dark:text-red-400'
+                                                  : line.startsWith('@@')
+                                                    ? 'text-muted-foreground'
+                                                    : ''
+                                        "
+                                        >{{ line }}</span
+                                    ></pre>
+                                </details>
+                            </div>
+                        </template>
                         <details
                             v-if="(c.before || c.after) && !c.explains"
                             class="text-xs"

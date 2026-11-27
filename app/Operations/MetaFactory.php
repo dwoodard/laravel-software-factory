@@ -21,6 +21,7 @@ use App\Support\Blueprints;
 use App\Tools\ToolRegistry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -347,10 +348,45 @@ final class MetaFactory
                     $c['kind'] === 'backport' => 'Backport from '.data_get($c, 'after.source.factory', 'a factory'),
                     default => ucfirst($c['kind']),
                 },
-                'harness' => $change ? ['title' => $change->title, 'goal' => $change->goal, 'tools' => $change->tools, 'agents' => $change->agents,
-                    'commit' => $set?->commit ? substr((string) $set->commit, 0, 7) : null, 'files_changed' => $set?->files_changed, 'insertions' => $set?->insertions, 'deletions' => $set?->deletions] : null,
+                'harness' => $change ? ['id' => $change->id, 'title' => $change->title, 'goal' => $change->goal, 'tools' => $change->tools, 'agents' => $change->agents,
+                    'commit' => $set?->commit ? substr((string) $set->commit, 0, 7) : null, 'files_changed' => $set?->files_changed, 'insertions' => $set?->insertions, 'deletions' => $set?->deletions,
+                    'files' => $set ? self::patchFiles($set) : [], 'review' => $set && $change->builder ? "/factories/{$change->builder->uuid}?item={$set->work_item_id}" : null] : null,
             ];
         }, Blueprints::changes($key, 50));
+    }
+
+    /** How much of one file's diff a changelog entry carries, and of all its files together. */
+    private const FILE_DIFF_CHARS = 6000;
+
+    private const PATCH_CHARS = 60000;
+
+    /**
+     * An accepted change's files, each with what changed in it, from its stored patch: the changelog opens each file to
+     * its own diff. A long diff is cut and says so; the whole patch stays with the change set.
+     *
+     * @return list<array{path: string, insertions: int, deletions: int, diff: string}>
+     */
+    private static function patchFiles(ChangeSet $set): array
+    {
+        $patch = $set->patch_path && Storage::disk('local')->exists($set->patch_path) ? (string) Storage::disk('local')->get($set->patch_path) : '';
+        $parts = [];
+        foreach (preg_split('/^(?=diff --git )/m', $patch) ?: [] as $part) {
+            if (preg_match('#^diff --git a/(\S+) b/(\S+)#', $part, $m)) {
+                $parts[$m[2]] = $part;
+            }
+        }
+
+        $budget = self::PATCH_CHARS;
+        $files = [];
+        foreach ($set->files ?? [] as $f) {
+            $diff = (string) ($parts[$f['path']] ?? '');
+            $cut = mb_substr($diff, 0, max(0, min(self::FILE_DIFF_CHARS, $budget)));
+            $budget -= mb_strlen($cut);
+            $files[] = ['path' => (string) $f['path'], 'insertions' => $f['insertions'], 'deletions' => $f['deletions'],
+                'diff' => $cut.(mb_strlen($cut) < mb_strlen($diff) ? "\n… cut here; the whole patch is with the change." : '')];
+        }
+
+        return $files;
     }
 
     // --- factories -----------------------------------------------------------------------------------------

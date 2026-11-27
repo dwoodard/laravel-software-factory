@@ -3,6 +3,7 @@
 use App\Jobs\ReplyToConversation;
 use App\Models\Agent;
 use App\Models\ChangeSet;
+use App\Models\Decision;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\TemplateChange;
@@ -15,6 +16,7 @@ use App\Operations\TemplateChanges;
 use App\Support\Blueprints;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -116,6 +118,21 @@ test('the job follows its work item through build and review, and lands only onc
 
     // Deployed: the tool is registered. Stand it in with a tool that exists, as the deploy would add it.
     $change->update(['tools' => ['write_page']]);
+    // Human near the loop: the first call asks the person and stops; the tool refuses while the question waits.
+    $asked = callTool('land_capability', $keeper, ['id' => $change->id]);
+    expect($asked['status'])->toBe('waiting')
+        ->and(TemplateChanges::for($meta)->present($change->refresh()))->toMatchArray(['stage' => 'asked', 'waits_on_you' => true])
+        ->and(Decision::query()->find($asked['decision_id'])->options)->toBe(['Yes', 'No'])
+        ->and(callTool('land_capability', $keeper, ['id' => $change->id])['error'])->toContain("waits on the person's answer");
+
+    // A no leaves it unlanded, with the answer in its record; the keeper asks again.
+    FactoryOperations::for($meta)->decisionAnswer(Actor::human($owner), Decision::query()->findOrFail($asked['decision_id']), 'No');
+    expect(callTool('land_capability', $keeper, ['id' => $change->id])['error'])->toContain('did not approve')
+        ->and(collect($change->refresh()->steps)->last()['note'])->toBe('Not approved: No');
+    $again = callTool('land_capability', $keeper, ['id' => $change->id]);
+    FactoryOperations::for($meta)->decisionAnswer(Actor::human($owner), Decision::query()->findOrFail($again['decision_id']), 'Yes');
+    expect(TemplateChanges::for($meta)->present($change->refresh())['stage'])->toBe('approved');
+
     $landed = callTool('land_capability', $keeper, ['id' => $change->id]);
     expect($landed['template_change'])->toMatchArray(['status' => 'landed', 'blueprint_version' => 2, 'step' => 'land']);
 
@@ -128,7 +145,8 @@ test('the job follows its work item through build and review, and lands only onc
     // A person activates the version, and the job is done.
     MetaFactory::for($meta)->blueprintActivate(Actor::human($owner), 'dev-team', 2);
     expect($change->refresh()->status)->toBe('activated')
-        ->and(collect($change->steps)->pluck('step')->all())->toBe(['draft', 'review', 'land', 'activate']);
+        ->and(collect($change->steps)->pluck('step')->all())->toBe(['draft', 'review', 'ask', 'ask', 'ask', 'land', 'activate'])
+        ->and(TemplateChanges::for($meta)->present($change)['stage'])->toBe('promoted');
 });
 
 test('a rejected change ends the job, and only a person abandons one', function () {
@@ -181,6 +199,7 @@ test('list_template_changes shows the step and what comes next', function () {
 
 test('the top bar shows the job in progress, and a landed change reads as a new harness in the changelog', function () {
     Queue::fake([ReplyToConversation::class]);
+    Storage::fake('local');
     $owner = User::factory()->create();
     [$meta, $builder, $keeper] = metaAndBuilder($owner);
     $change = TemplateChanges::for($meta)->request(Actor::agent($keeper), 'dev-team', 'Notes harness', 'Notes.', ['save_note'], ['Developer']);
@@ -190,13 +209,24 @@ test('the top bar shows the job in progress, and a landed change reads as a new 
     expect(MetaFactory::for($meta)->blueprintList()[0]['state'])->toBe('building');
 
     decideBuild($change, $owner, true);
-    ChangeSet::query()->where('work_item_id', $change->work_item_id)->update(['commit' => str_repeat('a', 40), 'files_changed' => 13, 'insertions' => 1135, 'deletions' => 2]);
+    Storage::disk('local')->put('test-patches/ch.patch', "From abc\nSubject: notes\n\ndiff --git a/app/Notes.php b/app/Notes.php\n--- a/app/Notes.php\n+++ b/app/Notes.php\n@@ -1 +1,2 @@\n-old\n+new\n+more\ndiff --git a/docs/cli.md b/docs/cli.md\n--- a/docs/cli.md\n+++ b/docs/cli.md\n@@ -0,0 +1 @@\n+factory notes\n");
+    ChangeSet::query()->where('work_item_id', $change->work_item_id)->update(['commit' => str_repeat('a', 40), 'files_changed' => 13, 'insertions' => 1135, 'deletions' => 2, 'patch_path' => 'test-patches/ch.patch',
+        'files' => json_encode([['path' => 'app/Notes.php', 'insertions' => 2, 'deletions' => 1], ['path' => 'docs/cli.md', 'insertions' => 1, 'deletions' => 0]])]);
     $change->update(['tools' => ['write_page']]);
+    $asked = callTool('land_capability', $keeper, ['id' => $change->id]);
+    // The question shows where the person is: above the message box, and on the change in the blueprint's changelog.
+    $this->actingAs($owner)->get("/factories/{$meta->uuid}")->assertInertia(fn ($page) => $page->where('decisions.0.question', fn ($q) => str_starts_with($q, "Approve CH-{$change->id}: land Notes harness")));
+    expect(MetaFactory::for($meta)->blueprintDetail('dev-team')['template_changes'][0]['decision'])->toMatchArray(['id' => $asked['decision_id'], 'status' => 'pending', 'options' => ['Yes', 'No']]);
+    FactoryOperations::for($meta)->decisionAnswer(Actor::human($owner), Decision::query()->findOrFail($asked['decision_id']), 'Yes');
     TemplateChanges::for($meta)->land(Actor::agent($keeper), $change->id);
 
     $entry = MetaFactory::for($meta)->blueprintDetail('dev-team', 2)['changes'][0];
     expect($entry['heading'])->toBe('New harness')
-        ->and($entry['harness'])->toMatchArray(['title' => 'Notes harness', 'tools' => ['write_page'], 'agents' => ['Developer'], 'commit' => 'aaaaaaa', 'files_changed' => 13, 'insertions' => 1135])
+        ->and($entry['harness'])->toMatchArray(['title' => 'Notes harness', 'tools' => ['write_page'], 'agents' => ['Developer'], 'commit' => 'aaaaaaa', 'files_changed' => 13, 'insertions' => 1135, 'review' => "/factories/{$builder->uuid}?item={$change->work_item_id}"])
+        // Each file opens to its own diff, from the stored patch.
+        ->and($entry['harness']['files'][0])->toMatchArray(['path' => 'app/Notes.php', 'insertions' => 2, 'deletions' => 1])
+        ->and($entry['harness']['files'][0]['diff'])->toContain('+new')->not->toContain('factory notes')
+        ->and($entry['harness']['files'][1]['diff'])->toContain('+factory notes')
         ->and(MetaFactory::for($meta)->blueprintDetail('dev-team', 1)['changes'][1]['explains'])->toContain('seeded from the template')
         ->and(MetaFactory::for($meta)->blueprintList()[0]['state'])->toBe('draft waiting');
 });

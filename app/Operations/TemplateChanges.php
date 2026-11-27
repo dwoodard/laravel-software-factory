@@ -3,6 +3,8 @@
 namespace App\Operations;
 
 use App\Models\Agent;
+use App\Models\Conversation;
+use App\Models\Decision;
 use App\Models\FactoryInstance;
 use App\Models\TemplateChange;
 use App\Models\ToolDefinition;
@@ -149,10 +151,12 @@ final class TemplateChanges
     }
 
     /**
-     * Land an accepted change: once every tool it adds is on this server, draft the next blueprint version with them on for
-     * the agents it names. A person activates that version.
+     * Land an accepted change, through the human-near-the-loop gate: the first call asks the person "land it?" and stops;
+     * the tool refuses while that question waits, and lands only on their yes. Landing drafts the next blueprint version
+     * with the tools on for the agents the change names, once every tool is on this server. Any other answer leaves it
+     * unlanded with the answer in its record, and the keeper asks again after changing what was asked.
      */
-    public function land(Actor $actor, int $id, ?string $reason = null): TemplateChange
+    public function land(Actor $actor, int $id, ?string $reason = null, ?Conversation $conversation = null): TemplateChange
     {
         $change = $this->sync($this->find($id));
         if ($change->status !== 'accepted') {
@@ -162,6 +166,29 @@ final class TemplateChanges
         $missing = array_diff($change->tools, ToolDefinition::query()->where('approved', true)->whereIn('name', $change->tools)->pluck('name')->all());
         if ($missing) {
             throw new OperationException('invalid', 'Not on this server yet: '.implode(', ', $missing).'. A person deploys the accepted change (factory pull, merge, deploy, restart Horizon), then land it.');
+        }
+
+        // The gate is code: no landing without a decision the person answered yes.
+        $decision = $change->decision_id ? Decision::query()->find($change->decision_id) : null;
+        if ($decision === null) {
+            if (! $actor->isAgent()) {
+                throw new OperationException('invalid', 'The keeper asks before it lands a change; a person answers that question.');
+            }
+            $question = "Approve CH-{$change->id}: land {$change->title} in {$change->blueprint_key}, on at the start for ".implode(', ', $change->agents ?? ['every agent']).'?';
+            $decision = FactoryOperations::for($this->meta)->decisionAsk($actor, $question, ['Yes', 'No'], $conversation);
+            $change->update(['decision_id' => $decision->id]);
+            $change->logStep('ask', $actor->label(), 'Asked the person to approve landing it');
+            FactoryOperations::for($this->meta)->record($actor, 'template-change.asked', "Template change {$change->id} waits for a person's yes to land", "template-change:{$change->id}");
+
+            throw new ApprovalWaiting($decision->id, "Asked the person (question {$decision->id}) to approve landing CH-{$change->id}. It lands when they say yes: call land_capability again then.");
+        }
+        if ($decision->status === 'pending') {
+            throw new OperationException('invalid', "CH-{$change->id} waits on the person's answer to question {$decision->id}. Do not land it before they say yes.");
+        }
+        if (! self::isYes($decision)) {
+            $change->update(['decision_id' => null]);
+            $change->logStep('ask', 'person', 'Not approved: '.($decision->answer ?? $decision->status));
+            throw new OperationException('invalid', "The person did not approve landing CH-{$change->id}: ".($decision->answer ?? $decision->status).'. Change what they asked for, then ask again.');
         }
 
         $body = MetaFactory::for($this->meta)->newestBody($change->blueprint_key);
@@ -175,12 +202,17 @@ final class TemplateChanges
             }
         }
 
-        $blueprint = MetaFactory::for($this->meta)->blueprintChange($actor, $change->blueprint_key, $body, $reason ?: "Lands template change {$change->id}: {$change->title}", 'change', ['template_change' => $change->id, 'tools' => $change->tools]);
+        $blueprint = MetaFactory::for($this->meta)->blueprintChange($actor, $change->blueprint_key, $body, $reason ?: "Lands template change {$change->id}: {$change->title}", 'change', ['template_change' => $change->id, 'tools' => $change->tools, 'decision' => $decision->id]);
         $change->update(['status' => 'landed', 'blueprint_version' => $blueprint->version]);
-        $change->logStep('land', $actor->label(), "Drafted {$blueprint->ref()} with ".implode(', ', $change->tools));
+        $change->logStep('land', $actor->label(), "Approved by the person (question {$decision->id}); drafted {$blueprint->ref()} with ".implode(', ', $change->tools));
         FactoryOperations::for($this->meta)->record($actor, 'template-change.landed', "Template change {$change->id} landed as {$blueprint->ref()}, waiting for a person to activate it", "template-change:{$change->id}");
 
         return $change->refresh();
+    }
+
+    private static function isYes(Decision $decision): bool
+    {
+        return $decision->status === 'answered' && strtolower(trim((string) $decision->answer)) === 'yes';
     }
 
     /** A person activated a blueprint version: the template changes that landed in it are done. */
@@ -258,14 +290,17 @@ final class TemplateChanges
 
         return [
             'id' => $c->id, 'blueprint' => $c->blueprint_key, 'title' => $c->title, 'goal' => $c->goal, 'tools' => $c->tools, 'agents' => $c->agents,
-            'status' => $c->status, 'step' => $this->currentStep($c), 'blueprint_version' => $c->blueprint_version, 'requested_by' => $c->requested_by,
+            'status' => $c->status, 'step' => $this->currentStep($c), 'stage' => $this->stage($c), 'waits_on_you' => $this->waitsOnYou($c),
+            'decision' => $c->decision_id && ($d = Decision::query()->with('agent:id,name')->find($c->decision_id)) ? ['id' => $d->id, 'status' => $d->status, 'question' => $d->question, 'options' => $d->options ?? [],
+                'answer' => $d->answer, 'assumed' => $d->assumed, 'asked_by' => $d->agent?->name, 'created_at' => $d->created_at?->toIso8601String()] : null,
+            'blueprint_version' => $c->blueprint_version, 'requested_by' => $c->requested_by,
             'builder' => $c->builder ? ['name' => $c->builder->name, 'uuid' => $c->builder->uuid] : null,
             'work_item' => $item ? ['id' => $item->id, 'title' => $item->title, 'status' => $item->status, 'spec_status' => $item->spec_status, 'outcome' => $item->outcome] : null,
             'next' => match ($c->status) {
                 'requested' => $item?->spec_status === 'ready' ? 'A person runs the work item in the builder.' : 'A person approves the spec in the builder, then runs it.',
                 'building' => 'The builder is working on it.',
                 'in_review' => 'A person reviews the change in the builder.',
-                'accepted' => 'A person deploys it, then the keeper lands it with land_capability.',
+                'accepted' => $c->decision_id ? 'The keeper lands it once you answer yes.' : 'A person deploys it, then the keeper asks you to approve landing it.',
                 'landed' => "A person activates {$c->blueprint_key} v{$c->blueprint_version}.",
                 default => null,
             },
@@ -273,12 +308,41 @@ final class TemplateChanges
         ];
     }
 
+    /** The human-near-the-loop stages: detected, drafted, built, asked, approved, promoted. */
+    public const STAGES = ['detected', 'drafted', 'built', 'asked', 'approved', 'promoted'];
+
+    private function stage(TemplateChange $c): string
+    {
+        $decision = $c->decision_id ? Decision::query()->find($c->decision_id) : null;
+
+        return match (true) {
+            $c->status === 'activated' => 'promoted',
+            $c->status === 'landed', $decision && self::isYes($decision) => 'approved',
+            $decision !== null && $decision->status === 'pending' => 'asked',
+            in_array($c->status, ['in_review', 'accepted'], true) => 'built',
+            $c->status === 'building', $c->workItem?->spec_status === 'ready' => 'drafted',
+            default => 'detected',
+        };
+    }
+
+    /** True when the next move is the person's: a spec to approve, a change to review, the land question, a version to activate. */
+    private function waitsOnYou(TemplateChange $c): bool
+    {
+        return match ($c->status) {
+            'requested' => $c->workItem !== null && in_array($c->workItem->spec_status, ['draft', 'ready'], true),
+            'in_review', 'landed' => true,
+            'accepted' => $c->decision_id !== null && Decision::query()->whereKey($c->decision_id)->where('status', 'pending')->exists(),
+            default => false,
+        };
+    }
+
     private function currentStep(TemplateChange $c): string
     {
         return match ($c->status) {
             'requested' => 'draft',
             'building' => 'build',
-            'in_review', 'accepted', 'rejected' => 'review',
+            'in_review', 'rejected' => 'review',
+            'accepted' => $c->decision_id ? 'ask' : 'review',
             'landed' => 'land',
             'activated' => 'activate',
             default => (string) (collect($c->steps ?? [])->last()['step'] ?? 'draft'),
