@@ -173,7 +173,7 @@ const fields = computed(() =>
         </ul>
 
         <p v-if="purpose" class="mt-1">
-            <span class="text-muted-foreground">Why, in its words:</span>
+            <span class="text-muted-foreground">Why:</span>
             {{ purpose }}
         </p>
 
