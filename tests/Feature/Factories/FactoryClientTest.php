@@ -80,6 +80,24 @@ test('a multi-turn conversation is stored and shared between members', function 
     expect(WorkItemCount())->toBe(0);
 });
 
+test('each message in a conversation carries the time it was sent, and the message still being answered has none', function () {
+    FactoryAgent::fake(['First answer']);
+    $me = User::factory()->create();
+    $factory = factoryFor($me);
+    $this->actingAs($me)->post("/factories/{$factory->uuid}/conversations")->assertRedirect();
+    $conversation = Conversation::firstOrFail();
+
+    $this->travelTo(now()->setDate(2026, 3, 4)->setTime(15, 42));
+    $this->actingAs($me)->post("/factories/{$factory->uuid}/conversations/{$conversation->id}/messages", ['message' => 'Review billing'])->assertRedirect();
+    $sent = now()->toIso8601String();
+
+    $conversation->forceFill(['turn_status' => 'thinking', 'pending_input' => 'And the invoices'])->save();
+
+    $this->actingAs($me)->get("/factories/{$factory->uuid}?conversation={$conversation->id}")->assertInertia(fn (Assert $page) => $page
+        ->where('conversation.messages.0.at', $sent)->where('conversation.messages.1.at', $sent)
+        ->where('conversation.pending.content', 'And the invoices')->where('conversation.pending.at', null));
+});
+
 function WorkItemCount(): int
 {
     return WorkItem::count();

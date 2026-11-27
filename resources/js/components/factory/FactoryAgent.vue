@@ -22,6 +22,7 @@ import ToolActivity from '@/components/factory/ToolActivity.vue';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
 import { plainTitle } from '@/lib/markdown';
+import { stamp } from '@/lib/time';
 import { textToolCall } from '@/lib/textToolCall';
 import type {
     AgentSummary,
@@ -551,7 +552,16 @@ watch(
                 :key="m.id"
                 class="space-y-1 text-sm"
             >
-                <div class="text-xs text-muted-foreground">{{ m.author }}</div>
+                <div class="text-xs text-muted-foreground">
+                    {{ m.author }}
+                    <time
+                        v-if="m.at"
+                        :datetime="m.at"
+                        :title="new Date(m.at).toLocaleString()"
+                        class="ml-1.5 opacity-70"
+                        >{{ stamp(m.at) }}</time
+                    >
+                </div>
 
                 <template v-if="m.role === 'user'">
                     <div v-if="m.images.length" class="flex flex-wrap gap-2">
