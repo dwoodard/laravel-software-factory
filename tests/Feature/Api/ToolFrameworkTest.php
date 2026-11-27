@@ -54,7 +54,7 @@ test('syncing registers the shipped tools as approved and can be repeated', func
     ToolRegistry::sync();
     ToolRegistry::sync();
 
-    expect(ToolDefinition::count())->toBe(59)->and(ToolDefinition::where('approved', true)->count())->toBe(59)
+    expect(ToolDefinition::count())->toBe(64)->and(ToolDefinition::where('approved', true)->count())->toBe(64)
         ->and(ToolDefinition::where('name', 'write_page')->first()->contract['read_only'])->toBeFalse()
         ->and(ToolDefinition::where('name', 'read_page')->first()->contract['read_only'])->toBeTrue();
 });
@@ -66,7 +66,7 @@ test('a sync leaves a revoked tool revoked', function () {
     ToolRegistry::sync();
 
     expect(ToolDefinition::where('name', 'write_page')->value('approved'))->toBeFalse()
-        ->and(ToolDefinition::where('approved', true)->count())->toBe(58);
+        ->and(ToolDefinition::where('approved', true)->count())->toBe(63);
 });
 
 test('a new factory agent starts with every tool but the coding tools while the default is the wildcard', function () {

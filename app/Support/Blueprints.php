@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\FactoryJobs\JobCatalog;
 use App\Models\Agent;
 use App\Models\BlueprintChange;
 use App\Models\FactoryBlueprint;
@@ -21,7 +22,7 @@ final class Blueprints
     /** What a blueprint body may say, and nothing else. */
     public const BODY_KEYS = ['mission', 'runtime', 'model', 'lead_duty', 'lead_instructions', 'lead_tools', 'lead_list', 'owner', 'members'];
 
-    public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list'];
+    public const MEMBER_KEYS = ['name', 'lane', 'instructions', 'tools', 'duty', 'preset', 'list', 'jobs'];
 
     /** Seed version 1 of every template in code that has no blueprint yet. Safe to call again, and from two workers at once. */
     public static function seed(): void
@@ -119,7 +120,7 @@ final class Blueprints
         if (isset($body['owner'])) {
             $owner = (array) $body['owner'];
             $body['owner'] = array_filter(['lane' => $text($owner['lane'] ?? null, "the owner's lane", 500), 'instructions' => $text($owner['instructions'] ?? null, "the owner's prompt", 20000, true), 'tools' => self::tools($owner['tools'] ?? []),
-                'list' => isset($owner['list']) ? self::list($owner['list']) : null], fn (mixed $v): bool => $v !== null);
+                'list' => isset($owner['list']) ? self::list($owner['list']) : null, 'jobs' => isset($owner['jobs']) ? self::jobs($owner['jobs']) : null], fn (mixed $v): bool => $v !== null);
         }
 
         $members = $body['members'] ?? [];
@@ -139,7 +140,7 @@ final class Blueprints
             return array_filter([
                 'name' => $text($m['name'] ?? null, "a member's name", 80, ! isset($m['preset'])), 'lane' => $text($m['lane'] ?? null, "a member's lane", 500),
                 'instructions' => $text($m['instructions'] ?? null, "a member's prompt", 20000), 'tools' => isset($m['tools']) ? self::tools($m['tools']) : null,
-                'duty' => isset($m['duty']) ? self::duty($m['duty']) : null, 'preset' => $m['preset'] ?? null, 'list' => isset($m['list']) ? self::list($m['list']) : null,
+                'duty' => isset($m['duty']) ? self::duty($m['duty']) : null, 'preset' => $m['preset'] ?? null, 'list' => isset($m['list']) ? self::list($m['list']) : null, 'jobs' => isset($m['jobs']) ? self::jobs($m['jobs']) : null,
             ], fn (mixed $v): bool => $v !== null && $v !== []);
         }, $members);
 
@@ -162,6 +163,17 @@ final class Blueprints
         }
 
         return $tools;
+    }
+
+    /** @return list<string> */
+    private static function jobs(mixed $jobs): array
+    {
+        $known = array_keys(JobCatalog::all());
+        if (! is_array($jobs) || ! array_is_list($jobs) || array_diff($jobs, $known)) {
+            throw new OperationException('invalid', 'Jobs are a list of: '.implode(', ', $known).'.');
+        }
+
+        return array_values(array_unique($jobs));
     }
 
     private static function list(mixed $list): string

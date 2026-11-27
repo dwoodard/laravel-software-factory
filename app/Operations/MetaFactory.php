@@ -10,6 +10,7 @@ use App\Models\FactoryBlueprint;
 use App\Models\FactoryChange;
 use App\Models\FactoryInstance;
 use App\Models\Project;
+use App\Models\TemplateChange;
 use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Services\Activity;
@@ -136,6 +137,7 @@ final class MetaFactory
         });
         $previous && $this->log($actor, $previous, 'retire', null, ['replaced_by' => $blueprint->version], $reason);
         $this->log($actor, $blueprint, 'activate', $previous ? ['active' => $previous->version] : null, ['active' => $blueprint->version], $reason);
+        TemplateChanges::for($this->meta)->activated($actor, $key, $version);
         $this->ops()->record($actor, 'blueprint.activated', "Blueprint {$blueprint->ref()} is active".($previous ? ", replacing v{$previous->version}" : ''), "blueprint:{$key}");
 
         return $blueprint;
@@ -196,7 +198,7 @@ final class MetaFactory
 
         return [
             'blueprints' => array_values($blueprints),
-            'factories' => array_map(fn (array $f): array => array_intersect_key($f, array_flip(['id', 'name', 'project', 'status', 'blueprint', 'newer_blueprint', 'owner']))
+            'factories' => array_map(fn (array $f): array => array_intersect_key($f, array_flip(['id', 'name', 'project', 'stage', 'blueprint', 'newer_blueprint', 'owner']))
                 + ['spent_today' => round(Cost::today($byId[$f['id']])['total'], 2)], $factories),
             'waiting_on_person' => [
                 'approvals' => ApprovalRequest::query()->where('factory_id', $this->meta->id)->where('status', 'pending')->count(),
@@ -214,7 +216,27 @@ final class MetaFactory
      */
     public function blueprintList(): array
     {
-        return array_values(array_map(fn (array $b): array => $b + ['newest' => max([$b['active'] ?? 0, ...$b['drafts']])], (array) $this->registry()['blueprints']));
+        $open = TemplateChange::query()->where('meta_factory_id', $this->meta->id)->whereIn('status', ['requested', 'building', 'in_review', 'accepted'])->pluck('blueprint_key')->all();
+        $factories = $this->factoryList();
+
+        return array_values(array_map(function (array $b) use ($open, $factories): array {
+            $behind = count(array_filter($factories, fn (array $f): bool => ($f['blueprint']['key'] ?? null) === $b['key'] && $f['newer_blueprint'] !== null));
+            $active = $b['active'] ? Blueprints::find($b['key'], $b['active']) : null;
+
+            return $b + [
+                'newest' => max([$b['active'] ?? 0, ...$b['drafts']]),
+                'harnesses' => $active ? count(array_filter(self::harnesses($active->body), fn (array $h): bool => $h['on'] !== [])) : 0,
+                // Where it stands, the way the keeper reads it at a glance: a change being built, a draft waiting for a
+                // person, factories on an older version, or in sync.
+                'state' => match (true) {
+                    in_array($b['key'], $open, true) => 'building',
+                    $b['drafts'] !== [] => 'draft waiting',
+                    $b['active'] === null => 'none active',
+                    $behind > 0 => "{$behind} behind",
+                    default => 'in sync',
+                },
+            ];
+        }, (array) $this->registry()['blueprints']));
     }
 
     /**
@@ -240,14 +262,15 @@ final class MetaFactory
             'agents' => [
                 ['name' => 'Lead', 'role' => 'lead', 'duty' => $body['lead_duty'] ?? null, 'list' => $body['lead_list'] ?? null, 'tools' => $body['lead_tools'] ?? [], 'own_prompt' => isset($body['lead_instructions'])],
                 ...array_map(fn (array $m): array => ['name' => $m['name'] ?? (isset($m['preset']) ? AgentPresets::all()[$m['preset']]['agent'] : 'Member'), 'role' => 'member', 'lane' => $m['lane'] ?? null,
-                    'duty' => $m['duty'] ?? null, 'list' => $m['list'] ?? null, 'tools' => $m['tools'] ?? [], 'own_prompt' => isset($m['instructions']) || isset($m['preset'])], $members),
+                    'duty' => $m['duty'] ?? null, 'list' => $m['list'] ?? null, 'tools' => $m['tools'] ?? [], 'jobs' => $m['jobs'] ?? [], 'own_prompt' => isset($m['instructions']) || isset($m['preset'])], $members),
             ],
             'owner' => isset($body['owner']) ? ['lane' => $body['owner']['lane'] ?? null, 'list' => $body['owner']['list'] ?? null, 'tools' => $body['owner']['tools'] ?? []] : null,
             'counts' => ['agents' => 1 + count($members), 'tools' => count($tools), 'prompts' => (int) isset($body['lead_instructions']) + count(array_filter($members, fn (array $m): bool => isset($m['instructions']) || isset($m['preset']))),
                 'factories' => count($running), 'changes' => BlueprintChange::query()->where('blueprint_key', $key)->count()],
             'running' => $running,
             'harnesses' => self::harnesses($body),
-            'changes' => Blueprints::changes($key, 50),
+            'template_changes' => TemplateChanges::for($this->meta)->list($key),
+            'changes' => $this->changelog($key),
             'body' => $body,
         ];
     }
@@ -299,6 +322,37 @@ final class MetaFactory
         return array_values($groups);
     }
 
+    /**
+     * A blueprint's change log as its Changelog tab tells it: each entry with a heading for what kind it is, and a landed
+     * template change with the harness it added, who has it on at the start, and the files and lines of its accepted change.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function changelog(string $key): array
+    {
+        return array_map(function (array $c): array {
+            $from = (int) data_get($c, 'after.source.template_change', 0);
+            $change = $from ? TemplateChange::query()->with('workItem')->find($from) : null;
+            $set = $change?->workItem ? ChangeSet::query()->where('work_item_id', $change->work_item_id)->where('status', 'accepted')->latest('id')->first() : null;
+
+            return $c + [
+                // What a clone or a seed means, so the first entry explains where the blueprint came from.
+                'explains' => match ($c['kind']) {
+                    'clone' => 'This blueprint starts as an exact copy of '.data_get($c, 'after.from', 'its source').': the same team, tools, duties, lists and jobs. Nothing is added yet, so a factory spun up from it is the same as one from its source. Improvements land here as their own entries.',
+                    'seed' => 'Version 1, seeded from the template that ships in code. Every change since lands here as its own entry, and the code is only ever its seed.',
+                    default => null,
+                },
+                'heading' => match (true) {
+                    $change !== null => 'New harness',
+                    $c['kind'] === 'backport' => 'Backport from '.data_get($c, 'after.source.factory', 'a factory'),
+                    default => ucfirst($c['kind']),
+                },
+                'harness' => $change ? ['title' => $change->title, 'goal' => $change->goal, 'tools' => $change->tools, 'agents' => $change->agents,
+                    'commit' => $set?->commit ? substr((string) $set->commit, 0, 7) : null, 'files_changed' => $set?->files_changed, 'insertions' => $set?->insertions, 'deletions' => $set?->deletions] : null,
+            ];
+        }, Blueprints::changes($key, 50));
+    }
+
     // --- factories -----------------------------------------------------------------------------------------
 
     /** @return Builder<Project> the projects the meta-factory reaches: those that share an owner with its own project */
@@ -330,7 +384,7 @@ final class MetaFactory
         $owners = $this->owners();
 
         return array_values($this->factories()->with('project:id,name')->orderBy('id')->get()->map(fn (FactoryInstance $f): array => [
-            'id' => $f->id, 'uuid' => $f->uuid, 'name' => $f->name, 'project' => $f->project->name, 'status' => $f->status, 'mission' => Str::limit((string) $f->mission, 200),
+            'id' => $f->id, 'uuid' => $f->uuid, 'name' => $f->name, 'project' => $f->project->name, 'status' => $f->status, 'stage' => $f->isRetired() ? 'retired' : $f->stage(), 'mission' => Str::limit((string) $f->mission, 200),
             'blueprint' => $f->blueprint(), 'newer_blueprint' => $this->newer($f), 'owner' => $owners[$f->id] ?? null,
         ])->all());
     }
@@ -347,7 +401,7 @@ final class MetaFactory
         $sets = ChangeSet::query()->where('factory_id', $factory->id)->where('created_at', '>=', $since)->whereIn('status', ['accepted', 'rejected'])->orderByDesc('id')->limit(20)->get();
 
         return [
-            'factory' => ['id' => $factory->id, 'uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'status' => $factory->status, 'blueprint' => $factory->blueprint(), 'newer_blueprint' => $this->newer($factory)],
+            'factory' => ['id' => $factory->id, 'uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'status' => $factory->status, 'stage' => $factory->isRetired() ? 'retired' : $factory->stage(), 'blueprint' => $factory->blueprint(), 'newer_blueprint' => $this->newer($factory)],
             'team' => array_values($factory->agents()->orderByRaw('role = ? desc', [Agent::LEAD])->orderBy('id')->get()->map(fn (Agent $a): array => [
                 'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'duty' => $a->duty, 'runtime' => $a->runtime, 'model' => $a->model, 'lane' => $a->lane,
                 'prompt' => Str::limit((string) $a->instructions, 1500), 'tools' => $a->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all(),
@@ -391,6 +445,8 @@ final class MetaFactory
         $factory = DB::transaction(function () use ($project, $name, $mission, $blueprint, $person, $actor, $key) {
             $factory = $project->factories()->create([
                 'name' => $name, 'slug' => $project->uniqueFactorySlug($name), 'mission' => trim((string) $mission) ?: ($blueprint->body['mission'] ?? null), 'lifecycle' => 'persistent',
+                // Empty until a person marks it live: its owner prepares it first, and it runs no work before.
+                'settings' => ['stage' => 'empty'],
             ]);
             $factory->createDefaultAgent();
             Activity::record($factory, 'factory.created', "Factory created by the meta-factory from {$blueprint->ref()}: {$factory->name}", $person, actor: $actor->label());
@@ -465,6 +521,7 @@ final class MetaFactory
             filled($spec['tools'] ?? null) && $ops->teamUpdate($actor, $member, ['enable_tools' => $spec['tools'], 'reason' => $why]);
             isset($spec['duty']) && $ops->agentDutySet($actor, $member, $spec['duty'], $why);
             isset($spec['list']) && $ops->agentListSet($actor, $member, $spec['list']);
+            isset($spec['jobs']) && $ops->agentJobsSet($actor, $member, $spec['jobs']);
         }
         $lead && isset($body['lead_list']) && $ops->agentListSet($actor, $lead, $body['lead_list']);
 
@@ -473,6 +530,28 @@ final class MetaFactory
         $ops->record($actor, 'factory.upgraded', $why.($changed ? ': '.implode(', ', $changed) : ''));
 
         return ['from' => $from['version'], 'to' => $target->version, 'changed' => $changed];
+    }
+
+    /**
+     * Retire a running factory the meta-factory reaches: it starts no work and its scheduled jobs go off, and nothing is
+     * deleted. An agent asks; a person approves exactly this, and it is done in their name. A person restores it.
+     */
+    public function retireFactory(Actor $actor, FactoryInstance $factory, string $reason): void
+    {
+        $factory = $this->factoryFind($factory->id);
+        if ($factory->isRetired()) {
+            throw new OperationException('invalid', "{$factory->name} is retired already.");
+        }
+        $this->requireReason($actor, $reason);
+        $key = "meta.retire {$factory->id}";
+        $this->requireApproval($actor, $key, "Retire factory {$factory->name}: {$reason}");
+        $person = $this->person($actor, $key);
+        if ($factory->project->roleOf($person) !== 'owner') {
+            throw new OperationException('denied', "{$person->name} does not own project {$factory->project->name}, so cannot retire a factory there.");
+        }
+
+        FactoryOperations::for($factory)->retire(Actor::human($person), $reason);
+        $this->ops()->record($actor, 'meta.retired', "Factory {$factory->name} retired: {$reason}", "factory:{$factory->id}");
     }
 
     // --- owners --------------------------------------------------------------------------------------------
@@ -513,7 +592,7 @@ final class MetaFactory
         $owner = $this->ops()->teamAdd($actor, [
             'name' => Str::limit("Owner of {$factory->name}", 80, ''), 'lane' => $template['lane'] ?? null, 'instructions' => $template['instructions'],
         ]);
-        $owner->update(['settings' => array_filter(['owns_factory_id' => $factory->id, 'list' => $template['list'] ?? null]) + (array) $owner->settings, 'runtime' => $this->meta->lead()->runtime ?? $owner->runtime, 'model' => $this->meta->lead()?->model]);
+        $owner->update(['settings' => array_filter(['owns_factory_id' => $factory->id, 'list' => $template['list'] ?? null, 'jobs' => $template['jobs'] ?? null]) + (array) $owner->settings, 'runtime' => $this->meta->lead()->runtime ?? $owner->runtime, 'model' => $this->meta->lead()?->model]);
         $ids = ToolDefinition::query()->where('approved', true)->whereIn('name', array_diff((array) ($template['tools'] ?? []), ToolRegistry::TEAM))->pluck('id');
         $owner->tools()->syncWithoutDetaching($ids->mapWithKeys(fn ($id) => [$id => ['enabled' => true]])->all());
         $this->ops()->record($actor, 'meta.owner-hired', "{$owner->name} ({$owner->handle}) now owns {$factory->name}", "agent:{$owner->id}");
@@ -571,8 +650,7 @@ final class MetaFactory
             throw new OperationException('not_found', 'Name changes from your factory\'s change log, by id from read_factory.');
         }
 
-        // The newest version is the base, as for any change, so a backport builds on drafts not yet activated.
-        $body = (FactoryBlueprint::query()->where('key', $from['key'])->orderByDesc('version')->first() ?? Blueprints::find($from['key']))->body;
+        $body = $this->newestBody($from['key']);
         foreach ($changes as $change) {
             $refuse = match ($change->kind) {
                 'checks', 'mission' => "change {$change->id} ({$change->kind}) belongs to this one project, not to every factory",
@@ -611,6 +689,16 @@ final class MetaFactory
     }
 
     // --- helpers -------------------------------------------------------------------------------------------
+
+    /**
+     * The body of a blueprint's newest version, the base every change builds on, so a chain of drafts builds on itself.
+     *
+     * @return array<string, mixed>
+     */
+    public function newestBody(string $key): array
+    {
+        return (FactoryBlueprint::query()->where('key', $key)->orderByDesc('version')->first() ?? Blueprints::find($key))->body;
+    }
 
     /** The newest active version of a factory's blueprint, when it is newer than the one the factory is on. */
     private function newer(FactoryInstance $factory): ?int

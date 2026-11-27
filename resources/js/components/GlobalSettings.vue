@@ -10,6 +10,7 @@ import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type {
     ActivityView,
+    AgentJobView,
     ChangeView,
     MetaView,
     ApprovalView,
@@ -41,6 +42,7 @@ type Bundle = {
         tokens: number;
     };
     jobs: JobView[];
+    agent_jobs: AgentJobView[];
     approvals: ApprovalView[];
     decisions: DecisionView[];
     commands: Record<string, string>;
@@ -242,6 +244,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :rooms="bundle?.rooms"
         :conversation-prompt="bundle?.conversation_prompt"
         :jobs="bundle?.jobs"
+        :agent-jobs="bundle?.agent_jobs"
         :conversation-id="openConversation"
         :context-tokens="contextTokens"
         :approvals="bundle?.approvals"

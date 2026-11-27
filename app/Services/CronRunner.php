@@ -71,6 +71,11 @@ class CronRunner
 
     public function fire(CronJob $job, string $slot): bool
     {
+        // An empty or retired factory fires nothing: its jobs wait until a person marks it live or restores it.
+        if ($job->factoryInstance->runBlocker() !== null) {
+            return false;
+        }
+
         // A factory over its daily budget fires nothing more today, and says so once.
         $budget = (float) config('factory.max_daily_cost_usd');
         if ($budget > 0 && ! str_starts_with($slot, 'manual-') && self::spentToday($job->factoryInstance) >= $budget) {

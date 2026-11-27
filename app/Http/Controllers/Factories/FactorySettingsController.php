@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Factories;
 
 use App\Agents\FactoryAgent;
+use App\FactoryJobs\JobCatalog;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
 use App\Models\FactoryInstance;
@@ -14,6 +15,7 @@ use App\Operations\FactoryOperations;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
 use App\Operations\TeamRooms;
+use App\Operations\TemplateChanges;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use App\Services\AgentRuntimes\CliRuntime;
 use App\Services\Compaction;
@@ -104,6 +106,8 @@ class FactorySettingsController extends Controller
             'conversation_prompt' => ['text' => $rooms->prompt(), 'custom' => filled($factory->conversation_prompt), 'template' => TeamRooms::TEMPLATE, 'tokens' => (int) ceil(mb_strlen($rooms->prompt()) / 4)],
             'preferences' => FactoryOperations::for($factory)->preferences()->map(fn (Preference $p) => ['id' => $p->id, 'text' => $p->text, 'by' => $p->created_by])->values(),
             'jobs' => self::jobsPayload($factory),
+            // The open agent's own jobs: prebuilt workflows it runs, each with Run now when it is code only.
+            'agent_jobs' => $agent ? JobCatalog::for($agent) : [],
             'approvals' => FactoryController::approvalsPayload($factory),
             'decisions' => FactoryController::decisionsPayload($factory),
             // The project's named commands, which agents run with run_check. Only an owner can change them.
@@ -111,7 +115,8 @@ class FactorySettingsController extends Controller
             'activity' => FactoryController::activityPayload($factory),
             'changes' => FactoryOperations::for($factory)->changes(),
             // The meta-factory's list: every blueprint with its versions and change log, and the factories it reaches.
-            'meta' => $factory->isMeta() ? ['blueprints' => MetaFactory::blueprintsView(), 'factories' => MetaFactory::for($factory)->factoryList()] : null,
+            'meta' => $factory->isMeta() ? ['blueprints' => MetaFactory::blueprintsView(), 'factories' => MetaFactory::for($factory)->factoryList(),
+                'builder' => TemplateChanges::for($factory)->builder()?->uuid, 'template_changes' => TemplateChanges::for($factory)->list()] : null,
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),
             'subagent_defaults' => config('factory.subagents'),

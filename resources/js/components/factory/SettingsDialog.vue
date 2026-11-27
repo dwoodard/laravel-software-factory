@@ -35,6 +35,7 @@ import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
 import type {
     ActivityView,
+    AgentJobView,
     BlueprintVersionView,
     ChangeView,
     MetaFactoryRow,
@@ -73,6 +74,8 @@ const props = defineProps<{
         tokens: number;
     };
     jobs?: JobView[];
+    /** The open agent's own jobs: prebuilt workflows it runs. */
+    agentJobs?: AgentJobView[];
     /** The conversation open on the factory page behind the popup, which Compact now acts on. */
     conversationId?: string | null;
     /** About how many tokens that conversation takes up now. */
@@ -778,6 +781,40 @@ const removePreference = (p: PreferenceView) =>
     router.delete(`${props.base}/preferences/${p.id}`, options);
 
 // --- jobs
+// One of the open agent's code-only jobs, run now by a person.
+const runAgentJob = (job: AgentJobView) =>
+    router.post(
+        `${props.base}/jobs/${job.key}/run`,
+        { agent: props.settings?.agent?.handle },
+        saved(`${job.name} ran.`),
+    );
+// The meta-factory: the factory that builds template changes, and retiring a factory.
+const setBuilder = (uuid: string) =>
+    router.put(
+        `${props.base}/meta/builder`,
+        { factory: uuid || null },
+        saved(
+            uuid
+                ? 'Template changes are built there now.'
+                : 'No factory builds template changes now.',
+        ),
+    );
+const retireFactory = async (f: MetaFactoryRow) => {
+    const ok = await confirmAction({
+        title: `Retire ${f.name}?`,
+        description:
+            'It starts no more work and its scheduled jobs are switched off. Nothing is deleted; restore it from its page.',
+        confirmLabel: 'Retire',
+        destructive: true,
+    });
+    if (ok)
+        router.post(
+            `/factories/${f.uuid}/retire`,
+            {},
+            saved(`${f.name} retired.`),
+        );
+};
+
 const openJob = (job: JobView) => {
     open.value = false;
     router.get(props.base ?? '', { item: job.item });
@@ -2497,6 +2534,37 @@ const err = (key: string) => props.errors[key];
                             </div>
                         </article>
 
+                        <label class="block space-y-1">
+                            <span class="font-medium">Builder</span>
+                            <span class="block text-xs text-muted-foreground"
+                                >The dev-team factory on this server's own
+                                repository that builds template changes: the
+                                capabilities a blueprint needs that take
+                                code.</span
+                            >
+                            <select
+                                class="w-full rounded-md border bg-transparent px-2 py-1"
+                                :value="meta.builder ?? ''"
+                                :disabled="!canManage"
+                                data-testid="builder-select"
+                                @change="
+                                    setBuilder(
+                                        ($event.target as HTMLSelectElement)
+                                            .value,
+                                    )
+                                "
+                            >
+                                <option value="">None</option>
+                                <option
+                                    v-for="f in meta.factories"
+                                    :key="f.uuid"
+                                    :value="f.uuid"
+                                >
+                                    {{ f.name }} · {{ f.project }}
+                                </option>
+                            </select>
+                        </label>
+
                         <p class="font-medium">Factories</p>
                         <p
                             v-if="!meta.factories.length"
@@ -2528,14 +2596,24 @@ const err = (key: string) => props.errors[key];
                                             ? `owner ${f.owner}`
                                             : 'no owner'
                                     }}
+                                    · {{ f.stage }}
                                 </span>
                             </span>
-                            <Button
-                                v-if="canManage && f.newer_blueprint"
-                                size="sm"
-                                @click="upgradeFactory(f)"
-                                >Upgrade to v{{ f.newer_blueprint }}</Button
-                            >
+                            <span class="flex gap-2">
+                                <Button
+                                    v-if="canManage && f.newer_blueprint"
+                                    size="sm"
+                                    @click="upgradeFactory(f)"
+                                    >Upgrade to v{{ f.newer_blueprint }}</Button
+                                >
+                                <Button
+                                    v-if="canManage && f.stage !== 'retired'"
+                                    size="sm"
+                                    variant="outline"
+                                    @click="retireFactory(f)"
+                                    >Retire</Button
+                                >
+                            </span>
                         </div>
                     </div>
 
@@ -2727,6 +2805,69 @@ const err = (key: string) => props.errors[key];
                     <!-- Hotkeys -->
                     <!-- Jobs -->
                     <div v-else-if="tab === 'jobs'" class="space-y-3">
+                        <template v-if="(agentJobs ?? []).length">
+                            <p class="font-medium">
+                                {{ settings?.agent?.name }}'s jobs
+                            </p>
+                            <p class="text-muted-foreground">
+                                Prebuilt workflows of code plus agents that
+                                belong to this agent.
+                            </p>
+                            <article
+                                v-for="j in agentJobs"
+                                :key="j.key"
+                                class="rounded-md border p-3"
+                                data-testid="agent-job"
+                            >
+                                <div
+                                    class="flex flex-wrap items-center justify-between gap-2"
+                                >
+                                    <span class="flex items-center gap-2">
+                                        <span class="font-medium">{{
+                                            j.name
+                                        }}</span>
+                                        <code class="text-xs">{{ j.key }}</code>
+                                        <Badge
+                                            v-if="j.suggests"
+                                            variant="outline"
+                                            :title="j.suggests"
+                                            >Suggests
+                                            {{
+                                                describeCron(j.suggests)
+                                            }}</Badge
+                                        >
+                                    </span>
+                                    <Button
+                                        v-if="!j.tool && canManage"
+                                        size="sm"
+                                        @click="runAgentJob(j)"
+                                        >Run now</Button
+                                    >
+                                    <span
+                                        v-else-if="j.tool"
+                                        class="text-xs text-muted-foreground"
+                                        >Runs with
+                                        <code>{{ j.tool }}</code></span
+                                    >
+                                </div>
+                                <p class="mt-1 text-muted-foreground">
+                                    {{ j.description }}
+                                </p>
+                                <p class="mt-1 text-xs text-muted-foreground">
+                                    {{
+                                        j.free
+                                            ? 'Code only, so a run is free.'
+                                            : 'A step costs model use.'
+                                    }}
+                                    <template v-if="j.last">
+                                        Last: {{ j.last.summary }} ({{
+                                            ago(j.last.at)
+                                        }})</template
+                                    >
+                                </p>
+                            </article>
+                            <p class="pt-2 font-medium">Runs</p>
+                        </template>
                         <p class="text-muted-foreground">
                             The newest runs: scheduled jobs that fired, and work
                             items someone ran. Open one to read what it did.

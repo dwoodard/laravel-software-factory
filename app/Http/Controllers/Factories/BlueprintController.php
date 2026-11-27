@@ -7,6 +7,7 @@ use App\Models\FactoryInstance;
 use App\Operations\Actor;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
+use App\Operations\TemplateChanges;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,6 +48,27 @@ class BlueprintController extends Controller
 
             return $meta->upgrade(Actor::human($request->user()), $running, $version !== null ? (int) $version : null);
         });
+    }
+
+    /** A person chooses the factory that builds template changes, or none. */
+    public function builder(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $id = $request->validate(['factory' => ['nullable', 'string', 'max:64']])['factory'] ?? null;
+
+        return $this->act(function () use ($request, $factory, $id) {
+            $builder = $id ? MetaFactory::for($factory)->factoryFind($id) : null;
+            $builder && Gate::authorize('update', $builder);
+            TemplateChanges::for($factory)->builderSet(Actor::human($request->user()), $builder);
+        });
+    }
+
+    public function abandon(Request $request, FactoryInstance $factory, int $change): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $reason = $request->validate(['reason' => ['nullable', 'string', 'max:500']])['reason'] ?? null;
+
+        return $this->act(fn () => TemplateChanges::for($factory)->abandon(Actor::human($request->user()), $change, $reason));
     }
 
     private function act(Closure $operation): RedirectResponse

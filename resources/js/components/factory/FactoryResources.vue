@@ -244,16 +244,23 @@ const href = (extra: Record<string, string | number | null>) => {
                             >v{{ b.active ?? '-' }}</span
                         >
                     </span>
-                    <span class="text-xs text-muted-foreground"
-                        >{{ b.key }} · {{ b.factories }} running<template
-                            v-if="b.drafts.length"
-                        >
-                            · {{ b.drafts.length }} draft{{
-                                b.drafts.length === 1 ? '' : 's'
-                            }}
-                            waiting</template
-                        ></span
+                    <span
+                        class="flex items-center justify-between gap-2 text-xs text-muted-foreground"
                     >
+                        <span
+                            >{{ b.harnesses }} harnesses ·
+                            {{ b.factories }} running</span
+                        >
+                        <span
+                            :class="
+                                b.state === 'in sync'
+                                    ? 'text-emerald-600'
+                                    : 'text-amber-600'
+                            "
+                            data-testid="blueprint-state"
+                            >● {{ b.state }}</span
+                        >
+                    </span>
                 </Link>
             </template>
 

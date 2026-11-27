@@ -7,6 +7,10 @@ export type FactorySummary = {
     project: string;
     /** The template the factory started from, when it did. */
     template?: string | null;
+    /** Empty until a person marks it live; retired when a person retired it. */
+    stage?: 'empty' | 'running' | 'retired';
+    /** Why it starts no work now, or null. */
+    blocked?: string | null;
 };
 
 /** One agent on a factory's team, as the switcher shows it. */
@@ -524,12 +528,16 @@ export type MetaFactoryRow = {
     mission: string;
     blueprint: { key: string; version: number } | null;
     newer_blueprint: number | null;
+    stage: 'empty' | 'running' | 'retired';
     owner: string | null;
 };
 
 export type MetaView = {
     blueprints: BlueprintView[];
     factories: MetaFactoryRow[];
+    /** The uuid of the factory that builds template changes. */
+    builder: string | null;
+    template_changes: TemplateChangeView[];
 };
 
 export type ActivityView = {
@@ -602,6 +610,62 @@ export type BlueprintListRow = {
     drafts: number[];
     factories: number;
     newest: number;
+    /** How many harnesses its active version has on. */
+    harnesses: number;
+    /** in sync, building, draft waiting, N behind, or none active. */
+    state: string;
+};
+
+/** A template-change job: a capability that takes code, from request to an active blueprint version. */
+export type TemplateChangeView = {
+    id: number;
+    blueprint: string;
+    title: string;
+    goal: string;
+    tools: string[];
+    agents: string[] | null;
+    status: string;
+    step: 'draft' | 'build' | 'review' | 'land' | 'activate';
+    blueprint_version: number | null;
+    requested_by: string;
+    builder: { name: string; uuid: string } | null;
+    work_item: {
+        id: number;
+        title: string;
+        status: string;
+        spec_status: string;
+        outcome: string | null;
+    } | null;
+    next: string | null;
+    steps: { step: string; at: string; by: string; note: string | null }[];
+    at: string | null;
+};
+
+/** One of an agent's jobs, as its Jobs tab lists it. */
+export type AgentJobView = {
+    key: string;
+    name: string;
+    description: string;
+    free: boolean;
+    suggests: string | null;
+    tool: string | null;
+    last: { at: string | null; summary: string; by: string } | null;
+};
+
+/** A blueprint changelog entry as the Changelog tab tells it. */
+export type BlueprintLogEntry = BlueprintChangeView & {
+    heading: string;
+    explains: string | null;
+    harness: {
+        title: string;
+        goal: string;
+        tools: string[];
+        agents: string[] | null;
+        commit: string | null;
+        files_changed: number | null;
+        insertions: number | null;
+        deletions: number | null;
+    } | null;
 };
 
 /** What the open agent's list holds, when it keeps one the factory pages do not already carry. */
@@ -658,7 +722,8 @@ export type BlueprintDetail = {
         on: string[];
         agents: string[];
     }[];
-    changes: BlueprintChangeView[];
+    changes: BlueprintLogEntry[];
+    template_changes: TemplateChangeView[];
     body: Record<string, unknown>;
 };
 

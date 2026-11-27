@@ -59,6 +59,8 @@ export type NavContext = {
     needsYou: { name: string; text: string | null } | null;
     said: { state: string; text: string | null } | null;
     nextJob: { name: string; in: string } | null;
+    /** A job in progress, such as a template change in the meta-factory. */
+    runningJob: { name: string; detail: string; href: string } | null;
     turnStatus: string | null;
     context: ContextInfo | null;
     hasConversation: boolean;

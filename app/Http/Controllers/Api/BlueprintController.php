@@ -7,6 +7,7 @@ use App\Models\FactoryInstance;
 use App\Operations\Actor;
 use App\Operations\MetaFactory;
 use App\Operations\OperationException;
+use App\Operations\TemplateChanges;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,6 +53,39 @@ class BlueprintController extends Controller
         $version = $request->validate(['version' => ['nullable', 'integer', 'min:1']])['version'] ?? null;
 
         return $this->act(fn () => MetaFactory::for($meta)->upgrade(Actor::human($request->user()), MetaFactory::for($meta)->factoryFind($factory->id), $version !== null ? (int) $version : null));
+    }
+
+    public function changes(): JsonResponse
+    {
+        $meta = $this->meta();
+        Gate::authorize('view', $meta);
+        $ops = TemplateChanges::for($meta);
+
+        return response()->json(['data' => ['builder' => $ops->builder()?->only(['id', 'uuid', 'name']), 'template_changes' => $ops->list()]]);
+    }
+
+    public function builder(Request $request): JsonResponse
+    {
+        $meta = $this->meta();
+        Gate::authorize('update', $meta);
+        $id = $request->validate(['factory_id' => ['nullable', 'integer']])['factory_id'] ?? null;
+
+        return $this->act(function () use ($request, $meta, $id) {
+            $builder = $id ? MetaFactory::for($meta)->factoryFind((int) $id) : null;
+            $builder && Gate::authorize('update', $builder);
+            TemplateChanges::for($meta)->builderSet(Actor::human($request->user()), $builder);
+
+            return ['builder' => $builder?->only(['id', 'uuid', 'name'])];
+        });
+    }
+
+    public function abandon(Request $request, int $change): JsonResponse
+    {
+        $meta = $this->meta();
+        Gate::authorize('update', $meta);
+        $reason = $request->validate(['reason' => ['nullable', 'string', 'max:500']])['reason'] ?? null;
+
+        return $this->act(fn () => TemplateChanges::for($meta)->present(TemplateChanges::for($meta)->abandon(Actor::human($request->user()), $change, $reason)));
     }
 
     private function meta(): FactoryInstance

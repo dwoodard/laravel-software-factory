@@ -9,6 +9,7 @@ import FactoryAgent from '@/components/factory/FactoryAgent.vue';
 import FactoryFocus from '@/components/factory/FactoryFocus.vue';
 import FactoryResources from '@/components/factory/FactoryResources.vue';
 import MetaFocus from '@/components/factory/MetaFocus.vue';
+import { Button } from '@/components/ui/button';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
 import TeamRoom from '@/components/factory/TeamRoom.vue';
 import NavBar from '@/components/factory/NavBar.vue';
@@ -86,6 +87,7 @@ const props = defineProps<{
     blueprint: BlueprintDetail | null;
     change: ChangeFocus | null;
     focus: FocusRequest | null;
+    runningJob: { name: string; detail: string; blueprint: string } | null;
 }>();
 
 const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } =
@@ -198,8 +200,40 @@ const liveProps = () => [
     'blueprint',
     'change',
     'focus',
+    'runningJob',
 ];
 const refresh = () => router.reload({ only: liveProps() });
+
+// A person marks an empty factory live, or restores a retired one. Until then it runs no work.
+const changeStage = async (to: 'go-live' | 'restore') => {
+    const ok = await confirmAction({
+        title:
+            to === 'go-live'
+                ? `Mark ${props.factory.name} live?`
+                : `Restore ${props.factory.name}?`,
+        description:
+            to === 'go-live'
+                ? 'From now on it runs work, and its scheduled jobs fire.'
+                : 'It runs work again, and the scheduled jobs it had on are switched back on.',
+        confirmLabel: to === 'go-live' ? 'Go live' : 'Restore',
+    });
+    if (ok)
+        router.post(
+            `${base.value}/${to}`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    router.reload();
+                    toast.success(to === 'go-live' ? 'Live.' : 'Restored.');
+                },
+                onError: (e: Record<string, string>) =>
+                    toast.error(
+                        String(Object.values(e)[0] ?? 'That did not work.'),
+                    ),
+            },
+        );
+};
 
 // An agent pointed the person's screen at something (focus_ui). The page follows each request once, and only one made
 // in the last minute; the first one seen on opening the page is taken as already followed.
@@ -458,6 +492,13 @@ const navContext = computed<NavContext>(() => ({
         props.nextJob && untilNextJob.value
             ? { name: props.nextJob.name, in: untilNextJob.value }
             : null,
+    runningJob: props.runningJob
+        ? {
+              name: props.runningJob.name,
+              detail: props.runningJob.detail,
+              href: `${base.value}?blueprint=${props.runningJob.blueprint}`,
+          }
+        : null,
     turnStatus: props.conversation?.turn_status ?? null,
     context: props.context,
     hasConversation: !!props.conversation,
@@ -586,6 +627,25 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             class="border-b"
         />
 
+        <div
+            v-if="factory.stage === 'empty' || factory.stage === 'retired'"
+            class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm"
+            :class="factory.stage === 'empty' ? 'bg-amber-500/10' : 'bg-muted'"
+            data-testid="stage-banner"
+        >
+            <span>{{ factory.blocked }}</span>
+            <Button
+                v-if="can.manage"
+                size="sm"
+                :variant="factory.stage === 'empty' ? 'default' : 'outline'"
+                @click="
+                    changeStage(
+                        factory.stage === 'empty' ? 'go-live' : 'restore',
+                    )
+                "
+                >{{ factory.stage === 'empty' ? 'Go live' : 'Restore' }}</Button
+            >
+        </div>
         <div
             class="grid min-h-0 flex-1 overflow-x-auto"
             :class="

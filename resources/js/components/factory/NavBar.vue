@@ -44,8 +44,20 @@ const turn = computed(
                     <span class="text-foreground">{{
                         ctx.working.length
                             ? `Working: ${ctx.working.map((m) => m.name).join(', ')}`
-                            : 'Idle'
+                            : ctx.runningJob
+                              ? ''
+                              : 'Idle'
                     }}</span>
+                    <a
+                        v-if="ctx.runningJob"
+                        :href="ctx.runningJob.href"
+                        :title="ctx.runningJob.detail"
+                        class="flex items-center gap-1 text-foreground hover:underline"
+                        data-testid="running-job"
+                        ><span
+                            class="size-2.5 animate-spin rounded-full border border-current border-t-transparent"
+                        />Job: {{ ctx.runningJob.name }}</a
+                    >
                     <span
                         v-if="ctx.needsYou"
                         class="font-medium text-amber-600"

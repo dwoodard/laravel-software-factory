@@ -48,6 +48,8 @@ final class FactoryInstance extends Model implements ProjectScoped
             $agents = $own('factory_agents')->pluck('id');
 
             // Children first, and links between rows of the same table are cut before those rows go.
+            // A template change this factory was building keeps its record in the meta-factory, without the link.
+            DB::table('factory_template_changes')->where('builder_factory_id', $this->id)->update(['builder_factory_id' => null, 'work_item_id' => null]);
             $own('factory_tool_calls')->delete();
             DB::table('factory_approval_requests')->where('factory_id', $this->id)->orWhereIn('step_run_id', $steps)->delete();
             $own('factory_subagent_runs')->delete();
@@ -70,11 +72,36 @@ final class FactoryInstance extends Model implements ProjectScoped
             $own('factory_preferences')->delete();
             $own('factory_changes')->delete();
             DB::table('factory_mailbox')->where('from_factory_id', $this->id)->orWhere('to_factory_id', $this->id)->delete();
+            DB::table('factory_template_changes')->where('meta_factory_id', $this->id)->delete();
             $own('factory_events')->delete();
             $own('factory_login_links')->delete();
             DB::table('factory_agent_tool')->whereIn('agent_id', $agents)->delete();
             $own('factory_agents')->delete();
         });
+    }
+
+    /**
+     * Where the factory is in its life: empty (made from a blueprint, being prepared, runs no work until a person marks it
+     * live) or running. A factory made by a person, or before stages existed, is running.
+     */
+    public function stage(): string
+    {
+        return data_get($this->settings, 'stage') === 'empty' ? 'empty' : 'running';
+    }
+
+    public function isRetired(): bool
+    {
+        return $this->status === 'archived';
+    }
+
+    /** Why this factory starts no work now, or null when it may. Conversations are not stopped by either. */
+    public function runBlocker(): ?string
+    {
+        return match (true) {
+            $this->isRetired() => 'This factory is retired, so it starts no work. A person restores it first.',
+            $this->stage() === 'empty' => 'This factory is still empty: a person marks it live before it runs work. Prepare it in the meantime.',
+            default => null,
+        };
     }
 
     /** True for the server's meta-factory, the factory that builds and keeps the others. */

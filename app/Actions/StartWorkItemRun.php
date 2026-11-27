@@ -20,6 +20,10 @@ class StartWorkItemRun
 {
     public function handle(WorkItem $workItem, ?User $user, ?int $agentId = null): ?WorkflowRun
     {
+        // An empty factory waits for a person to mark it live, and a retired one runs nothing.
+        if ($why = $workItem->factoryInstance->runBlocker()) {
+            throw new OperationException('invalid', $why);
+        }
         if ($workItem->spec_status === 'ready') {
             return $this->pipeline($workItem, $user);
         }

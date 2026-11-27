@@ -2,6 +2,7 @@
 
 namespace App\Operations;
 
+use App\FactoryJobs\JobCatalog;
 use App\Jobs\ContinuePipelineRun;
 use App\Jobs\ReplyToConversation;
 use App\Jobs\RunSubagent;
@@ -831,6 +832,62 @@ final class FactoryOperations
         return $conversation;
     }
 
+    /**
+     * A person marks an empty factory live: from now on it runs work and its scheduled jobs fire. Only a person decides
+     * this; an owner prepares the factory before it.
+     */
+    public function goLive(Actor $actor, ?string $reason = null): void
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person marks a factory live.');
+        }
+        if ($this->factory->stage() !== 'empty') {
+            throw new OperationException('invalid', 'This factory is running already.');
+        }
+        $this->factory->update(['settings' => ['stage' => 'running'] + (array) $this->factory->settings]);
+        $this->recordChange($actor, 'stage', 'project', ['stage' => 'empty'], ['stage' => 'running'], $reason);
+        $this->record($actor, 'factory.live', "{$this->factory->name} is live: it runs work and its scheduled jobs fire".($reason ? ". {$reason}" : ''));
+    }
+
+    /**
+     * Retire the factory: it starts no work, and its scheduled jobs are switched off. Nothing is deleted, and restore puts
+     * it back with the jobs it had on. A person retires; an agent asks the meta-factory, where a person approves.
+     */
+    public function retire(Actor $actor, ?string $reason = null): void
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person retires a factory. An agent asks for it with retire_factory.');
+        }
+        if ($this->factory->isRetired()) {
+            throw new OperationException('invalid', 'This factory is retired already.');
+        }
+        if ($this->factory->isMeta()) {
+            throw new OperationException('invalid', 'The meta-factory is not retired. Delete it in its settings if you mean to.');
+        }
+        $jobs = $this->factory->cronJobs()->where('enabled', true)->pluck('id')->all();
+        $this->factory->cronJobs()->whereIn('id', $jobs)->update(['enabled' => false]);
+        $before = $this->factory->status;
+        $this->factory->update(['status' => 'archived', 'settings' => ['retired_cron' => $jobs] + (array) $this->factory->settings]);
+        $this->recordChange($actor, 'stage', 'project', ['status' => $before], ['status' => 'archived', 'cron_switched_off' => count($jobs)], $reason);
+        $this->record($actor, 'factory.retired', "{$this->factory->name} is retired".($jobs ? ', with '.count($jobs).' scheduled jobs switched off' : '').($reason ? ": {$reason}" : ''));
+    }
+
+    /** A person brings a retired factory back, with the scheduled jobs it had on. */
+    public function restore(Actor $actor, ?string $reason = null): void
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person restores a factory.');
+        }
+        if (! $this->factory->isRetired()) {
+            throw new OperationException('invalid', 'This factory is not retired.');
+        }
+        $jobs = array_map('intval', (array) data_get($this->factory->settings, 'retired_cron', []));
+        $this->factory->cronJobs()->whereIn('id', $jobs)->update(['enabled' => true]);
+        $this->factory->update(['status' => 'active', 'settings' => array_diff_key((array) $this->factory->getAttribute('settings'), ['retired_cron' => true])]);
+        $this->recordChange($actor, 'stage', 'project', ['status' => 'archived'], ['status' => 'active', 'cron_switched_on' => count($jobs)], $reason);
+        $this->record($actor, 'factory.restored', "{$this->factory->name} is restored".($jobs ? ', with its '.count($jobs).' scheduled jobs on again' : ''));
+    }
+
     /** The factory's mission, changed in its change log. An agent says why. */
     public function missionSet(Actor $actor, string $mission, ?string $reason = null): void
     {
@@ -986,6 +1043,7 @@ final class FactoryOperations
             $this->teamUpdate($actor, $member, $runs + ['reason' => $why] + (filled($spec['tools'] ?? null) ? ['enable_tools' => $spec['tools']] : []));
             isset($spec['duty']) && $this->agentDutySet($actor, $member, $spec['duty'], $why);
             isset($spec['list']) && $this->agentListSet($actor, $member, $spec['list']);
+            isset($spec['jobs']) && $this->agentJobsSet($actor, $member, $spec['jobs']);
             $members[] = $member;
         }
 
@@ -1260,6 +1318,27 @@ final class FactoryOperations
 
         $agent->update(['settings' => ['list' => $list] + (array) $agent->settings]);
         $this->record($actor, 'agent.list', "{$agent->name} keeps ".($list ? "the {$list} list" : 'every list'), "agent:{$agent->id}");
+
+        return $agent;
+    }
+
+    /**
+     * The jobs an agent has, which its Jobs tab lists. A person sets them, or a blueprint a person chose.
+     *
+     * @param  list<string>  $jobs
+     */
+    public function agentJobsSet(Actor $actor, Agent $agent, array $jobs): Agent
+    {
+        $this->ownAgent($agent);
+        if ($actor->isAgent()) {
+            throw new OperationException('denied', 'A person sets which jobs an agent has.');
+        }
+        if ($unknown = array_diff($jobs, array_keys(JobCatalog::all()))) {
+            throw new OperationException('invalid', 'Unknown jobs: '.implode(', ', $unknown).'.');
+        }
+        $jobs = array_values(array_unique($jobs));
+        $agent->update(['settings' => ['jobs' => $jobs] + (array) $agent->settings]);
+        $this->record($actor, 'agent.jobs', "{$agent->name} has the jobs: ".(implode(', ', $jobs) ?: 'none'), "agent:{$agent->id}");
 
         return $agent;
     }
@@ -1998,6 +2077,8 @@ final class FactoryOperations
         }
 
         $this->record($actor, 'change-set.'.$status, "Change for \"{$item->title}\" {$status}".($reason ? ": {$reason}" : ''), "work-item:{$item->id}");
+        // A change that builds a template change for the meta-factory moves that job on.
+        TemplateChanges::workItemDecided($item->refresh());
 
         return $set->refresh();
     }

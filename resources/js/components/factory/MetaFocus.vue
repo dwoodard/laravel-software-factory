@@ -6,7 +6,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/composables/useConfirm';
 import { ago } from '@/lib/time';
-import type { BlueprintDetail, ChangeFocus } from '@/types/factory';
+import type {
+    BlueprintDetail,
+    ChangeFocus,
+    TemplateChangeView,
+} from '@/types/factory';
 
 // The meta-factory's focus pane: a blueprint version, the way the keeper's list opens it, or one change in a factory an
 // owner keeps. A person decides here what the agents only draft: activating a version, upgrading a factory.
@@ -48,6 +52,27 @@ const upgrade = async (uuid: string, name: string, version: number) => {
             `${props.base}/meta/factories/${uuid}/upgrade`,
             { version },
             done(`${name} upgraded.`),
+        );
+};
+// The template-change job's steps, and which of them a change has done.
+const steps = ['draft', 'build', 'review', 'land', 'activate'] as const;
+const stepDone = (t: TemplateChangeView, step: string) =>
+    t.status === 'activated' ||
+    steps.indexOf(step as (typeof steps)[number]) <
+        steps.indexOf(t.step as (typeof steps)[number]);
+const abandon = async (id: number) => {
+    const ok = await confirmAction({
+        title: `Abandon CH-${id}?`,
+        description:
+            'The job stops here. Its work item stays in the builder for you to keep or dismiss.',
+        confirmLabel: 'Abandon',
+        destructive: true,
+    });
+    if (ok)
+        router.post(
+            `${props.base}/meta/template-changes/${id}/abandon`,
+            {},
+            done(`CH-${id} abandoned.`),
         );
 };
 const version = (key: string, v: number) =>
@@ -153,7 +178,10 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                             'running',
                             `Running factories ${blueprint.counts.factories}`,
                         ],
-                        ['changelog', `Changelog ${blueprint.counts.changes}`],
+                        [
+                            'changelog',
+                            `Changelog ${blueprint.counts.changes + blueprint.template_changes.length}`,
+                        ],
                     ] as const"
                     :key="id"
                     type="button"
@@ -351,31 +379,175 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                 </div>
             </div>
 
-            <div v-else class="space-y-2 text-sm">
+            <div v-else class="space-y-3 text-sm">
+                <p class="text-muted-foreground">
+                    What changed in {{ blueprint.name }}, newest first. Changes
+                    that take code are built by the builder factory and land
+                    here when a person accepts them.
+                </p>
+
+                <article
+                    v-for="t in blueprint.template_changes"
+                    :key="`ch-${t.id}`"
+                    class="rounded-md border p-3"
+                    :class="
+                        ['activated', 'rejected', 'abandoned'].includes(
+                            t.status,
+                        )
+                            ? ''
+                            : 'border-amber-500/60'
+                    "
+                    data-testid="template-change"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <span
+                            ><span
+                                class="font-mono text-xs text-muted-foreground"
+                                >CH-{{ t.id }}</span
+                            >
+                            <span class="ml-2 font-medium">{{
+                                t.title
+                            }}</span></span
+                        >
+                        <Badge variant="outline">{{
+                            t.status.replace('_', ' ')
+                        }}</Badge>
+                    </div>
+                    <p class="mt-1 line-clamp-3 text-muted-foreground">
+                        {{ t.goal }}
+                    </p>
+                    <ol class="mt-2 flex flex-wrap gap-1 text-xs">
+                        <li
+                            v-for="step in steps"
+                            :key="step"
+                            class="rounded border px-2 py-0.5"
+                            :class="
+                                stepDone(t, step)
+                                    ? 'bg-muted text-foreground'
+                                    : t.step === step
+                                      ? 'border-foreground/60'
+                                      : 'text-muted-foreground'
+                            "
+                        >
+                            {{ step }}
+                        </li>
+                    </ol>
+                    <p class="mt-2 text-xs text-muted-foreground">
+                        Tools: {{ t.tools.join(', ')
+                        }}<template v-if="t.agents">
+                            · on at the start for
+                            {{ t.agents.join(', ') }}</template
+                        >
+                    </p>
+                    <p v-if="t.next" class="mt-1 text-xs">Next: {{ t.next }}</p>
+                    <div class="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                        <a
+                            v-if="t.builder && t.work_item"
+                            :href="`/factories/${t.builder.uuid}?item=${t.work_item.id}`"
+                            class="underline-offset-2 hover:underline"
+                            >Work item {{ t.work_item.id }} in
+                            {{ t.builder.name }}</a
+                        >
+                        <button
+                            v-if="
+                                canManage &&
+                                ![
+                                    'activated',
+                                    'rejected',
+                                    'abandoned',
+                                ].includes(t.status)
+                            "
+                            type="button"
+                            class="text-muted-foreground underline hover:text-foreground"
+                            @click="abandon(t.id)"
+                        >
+                            Abandon
+                        </button>
+                    </div>
+                </article>
+
                 <article
                     v-for="c in blueprint.changes"
                     :key="c.id"
-                    class="rounded-md border p-3"
+                    class="overflow-hidden rounded-md border"
                 >
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="font-medium"
-                            >v{{ c.version }} · {{ c.kind }}</span
+                    <div class="bg-muted/40 px-4 py-3">
+                        <p
+                            class="text-[11px] tracking-wide text-muted-foreground uppercase"
                         >
-                        <span class="text-xs text-muted-foreground"
-                            >{{ c.decided_by }} · {{ ago(c.at) }}</span
+                            {{ c.heading }}
+                        </p>
+                        <p class="text-lg font-semibold">
+                            {{ c.harness?.title ?? c.reason ?? c.kind }}
+                        </p>
+                        <ul
+                            v-if="c.harness"
+                            class="mt-1 space-y-0.5 font-mono text-xs"
                         >
+                            <li v-for="tool in c.harness.tools" :key="tool">
+                                {{ tool }}
+                            </li>
+                        </ul>
+                        <p
+                            v-if="c.harness?.agents"
+                            class="mt-1 text-xs text-muted-foreground"
+                        >
+                            on at the start for
+                            {{ c.harness.agents.join(', ') }}
+                        </p>
                     </div>
-                    <p v-if="c.reason" class="mt-1">{{ c.reason }}</p>
-                    <div
-                        v-if="c.before || c.after"
-                        class="mt-2 grid grid-cols-2 gap-2 text-xs"
-                    >
-                        <pre
-                            class="max-h-48 overflow-auto rounded bg-red-500/10 p-2 whitespace-pre-wrap"
-                            >{{ json(c.before) }}</pre>
-                        <pre
-                            class="max-h-48 overflow-auto rounded bg-green-500/10 p-2 whitespace-pre-wrap"
-                            >{{ json(c.after) }}</pre>
+                    <div class="space-y-1 px-4 py-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <span
+                                ><span
+                                    class="font-mono text-xs text-muted-foreground"
+                                    >{{ c.kind }}</span
+                                >
+                                <span class="ml-2 font-medium"
+                                    >v{{ c.version }} ·
+                                    {{ c.reason ?? c.heading }}</span
+                                ></span
+                            >
+                            <span class="text-xs text-muted-foreground"
+                                >{{ c.decided_by }} · {{ ago(c.at) }}</span
+                            >
+                        </div>
+                        <p v-if="c.explains" class="text-muted-foreground">
+                            {{ c.explains }}
+                        </p>
+                        <p
+                            v-if="c.harness?.files_changed"
+                            class="text-xs text-muted-foreground"
+                        >
+                            <span v-if="c.harness.commit" class="font-mono">{{
+                                c.harness.commit
+                            }}</span>
+                            · {{ c.harness.files_changed }} files changed ·
+                            <span class="text-green-600"
+                                >+{{ c.harness.insertions }}</span
+                            >
+                            <span class="text-red-600"
+                                >−{{ c.harness.deletions }}</span
+                            >
+                        </p>
+                        <details
+                            v-if="(c.before || c.after) && !c.explains"
+                            class="text-xs"
+                        >
+                            <summary
+                                class="cursor-pointer text-muted-foreground"
+                            >
+                                Before and after
+                            </summary>
+                            <div class="mt-2 grid grid-cols-2 gap-2">
+                                <pre
+                                    class="max-h-48 overflow-auto rounded bg-red-500/10 p-2 whitespace-pre-wrap"
+                                    >{{ json(c.before) }}</pre>
+                                <pre
+                                    class="max-h-48 overflow-auto rounded bg-green-500/10 p-2 whitespace-pre-wrap"
+                                    >{{ json(c.after) }}</pre>
+                            </div>
+                        </details>
                     </div>
                 </article>
             </div>

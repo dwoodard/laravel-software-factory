@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Factories;
 
+use App\FactoryJobs\JobCatalog;
 use App\Http\Controllers\Api\WorkItemChangeSetController;
 use App\Http\Controllers\Controller;
 use App\Models\Agent;
@@ -13,6 +14,7 @@ use App\Models\FactoryInstance;
 use App\Models\Page;
 use App\Models\Project;
 use App\Models\SpecFeedback;
+use App\Models\TemplateChange;
 use App\Models\User;
 use App\Models\WorkItem;
 use App\Operations\Actor;
@@ -182,7 +184,9 @@ class FactoryController extends Controller
         $item = $request->query('item') ? $items->firstWhere('id', (int) $request->query('item')) : null;
 
         return Inertia::render('factories/Show', [
-            'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name, 'template' => data_get($factory->settings, 'template')],
+            'factory' => ['uuid' => $factory->uuid, 'name' => $factory->name, 'mission' => $factory->mission, 'lifecycle' => $factory->lifecycle, 'status' => $factory->status, 'project' => $factory->project->name, 'template' => data_get($factory->settings, 'template'),
+                // Empty until a person marks it live; retired when a person retired it. Either way it starts no work.
+                'stage' => $factory->isRetired() ? 'retired' : $factory->stage(), 'blocked' => $factory->runBlocker()],
             'agent' => $agent ? self::agentSummary($agent) : null,
             'team' => $team->map(fn (Agent $a) => [
                 'handle' => $a->handle, 'name' => $a->name, 'role' => $a->role, 'lane' => $a->lane, 'list' => $a->list(),
@@ -232,6 +236,9 @@ class FactoryController extends Controller
             // The open agent's one list, when it keeps one (the meta-factory's keeper: blueprints; an owner: its factory's
             // changes), and what the focus pane shows from it.
             'agentList' => fn () => $this->agentListPayload($factory, $agent),
+            // A job in progress, for the top bar: in the meta-factory, the newest template change that is not done.
+            'runningJob' => fn () => $factory->isMeta() && ($c = TemplateChange::query()->where('meta_factory_id', $factory->id)->whereIn('status', TemplateChange::OPEN)->latest('id')->first())
+                ? ['name' => JobCatalog::find('template-change')?->name(), 'detail' => "CH-{$c->id} {$c->title}: ".str_replace('_', ' ', $c->status), 'blueprint' => $c->blueprint_key] : null,
             'blueprint' => fn () => $factory->isMeta() && is_string($key = $request->query('blueprint')) ? $this->metaFocus(fn () => MetaFactory::for($factory)->blueprintDetail($key, $request->query('v') ? (int) $request->query('v') : null)) : null,
             'change' => fn () => $factory->isMeta() && $request->query('change') ? $this->changeFocus($factory, (int) $request->query('change')) : null,
             // The newest place an agent pointed the person's screen at, in the last minute. The page moves there once.

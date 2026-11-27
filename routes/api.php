@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\FactoryCopyController;
 use App\Http\Controllers\Api\FactoryInstanceController;
 use App\Http\Controllers\Api\FactoryOpenLinkController;
 use App\Http\Controllers\Api\FactoryRunController;
+use App\Http\Controllers\Api\LifecycleController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectRegistrationController;
 use App\Http\Controllers\Api\ProjectWorkspaceController;
@@ -69,5 +70,9 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::post('blueprints/{key}/versions/{version}/activate', [BlueprintController::class, 'activate'])->whereNumber('version');
     Route::post('blueprints/{key}/versions/{version}/retire', [BlueprintController::class, 'retire'])->whereNumber('version');
     Route::post('factories/{factory}/upgrade', [BlueprintController::class, 'upgrade']);
+    Route::post('factories/{factory}/{action}', LifecycleController::class)->whereIn('action', ['go-live', 'retire', 'restore']);
+    Route::get('template-changes', [BlueprintController::class, 'changes']);
+    Route::post('template-changes/{change}/abandon', [BlueprintController::class, 'abandon'])->whereNumber('change');
+    Route::put('meta/builder', [BlueprintController::class, 'builder']);
     Route::apiResource('tools', ToolDefinitionController::class);
 });

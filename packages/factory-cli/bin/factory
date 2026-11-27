@@ -1246,7 +1246,7 @@ HELP;
             echo "\nFactories:\n";
             foreach ($r['data']['factories'] as $f) {
                 $on = $f['blueprint'] ? "{$f['blueprint']['key']} v{$f['blueprint']['version']}" : 'no blueprint';
-                echo sprintf("  %-6s %-24s %-20s %s%s\n", $f['id'], $f['name'], $on, $f['owner'] ? "owner {$f['owner']}" : 'no owner', $f['newer_blueprint'] ? "   (v{$f['newer_blueprint']} available: factory blueprints upgrade {$f['id']})" : '');
+                echo sprintf("  %-6s %-24s %-20s %-8s %s%s\n", $f['id'], $f['name'], $on, $f['stage'] ?? 'running', $f['owner'] ? "owner {$f['owner']}" : 'no owner', $f['newer_blueprint'] ? "   (v{$f['newer_blueprint']} available: factory blueprints upgrade {$f['id']})" : '');
             }
             exit(0);
         }
@@ -1276,7 +1276,42 @@ HELP;
         echo "Upgraded from v{$r['data']['from']} to v{$r['data']['to']}.".($r['data']['changed'] ? ' '.implode(', ', $r['data']['changed']).'.' : '')." Its change log says what changed.\n";
         exit(0);
     }
-    fail('Usage: factory blueprints [list | show <key> [<version>] | activate <key> <version> | retire <key> <version> | upgrade <factory id>]');
+    if ($sub === 'changes') {
+        // Template changes: capabilities that take code, from request to an active blueprint version.
+        [, $r] = api('GET', 'template-changes');
+        echo 'Builder: '.($r['data']['builder']['name'] ?? 'none (choose one: factory blueprints builder <factory id>)')."\n\n";
+        foreach ($r['data']['template_changes'] as $c) {
+            echo sprintf("CH-%-4s %-14s %-11s %s (%s)\n", $c['id'], $c['blueprint'], $c['status'], $c['title'], implode(', ', $c['tools']));
+            $c['next'] && print("         next: {$c['next']}\n");
+        }
+        $r['data']['template_changes'] || print("No template changes yet.\n");
+        exit(0);
+    }
+    if ($sub === 'builder') {
+        $id = $argv[3] ?? fail('Usage: factory blueprints builder <factory id>|none');
+        [, $r] = api('PUT', 'meta/builder', ['factory_id' => $id === 'none' ? null : (int) $id]);
+        echo ($r['data']['builder'] ? "Template changes are built by {$r['data']['builder']['name']}." : 'No factory builds template changes now.')."\n";
+        exit(0);
+    }
+    if ($sub === 'abandon') {
+        $id = $argv[3] ?? '';
+        ctype_digit($id) || fail('Usage: factory blueprints abandon <template change id> [--reason="..."]');
+        [, $r] = api('POST', "template-changes/{$id}/abandon", array_filter(['reason' => $flag('reason')]));
+        echo "CH-{$r['data']['id']} {$r['data']['title']} is abandoned.\n";
+        exit(0);
+    }
+    fail('Usage: factory blueprints [list | show <key> [<version>] | activate <key> <version> | retire <key> <version> | upgrade <factory id> | changes | builder <factory id>|none | abandon <id>]');
+} elseif (in_array($command, ['live', 'retire', 'restore'], true)) {
+    // Where a factory is in its life: an empty one goes live, a running one retires, a retired one comes back.
+    $id = $argv[2] ?? '';
+    ctype_digit($id) || fail("Usage: factory {$command} <factory id> [--reason=\"...\"]   (ids: factory blueprints)");
+    $reason = null;
+    foreach ($argv as $a) {
+        str_starts_with($a, '--reason=') && $reason = substr($a, 9);
+    }
+    [, $r] = api('POST', "factories/{$id}/".($command === 'live' ? 'go-live' : $command), array_filter(['reason' => $reason]));
+    echo "{$r['data']['name']} is {$r['data']['stage']}.\n";
+    exit(0);
 } else {
-    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade] | open\n";
+    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade|changes|builder|abandon] | live|retire|restore <factory id> | open\n";
 }
