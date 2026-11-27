@@ -6,7 +6,7 @@ What we have learned, and what broke and why: [findings.md](findings.md)
 ## Where things stand (2026-11-25, for a handoff)
 
 Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a status note, `[ ]` open), then
-[findings.md](findings.md) (lessons L1 to L19), then this file.
+[findings.md](findings.md) (lessons L1 to L20), then this file.
 
 - **Phases 0, 1 and 2 are done, and their gates passed.** On `main` and `origin/main`.
 - **Phase 3 is built, not started.** On `main` and `origin/main` (`feature/phase-3-trial` points at the same commit):
@@ -31,6 +31,11 @@ Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a sta
   only), `/api/v1/blueprints` and `factory blueprints`. **Not built:** the eval gate (needs Phase 4's replay set), the
   owners' weekly review job, `factory configure <plan.md>`, the go-live gate and its eval cases. Blueprint
   activation needs a person only. See plan.md 5.1 to 5.7 for each item's status.
+- **Then, on `feature/meta-factory-lists` (2026-11-27):** one list per agent, the blueprint focus view, `factory_registry`,
+  `focus_ui`; the template-change job (G5), empty and running stages with go-live (G6), retire and restore (G1), and agent
+  jobs in `app/FactoryJobs` (spin-up, graduation-check, template-change, backport, templates-scan) with Run now for the
+  code-only ones. **Not built:** a Schedule button for agent jobs (cron runs on the lead only), the eval gate, the
+  owners' weekly review, the go-live eval cases, and the video's Harness tab (per-harness description, chips, on/off).
 - **Built after the handoff, on `feature/phase-3-gaps`:** pruning keeps a run copy while its change set waits for
   review, and the Review view and the change-set API show what the run cost.
 

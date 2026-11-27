@@ -115,6 +115,10 @@ Open question: which recurring job should it be pointed at first?
   changed nothing drafted a new version on MySQL only. Bodies are now normalized on the way in, including the seed, and
   compared with sorted keys.
 
+- **L20, Two sessions running the MySQL suite share one database.** `composer test:mysql` migrates `lsf_testing` fresh,
+  so a second session running it at the same time dropped tables under the first: missing tables, "table definition has
+  changed" and deadlocks, all at once. Run the MySQL suite again alone before calling a failure real.
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).
