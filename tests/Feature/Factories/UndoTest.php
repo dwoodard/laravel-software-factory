@@ -172,7 +172,7 @@ test('what an agent removed on its own shows in the main view until the person u
 
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page
         ->has('doneWithoutYou', 3)->where('doneWithoutYou.0.kind', 'work-item.dismissed')->where('doneWithoutYou.0.actor', 'Lead')
-        ->where('doneWithoutYou.2.summary', 'Deleted "First"'));
+        ->where('doneWithoutYou.2.summary', 'Deleted "First"')->where('doneWithoutYou.2.what', "page {$first->id}"));
 
     // Undone: it leaves the list.
     $ops->undo($person, $factory->events()->where('kind', 'page.deleted')->where('subject', "page:{$first->id}")->firstOrFail());

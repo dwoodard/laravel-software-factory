@@ -606,6 +606,8 @@ export type DoneWithoutYouView = {
     kind: string;
     summary: string;
     at: string | null;
+    /** Which record it was, such as "page 71". */
+    what: string | null;
 };
 
 export type CronView = {

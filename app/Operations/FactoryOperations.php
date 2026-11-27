@@ -652,6 +652,8 @@ final class FactoryOperations
 
         return array_values($events->filter(fn (FactoryEvent $e) => in_array($e->id, $open, true))->map(fn (FactoryEvent $e) => [
             'id' => $e->id, 'actor' => Str::after($e->actor, 'agent:'), 'kind' => $e->kind, 'summary' => $e->summary, 'at' => $e->getAttribute('created_at')?->toIso8601String(),
+            // Which record it was, such as "page 71", so two entries about things with the same name can be told apart.
+            'what' => $e->subject && preg_match('/\\A([a-z-]+):(\\d+)\\z/', $e->subject, $m) ? str_replace('-', ' ', $m[1]).' '.$m[2] : null,
         ])->all());
     }
 
