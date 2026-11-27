@@ -76,6 +76,17 @@ test('a project owner removes a project with its factories, and nobody else can,
     expect(Project::query()->whereKey($project->id)->exists())->toBeFalse()
         ->and(FactoryInstance::query()->whereKey($factory->id)->exists())->toBeFalse();
 
+    // A server admin may remove a project nobody owns, such as one left from a test, and the page offers it to them.
+    $admin = User::factory()->create(['email' => 'admin@example.com']);
+    config(['factory.admin_emails' => ['admin@example.com']]);
+    $orphan = Project::factory()->create(['name' => 'Leftover']);
+    $this->actingAs($admin)->get('/factories')->assertInertia(fn (Assert $page) => $page
+        ->where('projects', fn ($projects) => collect($projects)->firstWhere('name', 'Leftover')['owner'] === true));
+    $this->actingAs($me)->get('/factories')->assertInertia(fn (Assert $page) => $page
+        ->where('projects', fn ($projects) => collect($projects)->firstWhere('name', 'Leftover') === null));
+    $this->actingAs($admin)->delete("/projects/{$orphan->id}")->assertRedirect('/factories');
+    expect(Project::query()->whereKey($orphan->id)->exists())->toBeFalse();
+
     // The project that holds the meta-factory stays, with a reason.
     $meta = factoryFor($me, 'Meta');
     $meta->update(['settings' => ['kind' => 'meta']]);

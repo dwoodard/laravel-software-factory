@@ -70,7 +70,8 @@ class FactoryController extends Controller
             'projects' => $projects->map(fn (Project $p) => [
                 'id' => $p->id,
                 'name' => $p->name,
-                'owner' => $p->roleOf($request->user()) === 'owner',
+                // Whether this person may remove the project and its factories: its owners, and a server admin, who sees every project.
+                'owner' => Gate::allows('delete', $p),
                 'factories' => $p->factories->map(fn (FactoryInstance $f) => [
                     'uuid' => $f->uuid, 'name' => $f->name, 'mission' => $f->mission, 'meta' => $f->isMeta(),
                     'state' => $f->isRetired() ? 'retired' : ($f->stage() === 'empty' ? 'not-live' : 'live'),
