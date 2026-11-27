@@ -45,6 +45,8 @@ test('only a command that reads, inside the folder and away from secrets, runs w
     'read a file' => ['head -n 20 app/Models/User.php', true],
     'search named files' => ['grep -n "Route" routes/web.php', true],
     'find names' => ['find resources -name "*.vue"', true],
+    'file types and sizes' => ['git status --short && git log --oneline -3 && ls roku_app/images public/design/roku && file roku_app/images/*.png', true],
+    'file on a secret' => ['file .env', false],
     'the example env' => ['cat .env.example', true],
     'a secret' => ['cat .env', false],
     'a key' => ['cat storage/oauth-private.key', false],

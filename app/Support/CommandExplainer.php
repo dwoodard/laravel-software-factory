@@ -103,7 +103,7 @@ final class CommandExplainer
     }
 
     /** The commands that only read and may run without asking, when the rest of the rule holds too. */
-    private const READERS = ['ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'egrep', 'cmp', 'diff', 'find', 'echo', 'printf', 'test', '[', 'cd', 'git'];
+    private const READERS = ['ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'file', 'grep', 'egrep', 'cmp', 'diff', 'find', 'echo', 'printf', 'test', '[', 'cd', 'git'];
 
     /** The git commands that only read. */
     private const GIT_READS = ['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame', 'grep', 'branch'];
@@ -183,6 +183,7 @@ final class CommandExplainer
             'pwd' => ['Prints the folder it is in', 'reads'],
             'cat', 'head', 'tail', 'less', 'more' => ['Shows the contents of '.$list($args, 'its input'), 'reads'],
             'wc' => ['Counts the lines, words and characters in '.$list($args, 'its input'), 'reads'],
+            'file' => ['Says what kind of file '.$list($args, 'a file').' '.(count($args) === 1 ? 'is' : 'are').', such as its image size', 'reads'],
             'grep', 'rg', 'egrep' => self::search($w),
             'sed' => $has('-i') || (bool) preg_grep('/\A-i/', $w)
                 ? ['Edits '.$list(array_slice($args, 1), 'a file').' in place', 'changes']
