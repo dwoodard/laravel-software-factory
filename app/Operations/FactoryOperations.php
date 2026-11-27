@@ -313,6 +313,59 @@ final class FactoryOperations
         return true;
     }
 
+    /**
+     * An agent takes back its own question or approval request once it no longer applies, so the person is not asked about
+     * something that is moot. Only the agent that asked, and only while nothing was decided. A run that waited on the
+     * question goes on.
+     *
+     * @return array{withdrawn: string}
+     */
+    public function withdraw(Actor $actor, ?int $decisionId, ?int $approvalId, string $reason): array
+    {
+        $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent withdraws what it asked. A person dismisses or denies it.');
+        $this->ownAgent($agent);
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new OperationException('invalid', 'Say in reason why it no longer applies.');
+        }
+        if (($decisionId === null) === ($approvalId === null)) {
+            throw new OperationException('invalid', 'Name one thing to withdraw: question_id or approval_id.');
+        }
+
+        if ($decisionId !== null) {
+            $decision = $this->factory->decisions()->whereKey($decisionId)->where('agent_id', $agent->id)->first()
+                ?? throw new OperationException('not_found', 'You asked no such question. You can withdraw only your own.');
+            if (Decision::query()->whereKey($decision->id)->where('status', 'pending')->update(['status' => 'withdrawn', 'answer' => Str::limit($reason, 1990, ''), 'answered_at' => now()]) !== 1) {
+                throw new OperationException('invalid', "Question {$decision->id} is {$decision->status} already.");
+            }
+            $this->record($actor, 'decision.withdrawn', "{$agent->name} withdrew question {$decision->id}: ".Str::limit($reason, 120), "decision:{$decision->id}");
+            $this->clearNeedsPerson($agent->id);
+            $decision->workflow_run_id && $this->resumeWaitingRun((int) $decision->workflow_run_id);
+
+            return ['withdrawn' => "question {$decision->id}"];
+        }
+
+        $approval = ApprovalRequest::query()->where('factory_id', $this->factory->id)->whereKey($approvalId)->first();
+        if (! $approval || data_get($approval->requested_action, 'asked_by') !== $agent->name) {
+            throw new OperationException('not_found', 'You asked for no such approval. You can withdraw only your own.');
+        }
+        if (ApprovalRequest::query()->whereKey($approval->id)->where('status', 'pending')->update(['status' => 'withdrawn', 'decided_at' => now()]) !== 1) {
+            throw new OperationException('invalid', "Approval {$approval->id} is {$approval->status} already.");
+        }
+        $this->record($actor, 'approval.withdrawn', "{$agent->name} withdrew approval request {$approval->id}: ".Str::limit($reason, 120));
+
+        return ['withdrawn' => "approval {$approval->id}"];
+    }
+
+    /**
+     * Send the person's screen to a page elsewhere on this server, such as another factory the meta-factory reaches. The
+     * caller checks the agent may reach it; this only records where, so an open page follows once.
+     */
+    public function uiOpen(Actor $actor, string $url, string $label): void
+    {
+        $this->record($actor, 'ui.focus', "{$actor->name()} opened {$label}", null, ['url' => $url]);
+    }
+
     private function ownDecision(Decision $decision): void
     {
         if ($decision->factory_id !== $this->factory->id) {

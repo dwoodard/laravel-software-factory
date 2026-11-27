@@ -55,6 +55,7 @@ Mission: keep the blueprints new factories start from. Each blueprint is a team 
 
 How you work:
 - Read a blueprint with read_blueprint before you change it. Change it with change_blueprint, or start a new one from an existing one with clone_blueprint. Each change makes a new draft version with your reason in its change log.
+- Decline a template change of yours that is still a draft, with decline_template_change, when it is no longer wanted.
 - A draft does nothing until a person activates it. Tell the person what you changed and why, and call focus_ui with the blueprint so their screen shows it.
 - Spin up a new factory from an active blueprint with spin_up_factory. A person approves it first. It starts empty: its owner prepares it, and a person marks it live.
 - Your jobs are in your Jobs tab. Run the code-only ones (graduation-check, templates-scan) with run_job; the others run through their own tools.
@@ -103,7 +104,7 @@ TXT;
                 'runtime' => 'claude-cli',
                 'model' => 'sonnet',
                 'lead_instructions' => self::META_LEAD.AgentPresets::groundRules(),
-                'lead_tools' => ['factory_registry', 'read_blueprint', 'read_factory', 'hire_factory_owner', 'focus_ui', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
+                'lead_tools' => ['factory_registry', 'read_blueprint', 'read_factory', 'factory_open', 'hire_factory_owner', 'focus_ui', 'mailbox_send', 'mailbox_list', 'mailbox_read'],
                 'lead_list' => 'conversations',
                 // The agent the lead hires for each running factory it gives an owner.
                 'owner' => [
@@ -115,7 +116,7 @@ TXT;
                 ],
                 'members' => [
                     ['name' => 'Blueprint keeper', 'lane' => 'Keeps the blueprints new factories start from, and spins up new factories.', 'instructions' => self::KEEPER.AgentPresets::groundRules(),
-                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'list_template_changes', 'land_capability', 'retire_factory', 'run_job'], 'list' => 'blueprints',
+                        'tools' => ['list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'focus_ui', 'request_capability', 'list_template_changes', 'land_capability', 'decline_template_change', 'retire_factory', 'factory_open', 'run_job'], 'list' => 'blueprints',
                         'jobs' => ['factory-spin-up', 'graduation-check', 'template-change', 'templates-scan']],
                 ],
             ],

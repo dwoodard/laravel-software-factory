@@ -21,7 +21,7 @@ final class ListCronJobs implements FactoryTool
 
     public function group(): string
     {
-        return 'Scheduled jobs';
+        return 'Factory control';
     }
 
     public function description(): string

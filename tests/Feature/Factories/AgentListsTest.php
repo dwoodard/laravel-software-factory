@@ -148,9 +148,9 @@ test('a blueprint shows every harness, with exactly the tools its team starts wi
     expect($by->flatMap(fn (array $h) => $h['on'])->unique()->sort()->values()->all())->toBe($real)
         ->and($by['Coding tools']['agents'])->toContain('Developer', 'Tester')
         ->and($by['Meta factory']['on'])->toBe([])
-        ->and($by['Meta factory']['tools'])->toBe(19);
+        ->and($by['Meta factory']['tools'])->toBe(18);
 
     $metaHarnesses = collect(MetaFactory::for($meta)->blueprintDetail('meta')['harnesses'])->keyBy('group');
     expect($metaHarnesses['Meta factory']['agents'])->toEqualCanonicalizing(['Lead', 'Blueprint keeper'])
-        ->and($metaHarnesses['Interface']['on'])->toBe(['focus_ui']);
+        ->and($metaHarnesses['Factory control']['on'])->toContain('focus_ui');
 });

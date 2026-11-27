@@ -263,7 +263,14 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                                         : 'Off until someone turns it on'
                                 "
                             >
-                                <p class="font-medium">{{ h.group }}</p>
+                                <p class="font-medium">
+                                    {{ h.group }}
+                                    <code
+                                        v-if="h.key"
+                                        class="ml-1 text-[10px] font-normal text-muted-foreground"
+                                        >{{ h.key }}</code
+                                    >
+                                </p>
                                 <p class="text-xs text-muted-foreground">
                                     {{
                                         h.on.length
@@ -391,9 +398,12 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                     :key="`ch-${t.id}`"
                     class="rounded-md border p-3"
                     :class="
-                        ['activated', 'rejected', 'abandoned'].includes(
-                            t.status,
-                        )
+                        [
+                            'activated',
+                            'rejected',
+                            'abandoned',
+                            'declined',
+                        ].includes(t.status)
                             ? ''
                             : 'border-amber-500/60'
                     "
@@ -455,6 +465,7 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
                                     'activated',
                                     'rejected',
                                     'abandoned',
+                                    'declined',
                                 ].includes(t.status)
                             "
                             type="button"

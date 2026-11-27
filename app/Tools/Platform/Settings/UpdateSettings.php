@@ -24,7 +24,7 @@ final class UpdateSettings implements FactoryTool
 
     public function group(): string
     {
-        return 'Settings';
+        return 'Factory control';
     }
 
     public function description(): string

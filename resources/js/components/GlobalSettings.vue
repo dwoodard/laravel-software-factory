@@ -11,6 +11,7 @@ import type { Command } from '@/lib/palette';
 import type {
     ActivityView,
     AgentJobView,
+    HarnessInfo,
     ChangeView,
     MetaView,
     ApprovalView,
@@ -43,6 +44,7 @@ type Bundle = {
     };
     jobs: JobView[];
     agent_jobs: AgentJobView[];
+    harness_catalog: Record<string, HarnessInfo>;
     approvals: ApprovalView[];
     decisions: DecisionView[];
     commands: Record<string, string>;
@@ -245,6 +247,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :conversation-prompt="bundle?.conversation_prompt"
         :jobs="bundle?.jobs"
         :agent-jobs="bundle?.agent_jobs"
+        :harness-catalog="bundle?.harness_catalog"
         :conversation-id="openConversation"
         :context-tokens="contextTokens"
         :approvals="bundle?.approvals"

@@ -12,10 +12,13 @@ use App\Tools\Platform\Coding\WriteFile;
 use App\Tools\Platform\Cron\CreateCronJob;
 use App\Tools\Platform\Cron\DeleteCronJob;
 use App\Tools\Platform\Cron\ListCronJobs;
+use App\Tools\Platform\Identity\AgentIdentity;
 use App\Tools\Platform\Interface\FocusUi;
 use App\Tools\Platform\Meta\ChangeBlueprint;
 use App\Tools\Platform\Meta\ChangeFactory;
 use App\Tools\Platform\Meta\CloneBlueprint;
+use App\Tools\Platform\Meta\DeclineTemplateChange;
+use App\Tools\Platform\Meta\FactoryOpen;
 use App\Tools\Platform\Meta\FactoryRegistry;
 use App\Tools\Platform\Meta\HireFactoryOwner;
 use App\Tools\Platform\Meta\LandCapability;
@@ -56,6 +59,7 @@ use App\Tools\Platform\Team\RemoveTeamMember;
 use App\Tools\Platform\Team\TeamRead;
 use App\Tools\Platform\Team\TeamSend;
 use App\Tools\Platform\Team\TeamStatus;
+use App\Tools\Platform\Team\TeamWithdraw;
 use App\Tools\Platform\Team\UpdateTeamConversation;
 use App\Tools\Platform\Team\UpdateTeamMember;
 use App\Tools\Platform\WorkItems\ClearWorkItems;
@@ -74,7 +78,7 @@ use Illuminate\Support\Facades\Validator;
 final class ToolRegistry
 {
     /** @var list<class-string<FactoryTool>> */
-    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class];
+    private const TOOLS = [ListWorkItems::class, CreateWorkItem::class, ClearWorkItems::class, ListPages::class, ReadPage::class, WritePage::class, DeletePage::class, ListCronJobs::class, CreateCronJob::class, DeleteCronJob::class, SetTheme::class, GetSettings::class, UpdateSettings::class, ListModels::class, MovePage::class, CreateFolder::class, ListFiles::class, ReadFile::class, SearchFiles::class, DelegateTask::class, GetSubagentRun::class, ListTeam::class, AddTeamMember::class, UpdateTeamMember::class, RemoveTeamMember::class, TeamSend::class, TeamRead::class, TeamStatus::class, CreateUserPreference::class, ReadUserPreferences::class, UpdateUserPreference::class, DeleteUserPreference::class, WriteFile::class, EditFile::class, Bash::class, AskPerson::class, InterruptMember::class, ListChecks::class, RunCheck::class, DraftSpec::class, GetWorkItem::class, JudgeCriterion::class, ShowDiff::class, UpdateTeamConversation::class, ListBlueprints::class, ReadBlueprint::class, CloneBlueprint::class, ChangeBlueprint::class, SpinUpFactory::class, ListFactories::class, ReadFactory::class, HireFactoryOwner::class, ChangeFactory::class, ProposeBackport::class, MailboxSend::class, MailboxList::class, MailboxRead::class, FactoryRegistry::class, FocusUi::class, RequestCapability::class, ListTemplateChanges::class, LandCapability::class, RetireFactory::class, RunJob::class, TeamWithdraw::class, AgentIdentity::class, FactoryOpen::class, DeclineTemplateChange::class];
 
     /** Tools for changing the team. A new factory gives them to its lead only, and the operations refuse a member that calls them. Every agent can message the team. */
     public const TEAM = ['list_team', 'add_team_member', 'update_team_member', 'remove_team_member', 'interrupt_member', 'update_team_conversation'];
@@ -89,13 +93,32 @@ final class ToolRegistry
      * The meta-factory's tools: blueprints, other factories, owners, backports and the mailbox. No agent starts with them:
      * the meta blueprint switches them on for its own team.
      */
-    public const META = ['factory_registry', 'list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'hire_factory_owner', 'change_factory', 'propose_backport', 'mailbox_send', 'mailbox_list', 'mailbox_read', 'request_capability', 'list_template_changes', 'land_capability', 'retire_factory', 'run_job'];
+    public const META = ['factory_registry', 'list_blueprints', 'read_blueprint', 'clone_blueprint', 'change_blueprint', 'spin_up_factory', 'list_factories', 'read_factory', 'hire_factory_owner', 'change_factory', 'propose_backport', 'mailbox_send', 'mailbox_list', 'mailbox_read', 'request_capability', 'list_template_changes', 'land_capability', 'retire_factory', 'run_job', 'factory_open', 'decline_template_change'];
 
     /** Tools that act on the person's screen. No agent starts with them: a blueprint or a person switches them on. */
     public const INTERFACE = ['focus_ui'];
 
     /** Tools a new factory gives its lead and no member: the lead turns requests into specs. A person can switch them on for anyone. */
     public const LEAD = ['draft_spec'];
+
+    /**
+     * The harnesses: each tool group is one, with a short key and what it lets an agent do. The Harness tab and a
+     * blueprint's system view read them from here. Factory is the core every agent has, with no tools of its own.
+     */
+    public const HARNESSES = [
+        'Factory' => ['key' => 'factory', 'about' => "The agent's identity, mission and workspace, from its prompt and the factory's. Always on.", 'core' => true],
+        'Agent identity' => ['key' => 'identity', 'about' => 'The agent reads or sets its own name, and names itself when you ask it to.'],
+        'Coding tools' => ['key' => 'coding-tools', 'about' => "The agent writes and edits files and runs the project's checks in the factory's own working copy. Off for every agent until a person switches it on."],
+        'Pages' => ['key' => 'pages', 'about' => 'The agent keeps the list on the left current: it reads, writes, moves and deletes pages.'],
+        'Workspace' => ['key' => 'workspace', 'about' => "The agent lists, reads and searches the project's files. It cannot change them."],
+        'Work items' => ['key' => 'work-items', 'about' => 'The agent lists and creates work items, drafts their specs and clears them.'],
+        'Team' => ['key' => 'team', 'about' => 'The agent talks to the rest of the team in conversations, asks the person to decide, and withdraws a question that no longer applies. The lead also adds, changes and removes members.'],
+        'Factory mailbox' => ['key' => 'mailbox', 'about' => "The agent sends a message to another factory's lead on this server and reads the answer. A message carries no approval or permission."],
+        'Meta factory' => ['key' => 'meta', 'about' => 'The agent keeps the blueprints new factories start from and their changes, lands each change, spins up empty factories, opens and retires them, and runs its jobs.'],
+        'Factory control' => ['key' => 'control', 'about' => 'The agent does what you do in this interface: its own settings and model, the theme, scheduled jobs, and pointing your screen at something.'],
+        'Subagents' => ['key' => 'subagents', 'about' => 'The agent hands one task to a one-off subagent with its own tools and a time and tool-call budget code enforces, and reads its result.'],
+        'User preferences' => ['key' => 'preferences', 'about' => 'The agent keeps and reads what the people here want more or less of, loaded into its context.'],
+    ];
 
     /** @return array<string, FactoryTool> keyed by name */
     public static function all(): array

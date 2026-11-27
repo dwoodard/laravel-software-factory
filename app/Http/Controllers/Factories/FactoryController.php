@@ -243,7 +243,7 @@ class FactoryController extends Controller
             'change' => fn () => $factory->isMeta() && $request->query('change') ? $this->changeFocus($factory, (int) $request->query('change')) : null,
             // The newest place an agent pointed the person's screen at, in the last minute. The page moves there once.
             'focus' => fn () => ($e = $factory->events()->where('kind', 'ui.focus')->where('created_at', '>=', now()->subMinute())->latest('id')->first())
-                ? ['id' => $e->id, 'query' => data_get($e->payload, 'query'), 'by' => $e->actor] : null,
+                ? ['id' => $e->id, 'query' => data_get($e->payload, 'query'), 'url' => data_get($e->payload, 'url'), 'by' => $e->actor] : null,
             'active' => $all->contains(fn (Conversation $c) => in_array($c->turn_status, ['thinking', 'stopping'], true))
                 || $items->contains(fn (WorkItem $w) => $w->runs->contains(fn ($r) => in_array($r->status, ['pending', 'running'], true))),
         ]);

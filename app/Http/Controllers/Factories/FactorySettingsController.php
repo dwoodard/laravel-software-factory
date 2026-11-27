@@ -24,6 +24,7 @@ use App\Services\ModelCatalog;
 use App\Services\TraceReport;
 use App\Services\UsageReport;
 use App\Support\SelectedAgent;
+use App\Tools\ToolRegistry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -108,6 +109,8 @@ class FactorySettingsController extends Controller
             'jobs' => self::jobsPayload($factory),
             // The open agent's own jobs: prebuilt workflows it runs, each with Run now when it is code only.
             'agent_jobs' => $agent ? JobCatalog::for($agent) : [],
+            // Every harness: its key and what it lets an agent do, for the Harness tab.
+            'harness_catalog' => ToolRegistry::HARNESSES,
             'approvals' => FactoryController::approvalsPayload($factory),
             'decisions' => FactoryController::decisionsPayload($factory),
             // The project's named commands, which agents run with run_check. Only an owner can change them.

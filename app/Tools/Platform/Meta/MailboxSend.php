@@ -23,7 +23,7 @@ final class MailboxSend implements FactoryTool
 
     public function group(): string
     {
-        return 'Meta factory';
+        return 'Factory mailbox';
     }
 
     public function description(): string

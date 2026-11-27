@@ -192,6 +192,29 @@ final class TemplateChanges
         }
     }
 
+    /**
+     * The keeper declines its own change before anything is built: its spec is not approved and nothing ran. The builder's
+     * work item is dismissed with it, so nobody builds it. Once building starts, only a person stops it (abandon).
+     */
+    public function decline(Actor $actor, int $id, string $reason): TemplateChange
+    {
+        $change = $this->sync($this->find($id));
+        if ($actor->isAgent() && trim($reason) === '') {
+            throw new OperationException('invalid', 'Say in reason why it is declined.');
+        }
+        if ($change->status !== 'requested' || $change->workItem?->spec_status === 'ready') {
+            throw new OperationException('invalid', "Template change {$change->id} is ".($change->status === 'requested' ? 'approved to build' : str_replace('_', ' ', $change->status)).'. Only a draft is declined; a person abandons a change once it is approved or building.');
+        }
+
+        $item = $change->workItem;
+        $item && FactoryOperations::for($item->factoryInstance)->workItemDismiss($actor, $item);
+        $change->update(['status' => 'declined']);
+        $change->logStep('draft', $actor->label(), 'Declined: '.trim($reason));
+        FactoryOperations::for($this->meta)->record($actor, 'template-change.declined', "Template change {$change->id} declined: ".Str::limit(trim($reason), 120), "template-change:{$change->id}");
+
+        return $change->refresh();
+    }
+
     /** A person stops a change that is not done. Its work item stays in the builder for the person to dismiss or keep. */
     public function abandon(Actor $actor, int $id, ?string $reason = null): TemplateChange
     {

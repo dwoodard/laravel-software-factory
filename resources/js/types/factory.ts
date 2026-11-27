@@ -718,6 +718,8 @@ export type BlueprintDetail = {
     /** Every tool group, with the tools the team starts with on. A group with none on is off until someone turns it on. */
     harnesses: {
         group: string;
+        key: string | null;
+        about: string | null;
         tools: number;
         on: string[];
         agents: string[];
@@ -732,4 +734,13 @@ export type ChangeFocus = ChangeView & {
 };
 
 /** Where an agent last pointed the person's screen, within the minute. */
-export type FocusRequest = { id: number; query: string; by: string };
+export type FocusRequest = {
+    id: number;
+    query: string | null;
+    /** A page elsewhere on this server, such as another factory the meta-factory opened. */
+    url: string | null;
+    by: string;
+};
+
+/** A harness: a bundle of tools an agent gets together, with its key and what it lets the agent do. */
+export type HarnessInfo = { key: string; about: string; core?: boolean };

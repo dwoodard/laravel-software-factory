@@ -280,7 +280,7 @@ final class MetaFactory
      * and which agents have each one on. A group no agent has on starts off until someone turns it on.
      *
      * @param  array<string, mixed>  $body
-     * @return list<array{group: string, tools: int, on: list<string>, agents: list<string>}>
+     * @return list<array{group: string, key: ?string, about: ?string, tools: int, on: list<string>, agents: list<string>}>
      */
     public static function harnesses(array $body): array
     {
@@ -309,7 +309,7 @@ final class MetaFactory
         $groups = [];
         foreach ($all as $name => $tool) {
             $g = $tool->group();
-            $groups[$g] ??= ['group' => $g, 'tools' => 0, 'on' => [], 'agents' => []];
+            $groups[$g] ??= ['group' => $g, 'key' => ToolRegistry::HARNESSES[$g]['key'] ?? null, 'about' => ToolRegistry::HARNESSES[$g]['about'] ?? null, 'tools' => 0, 'on' => [], 'agents' => []];
             $groups[$g]['tools']++;
             foreach ($team as $agent => $tools) {
                 if (in_array($name, $tools, true)) {
@@ -530,6 +530,20 @@ final class MetaFactory
         $ops->record($actor, 'factory.upgraded', $why.($changed ? ': '.implode(', ', $changed) : ''));
 
         return ['from' => $from['version'], 'to' => $target->version, 'changed' => $changed];
+    }
+
+    /**
+     * Open a factory the meta-factory reaches: its address, and the person's open page goes there once.
+     *
+     * @return array{factory: string, url: string, stage: string}
+     */
+    public function open(Actor $actor, FactoryInstance $factory): array
+    {
+        $factory = $this->factoryFind($factory->id);
+        $url = route('factory.show', $factory->uuid, false);
+        $this->ops()->uiOpen($actor, $url, $factory->name);
+
+        return ['factory' => $factory->name, 'url' => url($url), 'stage' => $factory->isRetired() ? 'retired' : $factory->stage()];
     }
 
     /**

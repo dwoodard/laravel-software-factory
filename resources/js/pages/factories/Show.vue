@@ -243,7 +243,9 @@ watch(
     (focus) => {
         if (!focus || focus.id === followed.value) return;
         followed.value = focus.id;
-        router.visit(`${base.value}?${focus.query}`, { preserveScroll: true });
+        router.visit(focus.url ?? `${base.value}?${focus.query}`, {
+            preserveScroll: true,
+        });
         toast(`${focus.by} is showing you this`);
     },
 );

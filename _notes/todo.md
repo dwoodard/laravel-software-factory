@@ -35,7 +35,11 @@ Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a sta
   `focus_ui`; the template-change job (G5), empty and running stages with go-live (G6), retire and restore (G1), and agent
   jobs in `app/FactoryJobs` (spin-up, graduation-check, template-change, backport, templates-scan) with Run now for the
   code-only ones. **Not built:** a Schedule button for agent jobs (cron runs on the lead only), the eval gate, the
-  owners' weekly review, the go-live eval cases, and the video's Harness tab (per-harness description, chips, on/off).
+  owners' weekly review, the go-live eval cases, and a live run of the template-change job.
+- **Harnesses lined up with the video (2026-11-27):** `ToolRegistry::HARNESSES` gives every tool group a key and its
+  purpose (Factory core, Agent identity, Coding tools, Pages, Workspace, Work items, Team, Factory mailbox, Meta factory,
+  Factory control, Subagents, User preferences), and the Harness tab and the blueprint system view read it. Added
+  `team_withdraw`, `agent_identity`, `factory_open` and `decline_template_change`.
 - **Built after the handoff, on `feature/phase-3-gaps`:** pruning keeps a run copy while its change set waits for
   review, and the Review view and the change-set API show what the run cost.
 

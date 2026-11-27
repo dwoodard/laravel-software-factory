@@ -36,6 +36,7 @@ import { ago } from '@/lib/time';
 import type {
     ActivityView,
     AgentJobView,
+    HarnessInfo,
     BlueprintVersionView,
     ChangeView,
     MetaFactoryRow,
@@ -74,6 +75,8 @@ const props = defineProps<{
         tokens: number;
     };
     jobs?: JobView[];
+    /** Every harness by group: its key and what it does. */
+    harnessCatalog?: Record<string, HarnessInfo>;
     /** The open agent's own jobs: prebuilt workflows it runs. */
     agentJobs?: AgentJobView[];
     /** The conversation open on the factory page behind the popup, which Compact now acts on. */
@@ -506,21 +509,11 @@ const toggleTool = (id: number, enabled: boolean) =>
 
 // A harness is a bundle of tools the agent gets together. Each tool group is one harness, and its switch turns every tool in
 // the group on or off through the same endpoint as the Tools tab, so the server's rules (such as approval) still apply.
-const HARNESS_ABOUT: Record<string, string> = {
-    Pages: 'The agent keeps the list on the left current: it reads, writes, moves and deletes pages.',
-    'Work items': 'The agent lists and creates work items, and clears them.',
-    'Scheduled jobs': 'The agent lists, creates and deletes its own cron jobs.',
-    Settings:
-        'The agent reads and changes its own settings, lists models and sets the theme.',
-    Workspace:
-        "The agent lists, reads and searches the project's files. It cannot change them.",
-    'Coding tools':
-        "The agent writes and edits files and runs commands in the factory's own working copy. Off for every agent until a person switches it on.",
-    Subagents:
-        'The agent hands a task to a one-off subagent and reads its result.',
-    Team: 'The agent lists the team, adds, changes and removes members, and messages and reads team conversations.',
-    'User preferences': "The agent keeps and reads the factory's preferences.",
-};
+// Each harness's key and what it lets an agent do come from the server, so the Harness tab and a blueprint's system
+// view say the same thing.
+const coreHarness = computed(() =>
+    Object.entries(props.harnessCatalog ?? {}).find(([, h]) => h.core),
+);
 const harnesses = computed(() => {
     const groups = new Map<
         string,
@@ -533,7 +526,8 @@ const harnesses = computed(() => {
         group,
         tools,
         on: tools.filter((t) => t.enabled).length,
-        about: HARNESS_ABOUT[group] ?? '',
+        key: props.harnessCatalog?.[group]?.key ?? null,
+        about: props.harnessCatalog?.[group]?.about ?? '',
     }));
 });
 const toggleHarness = (group: string, enabled: boolean) =>
@@ -1228,6 +1222,31 @@ const err = (key: string) => props.errors[key];
                             No tools are registered.
                         </p>
                         <section
+                            v-if="coreHarness"
+                            class="rounded-md border p-3"
+                            data-testid="harness-core"
+                        >
+                            <div
+                                class="flex items-center justify-between gap-2"
+                            >
+                                <h3 class="font-medium">
+                                    {{ coreHarness[0] }}
+                                    <code
+                                        class="ml-1 rounded border px-1 text-[11px] font-normal text-muted-foreground"
+                                        >{{ coreHarness[1].key }}</code
+                                    >
+                                </h3>
+                                <span
+                                    class="text-xs text-muted-foreground"
+                                    title="Always on"
+                                    >🔒</span
+                                >
+                            </div>
+                            <p class="mt-1 text-xs text-muted-foreground">
+                                {{ coreHarness[1].about }}
+                            </p>
+                        </section>
+                        <section
                             v-for="h in harnesses"
                             :key="h.group"
                             class="rounded-md border p-3"
@@ -1239,6 +1258,11 @@ const err = (key: string) => props.errors[key];
                             >
                                 <h3 class="font-medium">
                                     {{ h.group }}
+                                    <code
+                                        v-if="h.key"
+                                        class="ml-1 rounded border px-1 text-[11px] font-normal text-muted-foreground"
+                                        >{{ h.key }}</code
+                                    >
                                     <span
                                         class="ml-1 text-xs font-normal text-muted-foreground"
                                         >{{ h.on }}/{{

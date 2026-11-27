@@ -23,7 +23,7 @@ final class FocusUi implements FactoryTool
 
     public function group(): string
     {
-        return 'Interface';
+        return 'Factory control';
     }
 
     public function description(): string
