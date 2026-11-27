@@ -110,6 +110,11 @@ Open question: which recurring job should it be pointed at first?
   which was false; it now warns when a command names an absolute path, `~` or `../`. Real confinement is D3 (a
   container or separate runner).
 
+- **L19, Two blueprint bodies that say the same thing compared as different.** The seed was stored as written in code and
+  every later version normalized, and MySQL returns JSON object keys in its own order (L12 again), so a change that
+  changed nothing drafted a new version on MySQL only. Bodies are now normalized on the way in, including the seed, and
+  compared with sorted keys.
+
 ## Still open
 
 - **O1,** Which recurring job to point the factory at for the two-week test (above).

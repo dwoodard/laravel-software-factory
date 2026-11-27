@@ -6,7 +6,7 @@ What we have learned, and what broke and why: [findings.md](findings.md)
 ## Where things stand (2026-11-25, for a handoff)
 
 Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a status note, `[ ]` open), then
-[findings.md](findings.md) (lessons L1 to L18), then this file.
+[findings.md](findings.md) (lessons L1 to L19), then this file.
 
 - **Phases 0, 1 and 2 are done, and their gates passed.** On `main` and `origin/main`.
 - **Phase 3 is built, not started.** On `main` and `origin/main` (`feature/phase-3-trial` points at the same commit):
@@ -25,6 +25,12 @@ Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a sta
 - **Not built yet:** email and Slack channels, a Settings screen for a scheduled job's spec template, Phases 4 and 5.
   Budgets are `.env` values (`FACTORY_MAX_RUN_COST`, `FACTORY_MAX_DAILY_COST`) that no operation changes, so the
   change log has no budget change to record until a budget becomes a setting.
+- **Phase 5 core built ahead of the trial, on `feature/meta-factory` (2026-11-26), at Dustin's request:** blueprints as
+  data (seeded from `FactoryTemplates`), the meta-factory (`meta` blueprint: lead and blueprint keeper), owners per
+  factory, `change_factory`, backports, upgrades and the mailbox. People reach it in Settings, Blueprints (meta-factory
+  only), `/api/v1/blueprints` and `factory blueprints`. **Not built:** the eval gate (needs Phase 4's replay set), the
+  owners' weekly review job, `factory configure <plan.md>`, the go-live gate and its eval cases. Blueprint
+  activation needs a person only. See plan.md 5.1 to 5.7 for each item's status.
 - **Built after the handoff, on `feature/phase-3-gaps`:** pruning keeps a run copy while its change set waits for
   review, and the Review view and the change-set API show what the run cost.
 
