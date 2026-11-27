@@ -144,47 +144,56 @@ export const DEFAULT_BARS: Record<BarId, string[]> = {
 export const settingsTabOf = (id: string): SettingsTab | null =>
     id.startsWith('settings:') ? (id.slice(9) as SettingsTab) : null;
 
-/** The sections of the resources pane. Whether one shows comes from the agent's harnesses; a person sets their order. */
-export type SectionId = 'list' | 'pages' | 'conversations' | 'work-items' | 'copy';
+/**
+ * The sections of the resources pane. A section shows when the agent has it: a harness (pages, team, work-items) or the
+ * one list it keeps (blueprints, a change log). A person adds and removes them for the agent, and orders them for the browser.
+ */
+export type SectionId =
+    | 'blueprints'
+    | 'changes'
+    | 'pages'
+    | 'conversations'
+    | 'work-items';
 
 export const SECTIONS: {
     id: SectionId;
     label: string;
-    /** The harness that shows it, or null for the one list an agent keeps. */
+    /** The harness that gives it, or null for a list the agent keeps. */
     harness: string | null;
     description: string;
 }[] = [
     {
-        id: 'list',
-        label: "Agent's list",
+        id: 'blueprints',
+        label: 'Blueprints',
         harness: null,
-        description: 'Blueprints or a change log, for an agent that keeps one.',
+        description: 'The templates new factories start from. Meta-factory only.',
+    },
+    {
+        id: 'changes',
+        label: 'Change log',
+        harness: null,
+        description: "How the factory this agent owns has changed. Owners only.",
     },
     {
         id: 'pages',
         label: 'Pages',
         harness: 'pages',
-        description: 'Shows when the agent has the Pages harness on.',
+        description:
+            'The Pages harness: the agent reads, writes, moves and deletes pages.',
     },
     {
         id: 'conversations',
         label: 'Conversations',
         harness: 'team',
         description:
-            'Shows when the agent has the Team harness on and is in a conversation.',
+            'The Team harness: the agent talks with the team. Its conversations show here.',
     },
     {
         id: 'work-items',
         label: 'Work items',
         harness: 'work-items',
-        description: 'Shows when the agent has the Work items harness on.',
-    },
-    {
-        id: 'copy',
-        label: "Factory's copy",
-        harness: 'work-items',
         description:
-            "Files agents changed in the factory's copy, with Work items.",
+            "The Work items harness, with the factory's copy below it.",
     },
 ];
 

@@ -59,7 +59,7 @@ const props = defineProps<{
 // beside the one list some agents keep (blueprints, changes). A member sees only the conversations it is in.
 const { itemsOf, sectionIndex } = useNavBars();
 // Each section takes the place a person gave it in Settings, Nav Bars.
-const at = (section: SectionId) => ({ order: sectionIndex(section) });
+const at = (section: SectionId) => ({ order: sectionIndex(section) * 2 });
 const has = (harness: string) => (props.harnesses ?? []).includes(harness);
 const myRooms = computed(() =>
     props.isLead
@@ -246,7 +246,7 @@ const href = (extra: Record<string, string | number | null>) => {
             class="border-b px-4 py-2 text-sm"
         />
         <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <div v-if="list === 'blueprints'" :style="at('list')">
+            <div v-if="list === 'blueprints'" :style="at('blueprints')">
                 <header class="px-4 py-2 text-sm">
                     <span class="font-semibold">Blueprints</span>
                     <p class="text-xs text-muted-foreground">
@@ -288,7 +288,7 @@ const href = (extra: Record<string, string | number | null>) => {
                 </Link>
             </div>
 
-            <div v-if="list === 'changes'" :style="at('list')">
+            <div v-if="list === 'changes'" :style="at('changes')">
                 <header class="px-4 py-2 text-sm">
                     <span class="font-semibold">Change log</span>
                     <p v-if="changeList" class="text-xs text-muted-foreground">
@@ -711,7 +711,7 @@ const href = (extra: Record<string, string | number | null>) => {
                 </template>
             </div>
 
-            <div v-if="has('work-items') && copy?.files.length" :style="at('copy')">
+            <div v-if="has('work-items') && copy?.files.length" :style="{ order: sectionIndex('work-items') * 2 + 1 }">
                 <header
                     class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
                 >

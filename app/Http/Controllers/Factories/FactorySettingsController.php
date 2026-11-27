@@ -231,6 +231,30 @@ class FactorySettingsController extends Controller
         return back();
     }
 
+    /** A person gives the agent the one list it keeps in the resources pane (blueprints, a change log), or takes it away. */
+    public function list(Request $request, FactoryInstance $factory): RedirectResponse
+    {
+        Gate::authorize('update', $factory);
+        $agent = SelectedAgent::for($request, $factory) ?? throw ValidationException::withMessages(['agent' => 'This factory has no agent.']);
+        $data = $request->validate(['list' => ['present', 'nullable', 'string', Rule::in(self::listsFor($factory, $agent))]]);
+        FactoryOperations::for($factory)->agentListSet(Actor::human($request->user()), $agent, $data['list']);
+
+        return back();
+    }
+
+    /**
+     * The lists this agent can keep: the blueprints in a meta-factory, and the change log of the factory it owns.
+     *
+     * @return list<string>
+     */
+    public static function listsFor(FactoryInstance $factory, Agent $agent): array
+    {
+        return array_values(array_filter([
+            $factory->isMeta() ? 'blueprints' : null,
+            data_get($agent->settings, 'owns_factory_id') ? 'changes' : null,
+        ]));
+    }
+
     /** The models each configured provider offers, for the dropdowns. `?refresh=1` asks the providers again. */
     public function models(Request $request, FactoryInstance $factory, ModelCatalog $catalog): JsonResponse
     {
@@ -273,6 +297,8 @@ class FactorySettingsController extends Controller
                 'defaults' => ['provider' => config('factory.default_provider'), 'model' => config('factory.default_model')],
                 'tools_supported' => app(ModelCapabilities::class)->supportsTools($agent->provider, $agent->model),
                 'context' => Compaction::settings($agent),
+                'list' => $agent->list(),
+                'lists' => self::listsFor($factory, $agent),
             ] : null,
             // A collection's tools are its factory's own: another factory's notes_save is not listed here. The description
             // and arguments come from this factory's collection, since two factories may define the same key differently.

@@ -422,6 +422,9 @@ export type AgentSettings = {
         compaction: boolean;
         chat_lines: number;
     };
+    /** The one list the agent keeps in the resources pane, and the lists it can keep. */
+    list: AgentListKind | null;
+    lists: AgentListKind[];
 };
 
 export type ToolSetting = {

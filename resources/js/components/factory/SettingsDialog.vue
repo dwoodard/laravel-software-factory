@@ -19,6 +19,8 @@ import CronPromptForm from '@/components/factory/CronPromptForm.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
 import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import NavBarsSettings from '@/components/factory/NavBarsSettings.vue';
+import type { SectionId } from '@/lib/navbars';
+import { SECTIONS } from '@/lib/navbars';
 import TeamSettings from '@/components/factory/TeamSettings.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -569,6 +571,38 @@ const toggleHarness = (group: string, enabled: boolean) =>
             enabled: t.group === group ? enabled : t.enabled,
         })),
     );
+
+// The resources pane's sections for this agent, for Nav Bars: which it has, and which it can be given. A harness section is
+// switched like the Harness tab; a list section sets the one list the agent keeps.
+const sectionState = computed(() => {
+    const agent = props.settings?.agent;
+    const harnessOn = (key: string | null) =>
+        harnesses.value.some((h) => h.key === key && h.on > 0);
+    return Object.fromEntries(
+        SECTIONS.map((s) => [
+            s.id,
+            s.harness
+                ? {
+                      on: harnessOn(s.harness),
+                      can: harnesses.value.some((h) => h.key === s.harness),
+                  }
+                : {
+                      on: agent?.list === s.id,
+                      can: !!agent?.lists.includes(s.id),
+                  },
+        ]),
+    ) as Record<SectionId, { on: boolean; can: boolean }>;
+});
+const setSection = (id: SectionId, on: boolean) => {
+    const section = SECTIONS.find((s) => s.id === id)!;
+    const harness = harnesses.value.find((h) => h.key === section.harness);
+    if (harness) return toggleHarness(harness.group, on);
+    router.put(
+        `${props.base}/agent/list`,
+        { list: on ? id : null },
+        saved(on ? `${section.label} added.` : `${section.label} removed.`),
+    );
+};
 
 // The cron form: null is closed, 'new' adds a prompt, a number edits that one.
 const cronEditing = ref<'new' | number | null>(null);
@@ -3276,7 +3310,8 @@ const err = (key: string) => props.errors[key];
                     <NavBarsSettings
                         v-else-if="tab === 'navbars'"
                         :factory-name="factoryName"
-                        @open-tab="(t) => (tab = t)"
+                        :sections="sectionState"
+                        @section="setSection"
                     />
 
                     <dl v-else class="grid grid-cols-[9rem_1fr] gap-y-2">

@@ -56,6 +56,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings', [FactorySettingsController::class, 'bundle'])->name('factory.settings');
         Route::patch('theme', [FactorySettingsController::class, 'theme'])->name('factory.theme');
         Route::put('agent/tools', [FactorySettingsController::class, 'tools'])->name('factory.tools');
+        Route::put('agent/list', [FactorySettingsController::class, 'list'])->name('factory.agent-list');
         Route::get('model-load', [ModelLoadController::class, 'show'])->name('factory.model-load');
         Route::post('model-load', [ModelLoadController::class, 'store'])->name('factory.model-load.store');
         Route::get('models', [FactorySettingsController::class, 'models'])->name('factory.models');

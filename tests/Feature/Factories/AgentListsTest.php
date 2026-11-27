@@ -208,3 +208,22 @@ test('an owner whose factory is gone gets an empty change list with no factory, 
         ->where('agentList.factory', null)
         ->where('agentList.changes', []));
 });
+
+test('a person gives an owner its change log back or takes it away, and only a list that agent can keep', function () {
+    $owner = User::factory()->create();
+    [$meta, $dev, $ownerAgent] = metaWithOwner($owner);
+    $put = fn (string $handle, ?string $list) => $this->actingAs($owner)->put("/factories/{$meta->uuid}/agent/list?m={$handle}", ['list' => $list]);
+
+    $put($ownerAgent->handle, null)->assertSessionHasNoErrors();
+    expect($ownerAgent->refresh()->list())->toBeNull();
+    $this->actingAs($owner)->get("/factories/{$meta->uuid}/settings?m={$ownerAgent->handle}")->assertJsonPath('settings.agent.lists', ['blueprints', 'changes']);
+
+    $put($ownerAgent->handle, 'changes')->assertSessionHasNoErrors();
+    expect($ownerAgent->refresh()->list())->toBe('changes');
+
+    // Pages is a harness, not a list; the lead owns no factory, so it cannot keep a change log.
+    $put($ownerAgent->handle, 'pages')->assertSessionHasErrors('list');
+    $put($meta->lead()->handle, 'changes')->assertSessionHasErrors('list');
+    // A dev team has no blueprints to keep.
+    $this->actingAs($owner)->put("/factories/{$dev->uuid}/agent/list", ['list' => 'blueprints'])->assertSessionHasErrors('list');
+});

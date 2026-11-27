@@ -57,12 +57,12 @@ export function useNavBars() {
     const resetBar = (bar: BarId) => (bars.value[bar] = [...DEFAULT_BARS[bar]]);
 
     const sectionIndex = (id: SectionId) => sectionOrder.value.indexOf(id);
-    /** Moves the section at `from` to position `to`. A `to` past the end appends. */
-    const moveSection = (from: number, to: number) => {
-        const order = [...sectionOrder.value];
-        const [id] = order.splice(from, 1);
-        if (id === undefined) return;
-        order.splice(Math.max(0, Math.min(from < to ? to - 1 : to, order.length)), 0, id);
+    /** Puts a section just before another one, or last when `before` is null. */
+    const moveSection = (id: SectionId, before: SectionId | null) => {
+        if (id === before) return;
+        const order = sectionOrder.value.filter((s) => s !== id);
+        const at = before === null ? order.length : order.indexOf(before);
+        order.splice(at < 0 ? order.length : at, 0, id);
         sections.value = order;
     };
     const resetSections = () => (sections.value = [...DEFAULT_SECTIONS]);
