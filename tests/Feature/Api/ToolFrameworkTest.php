@@ -246,7 +246,9 @@ test('an agent clearing several work items needs approval, and only pending ones
     $executor = app(ToolExecutor::class);
     $clear = app(ClearWorkItems::class);
 
-    expect($executor->execute($clear, $context, [])['approval_required'])->toBeTrue()->and($factory->workItems()->where('status', 'pending')->count())->toBe(2);
+    expect($executor->execute($clear, $context, [])['approval_required'])->toBeTrue()->and($factory->workItems()->where('status', 'pending')->count())->toBe(2)
+        // The person sees which items, not only how many, beside the call the agent made.
+        ->and(ApprovalRequest::firstOrFail()->requested_action)->toMatchArray(['items' => ["#{$pending[0]->id} a (pending)", "#{$pending[1]->id} b (pending)"], 'tool' => 'clear_work_items']);
 
     FactoryOperations::for($factory)->decideApproval(Actor::human(User::factory()->create()), ApprovalRequest::firstOrFail(), true);
 
@@ -615,4 +617,22 @@ test('a tool that throws leaves one failed call and the model sees the error', f
 
     expect($result)->toBe(['error' => 'disk full'])->and(ToolCall::count())->toBe(1)
         ->and(ToolCall::first()->status)->toBe('failed')->and(ToolCall::first()->error)->toBe('disk full');
+});
+
+test('a yes to dismiss some work items does not dismiss a different set of the same size', function () {
+    FactoryAgent::fake(['Noted.']);
+    $context = toolContext(['clear_work_items']);
+    $factory = $context->factory;
+    [$a, $b] = $factory->workItems()->createMany([['title' => 'a'], ['title' => 'b']])->all();
+    $executor = app(ToolExecutor::class);
+    $person = Actor::human(User::factory()->create());
+
+    $executor->execute(app(ClearWorkItems::class), $context, []);
+    FactoryOperations::for($factory)->decideApproval($person, ApprovalRequest::firstOrFail(), true);
+    // Before the agent uses its yes, one item goes and another arrives: still two, but not the two the person saw.
+    FactoryOperations::for($factory)->workItemDismiss($person, $b);
+    $c = $factory->workItems()->create(['title' => 'c']);
+
+    expect($executor->execute(app(ClearWorkItems::class), $context, [])['approval_required'] ?? false)->toBeTrue()
+        ->and($a->refresh()->status)->toBe('pending')->and($c->refresh()->status)->toBe('pending');
 });

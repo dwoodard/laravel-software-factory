@@ -42,6 +42,10 @@ const who = computed(
     () => (action.value.asked_by as string | undefined) ?? 'An agent',
 );
 const tool = computed(() => action.value.tool as string | undefined);
+// Exactly what the action touches, as the server listed it, so the person decides on the things and not a count.
+const items = computed(() =>
+    Array.isArray(action.value.items) ? (action.value.items as string[]) : [],
+);
 const args = computed(
     () => (action.value.arguments ?? {}) as Record<string, unknown>,
 );
@@ -159,6 +163,14 @@ const fields = computed(() =>
         <p v-if="approval.work_item" class="text-xs text-muted-foreground">
             For: {{ approval.work_item }}
         </p>
+
+        <ul
+            v-if="items.length"
+            class="mt-2 max-h-48 space-y-0.5 overflow-y-auto rounded bg-muted p-2 text-xs"
+            data-testid="approval-items"
+        >
+            <li v-for="item in items" :key="item">{{ item }}</li>
+        </ul>
 
         <p v-if="purpose" class="mt-1">
             <span class="text-muted-foreground">Why, in its words:</span>

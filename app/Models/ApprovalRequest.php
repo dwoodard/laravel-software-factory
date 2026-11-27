@@ -9,7 +9,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
-/** @property Carbon|null $decided_at */
+/**
+ * @property Carbon|null $decided_at
+ * @property array<string, mixed>|null $requested_action what the agent asked for, and what the operation listed for the person
+ */
 final class ApprovalRequest extends Model implements ProjectScoped
 {
     /** @use HasFactory<ApprovalRequestFactory> */

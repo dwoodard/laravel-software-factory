@@ -108,7 +108,11 @@ final class FactoryOperations
      *
      * @throws ApprovalRequired
      */
-    public function requireApproval(Actor $actor, string $key, string $summary): void
+    /**
+     * @param  list<string>  $items  exactly what the action touches, one line each, shown on the approval so the person
+     *                               decides on the things themselves and not on a count
+     */
+    public function requireApproval(Actor $actor, string $key, string $summary, array $items = []): void
     {
         if (! $actor->isAgent()) {
             return;
@@ -131,7 +135,7 @@ final class FactoryOperations
         $request = ApprovalRequest::query()->create([
             // The summary is a label that fits its column. What the agent asked for in full is kept with the request.
             'factory_id' => $this->factory->id, 'key' => $key, 'summary' => Str::limit($summary, 254, '…'), 'status' => 'pending',
-            'expires_at' => now()->addHours(self::APPROVAL_TTL_HOURS),
+            'expires_at' => now()->addHours(self::APPROVAL_TTL_HOURS), 'requested_action' => $items === [] ? null : ['items' => $items],
         ]);
         $this->record($actor, 'approval.requested', $summary);
 
@@ -814,9 +818,12 @@ final class FactoryOperations
             ->when($ids === null, fn ($q) => $q->where('status', 'pending'), fn ($q) => $q->whereKey($ids))
             ->whereDoesntHave('runs', fn ($q) => $q->whereIn('status', ['pending', 'running']));
 
-        $count = $items()->count();
+        // The approval names each item and is bound to exactly these, so a yes never dismisses a different set of the same size.
+        $listed = $items()->orderBy('id')->get(['id', 'title', 'status']);
+        $count = $listed->count();
         if ($count > 1) {
-            $this->requireApproval($actor, "work-items.clear {$count}", "Dismiss {$count} work items");
+            $ids = $listed->pluck('id')->implode(',');
+            $this->requireApproval($actor, "work-items.clear {$count} ".substr(sha1($ids), 0, 16), "Dismiss {$count} work items", array_values($listed->map(fn ($w) => "#{$w->id} {$w->title} ({$w->status})")->all()));
         }
 
         return DB::transaction(function () use ($actor, $items) {
