@@ -432,7 +432,7 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
 <template>
     <div
         ref="tree"
-        class="flex min-h-24 flex-col"
+        class="flex min-h-24 shrink-0 flex-col"
         role="tree"
         aria-label="Pages"
         aria-multiselectable="true"
