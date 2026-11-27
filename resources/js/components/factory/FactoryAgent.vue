@@ -419,6 +419,13 @@ const switchTo = (choice: Choice) =>
         },
     );
 
+// Enter sends, Shift+Enter adds a line. Skip while an IME is composing text.
+const onEnter = (event: KeyboardEvent) => {
+    if (event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    send();
+};
+
 const send = () => {
     if (!canSend.value || !props.conversation) return;
     router.post(
@@ -904,12 +911,11 @@ watch(
                 v-model="text"
                 rows="3"
                 class="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                :placeholder="`Message ${agent?.name ?? 'the agent'}. Paste or drop pictures here (Cmd+Enter to send)`"
+                :placeholder="`Message ${agent?.name ?? 'the agent'}. Paste or drop pictures here (Enter to send, Shift+Enter for a new line)`"
                 id="message-box"
                 aria-label="Message"
                 @paste="onPaste"
-                @keydown.meta.enter.prevent="send"
-                @keydown.ctrl.enter.prevent="send"
+                @keydown.enter="onEnter"
             />
             <div class="mt-2 flex items-center justify-between">
                 <button
