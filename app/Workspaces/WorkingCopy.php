@@ -31,7 +31,7 @@ final class WorkingCopy
     public const SHRINK_CHECK_BYTES = 400;
 
     /** The same files the read-only workspace never shows are never written here. */
-    private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
+    public const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
     /** @param  string|null  $worktreeOf  the person's checkout this copy is a git worktree of, or null for a clone */
     private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home, private readonly ?string $worktreeOf = null) {}

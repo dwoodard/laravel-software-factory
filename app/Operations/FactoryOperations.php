@@ -36,6 +36,7 @@ use App\Services\ModelCatalog;
 use App\Services\Notifier;
 use App\Support\AgentPresets;
 use App\Support\Blueprints;
+use App\Support\CommandExplainer;
 use App\Tools\ToolContext;
 use App\Tools\ToolRegistry;
 use App\Workspaces\GitHub;
@@ -1772,9 +1773,12 @@ final class FactoryOperations
             throw new OperationException('invalid', 'Give a command to run.');
         }
 
-        $this->requireApproval($actor, 'code.run '.($actor->isAgent() ? $actor->agent->id : 0).' '.sha1($command), 'Run in the working copy: '.Str::limit($command, 400));
+        // A command that only reads, inside the agent's own folder and away from its secrets, runs at once: the person asked
+        // not to be stopped for those. Anything else waits for their yes to exactly this command.
+        $unasked = $actor->isAgent() && CommandExplainer::runsUnasked($command);
+        $unasked || $this->requireApproval($actor, 'code.run '.($actor->isAgent() ? $actor->agent->id : 0).' '.sha1($command), 'Run in the working copy: '.Str::limit($command, 400));
         $result = $this->copy()->run($command, $timeout);
-        $this->record($actor, 'code.ran', 'Command run in the working copy (exit '.($result['exit_code'] ?? 'none').'): '.Str::limit($command, 120));
+        $this->record($actor, 'code.ran', 'Command run in the working copy'.($unasked ? ', without asking because it only reads' : '').' (exit '.($result['exit_code'] ?? 'none').'): '.Str::limit($command, 120));
 
         return ['command' => $command] + $result;
     }

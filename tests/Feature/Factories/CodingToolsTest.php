@@ -161,17 +161,18 @@ test('each copy runs commands with a temporary folder of its own, so a cache the
 
 test('a long command asks for approval with a summary that fits, and the person sees and runs the whole command', function () {
     [$owner, $factory] = codingFactory();
-    $command = 'echo '.str_repeat('a', 600);
+    // Code that runs is asked about: a command that only reads would run at once.
+    $command = 'php -r '.escapeshellarg('echo "'.str_repeat('a', 600).'";');
 
     $asked = code($factory, 'bash', ['command' => $command]);
     $approval = ApprovalRequest::query()->findOrFail($asked['approval_id']);
     expect($asked['approval_required'])->toBeTrue()
-        ->and(mb_strlen((string) $approval->summary))->toBeLessThanOrEqual(255)->and($approval->summary)->toStartWith('Run in the working copy: echo aaa')
+        ->and(mb_strlen((string) $approval->summary))->toBeLessThanOrEqual(255)->and($approval->summary)->toStartWith("Run in the working copy: php -r 'echo \"aaa")
         ->and(data_get($approval->requested_action, 'arguments.command'))->toBe($command);
 
     // Approving the cut summary still binds the exact command: a shorter one is asked about again.
     FactoryOperations::for($factory)->decideApproval(Actor::human($owner), $approval, true);
-    expect(code($factory, 'bash', ['command' => 'echo '.str_repeat('a', 300)])['approval_required'])->toBeTrue()
+    expect(code($factory, 'bash', ['command' => 'php -r '.escapeshellarg('echo "'.str_repeat('a', 300).'";')])['approval_required'])->toBeTrue()
         ->and(code($factory, 'bash', ['command' => $command])['output'])->toBe(str_repeat('a', 600));
 });
 
@@ -187,7 +188,7 @@ test('a command runs only after a person approves that exact command, without th
     // Still waiting: asking again does not run it, and a different command needs its own approval.
     expect(code($factory, 'bash', ['command' => $command])['approval_required'])->toBeTrue();
     FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
-    expect(code($factory, 'bash', ['command' => 'echo other'])['approval_required'])->toBeTrue();
+    expect(code($factory, 'bash', ['command' => 'touch other'])['approval_required'])->toBeTrue();
 
     $ran = code($factory, 'bash', ['command' => $command]);
     expect($ran['exit_code'])->toBe(0)->and($ran['output'])->toContain('secret=[]')->toContain('# code')->toContain((string) realpath(WorkingCopy::for($factory)->root))
@@ -206,4 +207,17 @@ test('deleting a factory removes its working copy', function () {
 
     $factory->delete();
     expect(is_dir($root))->toBeFalse();
+});
+
+test('a command that only reads inside the copy runs at once, and anything else, or near a secret, waits for a person', function () {
+    [, $factory] = codingFactory();
+
+    $ran = code($factory, 'bash', ['command' => 'git status --short && git log --oneline -3 && ls app 2>/dev/null && cat README.md', 'purpose' => 'Look around.']);
+    expect($ran)->not->toHaveKey('approval_required')->and($ran['exit_code'])->toBe(0)->and($ran['output'])->toContain('# code')
+        ->and(ApprovalRequest::query()->count())->toBe(0)
+        ->and($factory->events()->where('kind', 'code.ran')->value('summary'))->toContain('without asking because it only reads');
+
+    foreach (['cat .env', 'grep -r SECRET .', 'cat ../outside.txt', 'cat /etc/hosts', 'ls ~', 'echo $HOME', 'git status | sh', 'ls > out.txt', 'git -c core.pager=sh log', 'cat .e*', 'git show HEAD:.env', 'touch x', 'php artisan test'] as $command) {
+        expect(code($factory, 'bash', ['command' => $command])['approval_required'] ?? false)->toBeTrue($command);
+    }
 });
