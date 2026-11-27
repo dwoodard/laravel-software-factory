@@ -42,6 +42,8 @@ return [
     'working_copies_path' => env('FACTORY_WORKING_COPIES_PATH', storage_path('app/factory/working')),
     // Flock's CLI, for the links to a checkout and each agent's worktree. Empty: found on the PATH or where Flock installs it. none: no links.
     'flock_binary' => env('FACTORY_FLOCK_BINARY', ''),
+    // GitHub's CLI, for the pull requests from agent branches and for a person opening one. Empty: found on the PATH. none: no pull requests.
+    'gh_binary' => env('FACTORY_GH_BINARY', ''),
     // Load a local model (LM Studio, Ollama) before the first message that needs it, and report how far it got.
     'model_loading' => [
         'enabled' => (bool) env('FACTORY_PRELOAD_MODELS', true),

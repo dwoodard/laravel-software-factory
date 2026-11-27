@@ -32,6 +32,7 @@ use App\Support\CommandExplainer;
 use App\Support\Evidence;
 use App\Support\MessagePresenter;
 use App\Support\SelectedAgent;
+use App\Workspaces\PullRequests;
 use App\Workspaces\WorkingCopy;
 use App\Workspaces\Worktrees;
 use Cron\CronExpression;
@@ -222,6 +223,8 @@ class FactoryController extends Controller
             'copy' => fn () => WorkingCopy::for($factory)->changes(),
             // The person's checkout and each agent's own worktree, with their links, for an open agent with the Worktrees harness.
             'worktrees' => fn () => $agent?->hasWorktrees() ? Worktrees::for($factory) : [],
+            // Open GitHub pull requests from this factory's agent branches, waiting for the person's review.
+            'pullRequests' => fn () => $agent?->hasWorktrees() ? PullRequests::for($factory) : [],
             'workItems' => $items->map(fn (WorkItem $w) => ['id' => $w->id, 'title' => $w->title, 'status' => $w->status, 'conversation_id' => $w->conversation_id, 'runs' => $w->runs->count(), 'created_at' => $w->created_at?->toIso8601String()])->values(),
             'selectedItem' => $item ? $this->itemPayload($item) : null,
             'can' => ['manage' => Gate::allows('update', $factory)],

@@ -33,5 +33,6 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <env name="FACTORY_FLOCK_BINARY" value="none"/>
+        <env name="FACTORY_GH_BINARY" value="none"/>
     </php>
 </phpunit>

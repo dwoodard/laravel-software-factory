@@ -207,8 +207,30 @@ export type WorktreeRow = {
     path: string | null;
     url: string | null;
     files: number;
+    /** What the branch changes against the checkout's branch, committed or not. */
+    changed: { path: string; insertions: number; deletions: number }[];
     insertions: number;
     deletions: number;
+    /** The open GitHub pull request from this branch, if there is one. */
+    pull_request: { number: number; url: string } | null;
+};
+
+/** An open GitHub pull request from one of the factory's agent branches, waiting for the person's review. */
+export type PullRequestRow = {
+    number: number;
+    title: string;
+    url: string;
+    branch: string;
+    base: string;
+    handle: string;
+    draft: boolean;
+    /** GitHub's review decision: APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or null. */
+    review: string | null;
+    checks: 'passing' | 'failing' | 'pending' | null;
+    files: { path: string; insertions: number; deletions: number; url: string }[];
+    insertions: number;
+    deletions: number;
+    updated_at: string | null;
 };
 
 export type StepView = {

@@ -26,6 +26,7 @@ import type {
     AgentListPayload,
     CopyChanges,
     PageNode,
+    PullRequestRow,
     RoomSummary,
     TeamMember,
     WorkItemSummary,
@@ -39,6 +40,8 @@ const props = defineProps<{
     copy?: CopyChanges | null;
     /** The person's checkout and each agent's own worktree, shown to an agent with the Worktrees harness. */
     worktrees?: WorktreeRow[];
+    /** Open GitHub pull requests from the factory's agent branches, waiting for the person's review. */
+    pullRequests?: PullRequestRow[];
     pages: PageNode[];
     selectedId: number | null;
     selectedPageId: number | null;
@@ -91,6 +94,88 @@ const changeList = computed(() =>
         ? { ...props.agentList, factory: props.agentList.factory }
         : null,
 );
+
+// A person opens a draft pull request from a member's worktree: its changes are committed to its branch and pushed.
+const opening = ref<string | null>(null);
+const openPullRequest = async (w: WorktreeRow) => {
+    if (!w.handle || opening.value) return;
+    const ok = await confirmAction({
+        title: `Open a pull request from ${w.branch}?`,
+        description: `${w.name}'s uncommitted changes are committed to ${w.branch}, the branch is pushed to GitHub, and a draft pull request opens against your checkout's branch.`,
+        confirmLabel: 'Open pull request',
+    });
+    if (!ok) return;
+    opening.value = w.handle;
+    router.post(
+        `${props.base}/team/${w.handle}/pull-request`,
+        {},
+        {
+            preserveScroll: true,
+            onError: (e) => toast.error(e.pull_request ?? 'Could not open it.'),
+            onFinish: () => (opening.value = null),
+        },
+    );
+};
+
+// Which worktrees show their changed files, and the one file whose diff is open in each.
+const openTrees = ref<string[]>([]);
+const toggleTree = (handle: string) =>
+    (openTrees.value = openTrees.value.includes(handle)
+        ? openTrees.value.filter((x) => x !== handle)
+        : [...openTrees.value, handle]);
+const diffs = ref<
+    Record<string, { path: string; text: string | null; loading: boolean }>
+>({});
+const showDiff = async (handle: string, path: string) => {
+    if (diffs.value[handle]?.path === path) {
+        const { [handle]: _closed, ...rest } = diffs.value;
+        diffs.value = rest;
+        return;
+    }
+    diffs.value = {
+        ...diffs.value,
+        [handle]: { path, text: null, loading: true },
+    };
+    let text = 'Could not load the diff.';
+    try {
+        const res = await fetch(
+            `${props.base}/team/${handle}/diff?path=${encodeURIComponent(path)}`,
+            {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            },
+        );
+        const body = await res.json();
+        text = res.ok ? body.diff || 'No changes.' : (body.message ?? text);
+    } catch {
+        // The message above stands.
+    }
+    if (diffs.value[handle]?.path === path)
+        diffs.value = {
+            ...diffs.value,
+            [handle]: { path, text, loading: false },
+        };
+};
+const lineClass = (line: string) =>
+    line.startsWith('+') && !line.startsWith('+++')
+        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+        : line.startsWith('-') && !line.startsWith('---')
+          ? 'bg-red-500/10 text-red-700 dark:text-red-300'
+          : line.startsWith('@@')
+            ? 'text-sky-600 dark:text-sky-400'
+            : 'text-muted-foreground';
+
+// Which pull requests show their files.
+const openPrs = ref<number[]>([]);
+const togglePr = (n: number) =>
+    (openPrs.value = openPrs.value.includes(n)
+        ? openPrs.value.filter((x) => x !== n)
+        : [...openPrs.value, n]);
+const reviewLabel: Record<string, string> = {
+    APPROVED: 'approved',
+    CHANGES_REQUESTED: 'changes requested',
+    REVIEW_REQUIRED: 'review required',
+};
 
 // A new conversation, started from the list. Everyone on the team is in it unless unticked, so Start alone is enough.
 // The lead is in every conversation. A first message is optional: without one the conversation opens empty.
@@ -800,13 +885,26 @@ const href = (extra: Record<string, string | number | null>) => {
                     >
                         <div class="flex items-center justify-between gap-2">
                             <span class="truncate font-medium">{{ w.name }}</span>
-                            <span
-                                v-if="w.files"
-                                class="shrink-0 text-muted-foreground"
-                                >{{ w.files }} files, +{{ w.insertions }} −{{
-                                    w.deletions
-                                }}</span
+                            <button
+                                v-if="w.files && w.handle"
+                                type="button"
+                                class="flex shrink-0 items-center gap-0.5 text-muted-foreground hover:text-foreground"
+                                :aria-expanded="openTrees.includes(w.handle)"
+                                :data-testid="`worktree-files-${w.handle}`"
+                                @click="toggleTree(w.handle)"
                             >
+                                {{ w.files }} files, +{{ w.insertions }} −{{
+                                    w.deletions
+                                }}
+                                <component
+                                    :is="
+                                        openTrees.includes(w.handle)
+                                            ? ChevronDown
+                                            : ChevronRight
+                                    "
+                                    class="size-3"
+                                />
+                            </button>
                             <span
                                 v-else-if="!w.made"
                                 class="shrink-0 text-muted-foreground"
@@ -819,6 +917,48 @@ const href = (extra: Record<string, string | number | null>) => {
                             :title="w.path ?? undefined"
                             >{{ w.branch }}</code
                         >
+                        <ul
+                            v-if="w.handle && openTrees.includes(w.handle)"
+                            class="space-y-0.5 py-1"
+                        >
+                            <li v-for="f in w.changed" :key="f.path">
+                                <button
+                                    type="button"
+                                    class="flex w-full items-center justify-between gap-2 text-left hover:text-foreground"
+                                    :aria-expanded="diffs[w.handle]?.path === f.path"
+                                    @click="showDiff(w.handle, f.path)"
+                                >
+                                    <code class="truncate">{{ f.path }}</code>
+                                    <span class="shrink-0 text-muted-foreground"
+                                        >+{{ f.insertions }} −{{
+                                            f.deletions
+                                        }}</span
+                                    >
+                                </button>
+                                <div
+                                    v-if="diffs[w.handle]?.path === f.path"
+                                    class="mt-1 max-h-96 overflow-auto rounded border bg-muted/30 font-mono text-[11px] leading-4"
+                                >
+                                    <p
+                                        v-if="diffs[w.handle].loading"
+                                        class="px-2 py-1 text-muted-foreground"
+                                    >
+                                        Loading…
+                                    </p>
+                                    <div v-else class="w-max min-w-full">
+                                        <div
+                                            v-for="(line, i) in (
+                                                diffs[w.handle].text ?? ''
+                                            ).split('\n')"
+                                            :key="i"
+                                            class="px-2 whitespace-pre"
+                                            :class="lineClass(line)"
+                                            v-text="line || ' '"
+                                        />
+                                    </div>
+                                </div>
+                            </li>
+                        </ul>
                         <a
                             v-if="w.url"
                             :href="w.url"
@@ -826,6 +966,139 @@ const href = (extra: Record<string, string | number | null>) => {
                             rel="noopener"
                             class="block truncate text-primary underline-offset-2 hover:underline"
                             >{{ w.url }}</a
+                        >
+                        <a
+                            v-if="w.pull_request"
+                            :href="w.pull_request.url"
+                            target="_blank"
+                            rel="noopener"
+                            class="block text-primary underline-offset-2 hover:underline"
+                            >Pull request #{{ w.pull_request.number }}</a
+                        >
+                        <button
+                            v-else-if="canManage && w.kind === 'agent' && w.made"
+                            type="button"
+                            class="text-primary underline-offset-2 hover:underline disabled:opacity-50"
+                            :disabled="opening !== null"
+                            :data-testid="`open-pull-request-${w.handle}`"
+                            @click="openPullRequest(w)"
+                        >
+                            {{
+                                opening === w.handle
+                                    ? 'Opening pull request…'
+                                    : 'Open pull request'
+                            }}
+                        </button>
+                    </li>
+                </ul>
+            </div>
+
+            <div
+                v-if="has('worktrees') && pullRequests?.length"
+                :style="{ order: sectionIndex('work-items') * 2 + 1 }"
+            >
+                <header
+                    class="flex items-center justify-between gap-2 border-y px-4 py-2 text-sm"
+                >
+                    <button
+                        type="button"
+                        class="flex items-center gap-1 font-semibold"
+                        :aria-expanded="!collapsed.pullRequests"
+                        data-testid="section-toggle-pull-requests"
+                        @click="toggle('pullRequests')"
+                    >
+                        <component
+                            :is="
+                                collapsed.pullRequests
+                                    ? ChevronRight
+                                    : ChevronDown
+                            "
+                            class="size-3.5 text-muted-foreground"
+                        />
+                        Pull Requests
+                    </button>
+                    <span class="text-xs text-muted-foreground"
+                        >waiting for your review</span
+                    >
+                </header>
+                <ul
+                    v-show="!collapsed.pullRequests"
+                    class="divide-y text-xs"
+                    data-testid="pull-requests"
+                >
+                    <li
+                        v-for="pr in pullRequests"
+                        :key="pr.number"
+                        class="space-y-1 px-4 py-2"
+                    >
+                        <button
+                            type="button"
+                            class="flex w-full items-start justify-between gap-2 text-left"
+                            :aria-expanded="openPrs.includes(pr.number)"
+                            @click="togglePr(pr.number)"
+                        >
+                            <span class="min-w-0">
+                                <span class="text-muted-foreground"
+                                    >#{{ pr.number }}</span
+                                >
+                                <span class="font-medium"> {{ pr.title }}</span>
+                            </span>
+                            <span class="shrink-0 text-muted-foreground"
+                                >{{ pr.files.length }} files, +{{
+                                    pr.insertions
+                                }}
+                                −{{ pr.deletions }}</span
+                            >
+                        </button>
+                        <div class="flex flex-wrap items-center gap-1">
+                            <Badge v-if="pr.draft" variant="outline"
+                                >draft</Badge
+                            >
+                            <Badge
+                                v-if="pr.review && reviewLabel[pr.review]"
+                                :variant="
+                                    pr.review === 'CHANGES_REQUESTED'
+                                        ? 'destructive'
+                                        : 'secondary'
+                                "
+                                >{{ reviewLabel[pr.review] }}</Badge
+                            >
+                            <Badge
+                                v-if="pr.checks"
+                                :variant="
+                                    pr.checks === 'failing'
+                                        ? 'destructive'
+                                        : 'secondary'
+                                "
+                                >checks {{ pr.checks }}</Badge
+                            >
+                            <code class="truncate text-muted-foreground"
+                                >{{ pr.handle }} → {{ pr.base }}</code
+                            >
+                        </div>
+                        <ul
+                            v-if="openPrs.includes(pr.number)"
+                            class="space-y-0.5 pt-1"
+                        >
+                            <li v-for="f in pr.files" :key="f.path">
+                                <a
+                                    :href="f.url"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="underline-offset-2 hover:underline"
+                                    ><code>{{ f.path }}</code></a
+                                >
+                                <span class="text-muted-foreground">
+                                    +{{ f.insertions }} −{{ f.deletions }}</span
+                                >
+                            </li>
+                        </ul>
+                        <a
+                            :href="pr.url"
+                            target="_blank"
+                            rel="noopener"
+                            class="block text-primary underline-offset-2 hover:underline"
+                            >Review on GitHub</a
                         >
                     </li>
                 </ul>

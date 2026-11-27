@@ -15,10 +15,12 @@ use App\Http\Controllers\Factories\ModelLoadController;
 use App\Http\Controllers\Factories\OpenLinkController;
 use App\Http\Controllers\Factories\PageController;
 use App\Http\Controllers\Factories\ProjectCommandsController;
+use App\Http\Controllers\Factories\PullRequestController;
 use App\Http\Controllers\Factories\RoomController;
 use App\Http\Controllers\Factories\SubagentController;
 use App\Http\Controllers\Factories\TeamController;
 use App\Http\Controllers\Factories\WorkItemSpecController;
+use App\Http\Controllers\Factories\WorktreeDiffController;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'Welcome')->name('home');
@@ -50,6 +52,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('collaboration', [RoomController::class, 'collaboration'])->name('factory.collaboration');
         Route::patch('conversation-prompt', [RoomController::class, 'prompt'])->name('factory.conversation-prompt');
         Route::delete('team/{agent:handle}', [TeamController::class, 'destroy'])->name('factory.team.destroy');
+        Route::get('team/{agent:handle}/diff', [WorktreeDiffController::class, 'show'])->name('factory.team.diff');
+        Route::post('team/{agent:handle}/pull-request', [PullRequestController::class, 'store'])->middleware('throttle:10,1')->name('factory.team.pull-request');
         Route::delete('conversations/{conversation}', [ConversationController::class, 'destroy'])->name('factory.conversations.destroy');
         Route::delete('work-items/{work_item}', [ConversationController::class, 'destroyWorkItem'])->name('factory.work-items.destroy');
         Route::patch('agent', [FactorySettingsController::class, 'agent'])->name('factory.agent');

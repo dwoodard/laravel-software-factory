@@ -38,10 +38,13 @@ use App\Support\AgentPresets;
 use App\Support\Blueprints;
 use App\Tools\ToolContext;
 use App\Tools\ToolRegistry;
+use App\Workspaces\GitHub;
+use App\Workspaces\PullRequests;
 use App\Workspaces\WorkingCopy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
@@ -2327,6 +2330,59 @@ final class FactoryOperations
         }
 
         return array_values(array_filter($paths, fn (string $path) => ! collect($prefixes)->contains(fn (string $p) => $path === $p || str_starts_with($path, $p.'/'))));
+    }
+
+    // --- pull requests -------------------------------------------------------------------------------------
+
+    /**
+     * A person opens a draft GitHub pull request from a member's worktree branch: what the member has not committed is
+     * committed to its branch, the branch is pushed, and the pull request targets the person's current branch. Only a
+     * person does this, since it is the step where work leaves the factory.
+     *
+     * @return array{number: int, url: string}
+     */
+    public function pullRequestOpen(Actor $actor, Agent $member): array
+    {
+        if (! $actor->isHuman()) {
+            throw new OperationException('denied', 'Only a person opens a pull request.');
+        }
+        if ($member->factory_id !== $this->factory->id) {
+            throw new OperationException('not_found', 'No such agent in this factory.');
+        }
+        $project = $this->factory->project;
+        if (! $project->followsFolder() || ! $member->worksInOwnCopy()) {
+            throw new OperationException('invalid', "{$member->name} has no worktree of your checkout to open a pull request from.");
+        }
+        $copy = WorkingCopy::forAgent($member);
+        $branch = $copy->exists() ? $copy->currentBranch() : null;
+        if ($branch === null) {
+            throw new OperationException('invalid', "{$member->name} has not written anything yet.");
+        }
+        if ($open = PullRequests::forBranch($this->factory, $branch)) {
+            throw new OperationException('invalid', "{$branch} already has pull request #{$open['number']}: {$open['url']}");
+        }
+        $checkout = (string) $project->local_path;
+        $base = trim(Process::path($checkout)->run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])->output());
+        if ($base === '' || $base === 'HEAD' || $base === $branch) {
+            throw new OperationException('invalid', 'Your checkout is not on a branch a pull request can target.');
+        }
+
+        $copy->commitAll("{$member->name}: work from the factory");
+        $commits = array_values(array_filter(explode("\n", trim(Process::path($copy->root)->run(['git', 'log', '--format=%s', "{$base}..HEAD"])->output()))));
+        if ($commits === []) {
+            throw new OperationException('invalid', "{$branch} has nothing that is not already on {$base}.");
+        }
+        $files = $copy->filesSince($base);
+        $title = count($commits) === 1 && ! str_ends_with($commits[0], 'work from the factory') ? $commits[0] : "{$member->name}: {$branch}";
+        $body = "Work by {$member->name} in the factory, opened as a draft by {$actor->label()} for review.\n\n"
+            .implode("\n", array_map(fn (array $f) => "- `{$f['path']}` +{$f['insertions']} -{$f['deletions']}", $files));
+
+        $github = app(GitHub::class);
+        $github->push($checkout, $copy->root, $branch);
+        $pr = $github->open($checkout, $branch, $base, $title, $body);
+        $this->record($actor, 'pull-request.opened', "Opened pull request #{$pr['number']} from {$branch} into {$base}", "agent:{$member->id}", $pr + ['branch' => $branch, 'base' => $base]);
+
+        return $pr;
     }
 
     // --- preferences ---------------------------------------------------------------------------------------

@@ -62,9 +62,15 @@ final class WorkingCopy
     {
         $factory = $agent->factoryInstance;
         $project = $factory->project;
-        $branch = 'factory/'.(Str::slug((string) $factory->slug) ?: 'factory-'.$factory->id).'/'.(Str::slug((string) $agent->handle) ?: 'agent-'.$agent->id);
+        $branch = self::agentBranchPrefix($factory).(Str::slug((string) $agent->handle) ?: 'agent-'.$agent->id);
 
         return new self($factory, self::agentsFolder($factory)."/{$agent->id}", $branch, self::base().'/home/'.$factory->id, $project->followsFolder() ? (string) $project->local_path : null);
+    }
+
+    /** What every agent branch of a factory starts with, such as factory/ruckus/. */
+    public static function agentBranchPrefix(FactoryInstance $factory): string
+    {
+        return 'factory/'.(Str::slug((string) $factory->slug) ?: 'factory-'.$factory->id).'/';
     }
 
     /** Where a factory's agents keep their own copies, one folder per agent id. */
