@@ -392,7 +392,7 @@ const remove = async (factory: FactoryCard) => {
                         open.</DialogDescription
                     >
                 </DialogHeader>
-                <form class="space-y-3 text-sm" @submit.prevent="create">
+                <form class="min-w-0 space-y-3 text-sm" @submit.prevent="create">
                     <label class="block"
                         >Name
                         <span class="text-xs text-muted-foreground"
@@ -406,7 +406,7 @@ const remove = async (factory: FactoryCard) => {
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
-                    <div class="space-y-1.5">
+                    <div class="min-w-0 space-y-1.5">
                         <div class="flex items-center justify-between gap-2">
                             <span>Start from</span>
                             <input
@@ -419,7 +419,7 @@ const remove = async (factory: FactoryCard) => {
                             />
                         </div>
                         <ul
-                            class="max-h-72 divide-y overflow-y-auto rounded-md border"
+                            class="max-h-72 min-w-0 divide-y overflow-x-hidden overflow-y-auto rounded-md border"
                             role="radiogroup"
                             aria-label="Start from"
                         >
