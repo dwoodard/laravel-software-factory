@@ -208,7 +208,8 @@ final class WorkingCopy
     {
         $this->prepare();
         $base ??= 'HEAD';
-        $files = $this->changedFiles($base);
+        $since = $this->since($base);
+        $files = $this->changedFiles($since);
 
         $paths = array_column($files, 'path');
         if ($path !== null) {
@@ -217,7 +218,7 @@ final class WorkingCopy
             $paths = [$path];
         }
 
-        $diff = $paths === [] ? '' : $this->git(['diff', $base, '--', ...$paths], $this->root);
+        $diff = $paths === [] ? '' : $this->git(['diff', $since, '--', ...$paths], $this->root);
         $total = mb_strlen($diff);
         $from = max(0, min($from, $total));
         $next = $from + $maxChars < $total ? $from + $maxChars : null;
@@ -263,7 +264,7 @@ final class WorkingCopy
         if (! $this->exists()) {
             return null;
         }
-        $files = $this->changedFiles('HEAD');
+        $files = $this->changedFiles($this->since('HEAD'));
 
         return ['branch' => $this->branch, 'files' => $files, 'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions'))];
     }
@@ -271,9 +272,23 @@ final class WorkingCopy
     /** The uncommitted changes as one patch, binary files included and secrets left out. Empty when nothing changed. */
     public function changesPatch(): string
     {
-        $paths = $this->exists() ? array_column($this->changedFiles('HEAD'), 'path') : [];
+        if (! $this->exists()) {
+            return '';
+        }
+        $since = $this->since('HEAD');
+        $paths = array_column($this->changedFiles($since), 'path');
 
-        return $paths === [] ? '' : $this->git(['diff', '--binary', 'HEAD', '--', ...$paths], $this->root);
+        return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+    }
+
+    /** What to compare against: the commit, or the empty tree while the copy's branch has no commits yet (a new project). */
+    private function since(string $base): string
+    {
+        if ($base !== 'HEAD' || Process::path($this->root)->run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'])->successful()) {
+            return $base;
+        }
+
+        return trim($this->git(['hash-object', '-t', 'tree', '/dev/null'], $this->root));
     }
 
     /**
