@@ -102,7 +102,7 @@ TXT;
                 ],
             ],
             // The empty factory: a lead alone, ready for a mission. The lead adds members as the work needs them. A person
-            // gets the same from "Lead only"; the meta-factory spins one up from this.
+            // gets the same from "Empty factory" in the new factory dialog; the meta-factory spins one up from this.
             'empty' => [
                 'name' => 'Empty factory',
                 'description' => 'A lead alone, ready for a mission. The lead adds members as the work needs them, and its owner specializes it once it has a problem to work on.',

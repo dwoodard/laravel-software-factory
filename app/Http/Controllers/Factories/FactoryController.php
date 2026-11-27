@@ -85,7 +85,7 @@ class FactoryController extends Controller
             'presets' => collect(AgentPresets::all())->map(fn (array $p, string $key) => ['key' => $key, 'name' => $p['name'], 'mission' => $p['mission'], 'lifecycle' => $p['lifecycle']])->values(),
             // Teams a factory can start from, besides a lead alone: the active version of each blueprint, which the
             // meta-factory keeps. The meta-factory itself is offered until the server has one.
-            // The empty blueprint is what "Lead only" already gives a person, so it is not listed twice.
+            // The empty blueprint is what the dialog's own "Empty factory" already gives a person, so it is not listed twice.
             'templates' => collect(Blueprints::activeKeys())->reject(fn (string $key) => $key === 'empty' || ($key === 'meta' && MetaFactory::find()))->map(fn (string $key) => Blueprints::active($key))->filter()->map(fn ($b) => ['key' => $b->key, 'name' => $b->name, 'description' => $b->description, 'version' => $b->version,
                 // Who the team is, so a person picks by the team and not by a paragraph.
                 'team' => ['Lead', ...array_map(fn (array $m): string => (string) ($m['name'] ?? AgentPresets::all()[$m['preset'] ?? '']['agent'] ?? 'Member'), (array) ($b->body['members'] ?? []))]])->values(),
@@ -107,7 +107,7 @@ class FactoryController extends Controller
         $from = $preset ? AgentPresets::get($preset) : null;
 
         // A name is optional: without one the factory is named after its template, or its preset, or its lead.
-        $name = trim((string) ($data['name'] ?? '')) ?: $project->defaultFactoryName($template ? (Blueprints::active($template)->name ?? 'Factory') : ($from['name'] ?? 'Lead only'));
+        $name = trim((string) ($data['name'] ?? '')) ?: $project->defaultFactoryName($template ? (Blueprints::active($template)->name ?? 'Factory') : ($from['name'] ?? 'Empty factory'));
         $factory = $project->factories()->create([
             'name' => $name, 'slug' => $project->uniqueFactorySlug($name),
             'mission' => trim((string) ($data['mission'] ?? '')) ?: ($from['mission'] ?? ($template ? Blueprints::active($template)?->body['mission'] ?? null : null)),
