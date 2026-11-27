@@ -473,6 +473,55 @@ export type ChangeView = {
     at: string | null;
 };
 
+/** One version of a blueprint, the template a factory starts from. */
+export type BlueprintVersionView = {
+    version: number;
+    status: 'draft' | 'active' | 'retired';
+    name: string;
+    created_by: string;
+    at: string | null;
+    body: Record<string, unknown>;
+    cloned_from: string | null;
+};
+
+export type BlueprintChangeView = {
+    id: number;
+    version: number;
+    kind: string;
+    before: Record<string, unknown> | null;
+    after: Record<string, unknown> | null;
+    reason: string | null;
+    decided_by: string;
+    at: string | null;
+};
+
+export type BlueprintView = {
+    key: string;
+    name: string;
+    description: string | null;
+    active: number | null;
+    versions: BlueprintVersionView[];
+    changes: BlueprintChangeView[];
+};
+
+/** A factory the meta-factory reaches, with the blueprint version it is on and its owner agent. */
+export type MetaFactoryRow = {
+    id: number;
+    uuid: string;
+    name: string;
+    project: string;
+    status: string;
+    mission: string;
+    blueprint: { key: string; version: number } | null;
+    newer_blueprint: number | null;
+    owner: string | null;
+};
+
+export type MetaView = {
+    blueprints: BlueprintView[];
+    factories: MetaFactoryRow[];
+};
+
 export type ActivityView = {
     id: number;
     actor: string;

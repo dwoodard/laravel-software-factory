@@ -23,6 +23,7 @@ export type SettingsTab =
     | 'approvals'
     | 'activity'
     | 'changes'
+    | 'blueprints'
     | 'traces'
     | 'usage'
     | 'harness'
@@ -87,6 +88,7 @@ export const SETTINGS_KEYS: Record<string, SettingsTab> = {
     g: 'subagents',
     a: 'approvals',
     o: 'activity',
+    b: 'blueprints',
     u: 'usage',
     e: 'traces',
     h: 'theme',

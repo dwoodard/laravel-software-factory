@@ -376,3 +376,64 @@ test('deleting a factory removes its mailbox messages both ways', function () {
 
     expect(MailboxMessage::query()->count())->toBe(0)->and(FactoryInstance::query()->whereKey($meta->id)->exists())->toBeTrue();
 });
+
+test('the meta-factory settings show its blueprints and factories, and only its owner activates a version', function () {
+    $owner = User::factory()->create();
+    $member = User::factory()->create();
+    $meta = metaFactory($owner);
+    grant($meta->project, $member, 'member');
+    devFactory($owner);
+    MetaFactory::for($meta)->blueprintClone(Actor::agent(keeper($meta)), 'dev-team', 'notes-team', 'Notes team', reason: 'Notes.');
+
+    $bundle = $this->actingAs($owner)->getJson("/factories/{$meta->uuid}/settings")->assertOk()->json('meta');
+    expect(array_column($bundle['blueprints'], 'key'))->toBe(['dev-team', 'meta', 'notes-team'])
+        ->and(array_column($bundle['factories'], 'name'))->toBe(['Dev']);
+
+    $this->actingAs($member)->post("/factories/{$meta->uuid}/blueprints/notes-team/1/activate")->assertForbidden();
+    expect(Blueprints::active('notes-team'))->toBeNull();
+
+    $this->actingAs($owner)->post("/factories/{$meta->uuid}/blueprints/notes-team/1/activate")->assertSessionHasNoErrors();
+    expect(Blueprints::active('notes-team')->version)->toBe(1);
+    $this->actingAs($owner)->get('/factories')->assertInertia(fn ($page) => $page->where('templates.1.key', 'notes-team')->has('templates', 2));
+
+    $this->actingAs($owner)->post("/factories/{$meta->uuid}/blueprints/notes-team/1/retire")->assertSessionHasNoErrors();
+    expect(Blueprints::active('notes-team'))->toBeNull();
+
+    // An ordinary factory has no Blueprints list, and refuses the routes.
+    $dev = FactoryInstance::query()->where('name', 'Dev')->firstOrFail();
+    expect($this->actingAs($owner)->getJson("/factories/{$dev->uuid}/settings")->json('meta'))->toBeNull();
+    $this->actingAs($owner)->post("/factories/{$dev->uuid}/blueprints/dev-team/1/retire")->assertSessionHasErrors('blueprint');
+});
+
+test('a person upgrades a factory from the meta-factory settings', function () {
+    $owner = User::factory()->create();
+    $meta = metaFactory($owner);
+    $dev = devFactory($owner);
+    $ops = MetaFactory::for($meta);
+    $ops->blueprintChange(Actor::human($owner), 'dev-team', ['mission' => 'Develop it, better.'], 'Clearer.');
+    $ops->blueprintActivate(Actor::human($owner), 'dev-team', 2);
+
+    $this->actingAs($owner)->post("/factories/{$meta->uuid}/meta/factories/{$dev->uuid}/upgrade", ['version' => 2])->assertSessionHasNoErrors();
+    expect($dev->refresh()->blueprint()['version'])->toBe(2);
+});
+
+test('the API lists blueprints and lets the meta-factory owner activate and upgrade', function () {
+    $owner = User::factory()->create();
+    $stranger = User::factory()->create();
+    $meta = metaFactory($owner);
+    $dev = devFactory($owner);
+    MetaFactory::for($meta)->blueprintChange(Actor::human($owner), 'dev-team', ['mission' => 'Better.'], 'Clearer.');
+
+    Sanctum::actingAs($stranger);
+    $this->getJson('/api/v1/blueprints')->assertNotFound();
+    $this->postJson('/api/v1/blueprints/dev-team/versions/2/activate')->assertNotFound();
+
+    Sanctum::actingAs($owner);
+    $data = $this->getJson('/api/v1/blueprints')->assertOk()->json('data');
+    expect(collect($data['blueprints'])->firstWhere('key', 'dev-team')['versions'][0])->toMatchArray(['version' => 2, 'status' => 'draft']);
+
+    $this->postJson('/api/v1/blueprints/dev-team/versions/2/activate')->assertOk()->assertJsonPath('data.blueprint', 'dev-team v2');
+    $this->postJson('/api/v1/blueprints/dev-team/versions/9/activate')->assertNotFound();
+    $this->postJson("/api/v1/factories/{$dev->id}/upgrade")->assertOk()->assertJsonPath('data.to', 2);
+    $this->postJson("/api/v1/factories/{$dev->id}/upgrade")->assertStatus(422);
+});

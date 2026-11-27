@@ -11,6 +11,7 @@ use App\Models\ToolDefinition;
 use App\Models\WorkflowRun;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\MetaFactory;
 use App\Operations\OperationException;
 use App\Operations\TeamRooms;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
@@ -109,6 +110,8 @@ class FactorySettingsController extends Controller
             'commands' => (object) FactoryOperations::for($factory)->checks(),
             'activity' => FactoryController::activityPayload($factory),
             'changes' => FactoryOperations::for($factory)->changes(),
+            // The meta-factory's list: every blueprint with its versions and change log, and the factories it reaches.
+            'meta' => $factory->isMeta() ? ['blueprints' => MetaFactory::blueprintsView(), 'factories' => MetaFactory::for($factory)->factoryList()] : null,
             'cron' => FactoryController::cronPayload($factory),
             'subagents' => FactoryController::subagentsPayload($factory),
             'subagent_defaults' => config('factory.subagents'),

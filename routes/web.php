@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Factories\ActivityController;
 use App\Http\Controllers\Factories\ApprovalController;
+use App\Http\Controllers\Factories\BlueprintController;
 use App\Http\Controllers\Factories\ChangeSetController;
 use App\Http\Controllers\Factories\ConversationController;
 use App\Http\Controllers\Factories\CronController;
@@ -59,6 +60,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('runtime-status', [FactorySettingsController::class, 'runtimeStatus'])->name('factory.runtime-status');
         Route::post('approvals/{approval}/decide', [ApprovalController::class, 'decide'])->name('factory.approvals.decide');
         Route::patch('commands', [ProjectCommandsController::class, 'update'])->name('factory.commands');
+        Route::post('blueprints/{key}/{version}/activate', [BlueprintController::class, 'activate'])->whereNumber('version')->name('factory.blueprints.activate');
+        Route::post('blueprints/{key}/{version}/retire', [BlueprintController::class, 'retire'])->whereNumber('version')->name('factory.blueprints.retire');
+        Route::post('meta/factories/{target}/upgrade', [BlueprintController::class, 'upgrade'])->name('factory.meta.upgrade');
         Route::post('decisions/{decision}/answer', [DecisionController::class, 'answer'])->whereNumber('decision')->name('factory.decisions.answer');
         Route::post('activity/{event}/undo', [ActivityController::class, 'undo'])->whereNumber('event')->name('factory.activity.undo');
         Route::post('activity/keep', [ActivityController::class, 'keep'])->name('factory.activity.keep');

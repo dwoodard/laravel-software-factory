@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AgentController;
 use App\Http\Controllers\Api\AgentToolController;
 use App\Http\Controllers\Api\ApprovalRequestController;
+use App\Http\Controllers\Api\BlueprintController;
 use App\Http\Controllers\Api\ConversationController as ConversationApiController;
 use App\Http\Controllers\Api\FactoryCopyController;
 use App\Http\Controllers\Api\FactoryInstanceController;
@@ -64,5 +65,9 @@ Route::middleware('auth:sanctum')->prefix('v1')->whereNumber(['project', 'factor
     Route::post('work-items/{work_item}/change-set/decide', [WorkItemChangeSetController::class, 'decide']);
     Route::post('work-items/{work_item}/change-set/retry', [WorkItemChangeSetController::class, 'retry']);
     Route::put('agents/{agent}/tools', AgentToolController::class);
+    Route::get('blueprints', [BlueprintController::class, 'index']);
+    Route::post('blueprints/{key}/versions/{version}/activate', [BlueprintController::class, 'activate'])->whereNumber('version');
+    Route::post('blueprints/{key}/versions/{version}/retire', [BlueprintController::class, 'retire'])->whereNumber('version');
+    Route::post('factories/{factory}/upgrade', [BlueprintController::class, 'upgrade']);
     Route::apiResource('tools', ToolDefinitionController::class);
 });

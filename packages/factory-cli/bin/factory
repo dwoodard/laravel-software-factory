@@ -1223,6 +1223,60 @@ HELP;
     if (! in_array('--no-browser', $argv, true)) {
         @shell_exec($opener.' '.escapeshellarg($link['url']).' >/dev/null 2>&1');
     }
+} elseif ($command === 'blueprints') {
+    // The meta-factory's blueprints: the templates new factories start from. Its keeper drafts versions; a person activates
+    // one here or in Settings, Blueprints, and moves a running factory to a newer one with upgrade.
+    $sub = $argv[2] ?? 'list';
+    $flag = function (string $name) use ($argv): ?string {
+        foreach ($argv as $a) {
+            if (str_starts_with($a, "--{$name}=")) {
+                return substr($a, strlen($name) + 3);
+            }
+        }
+
+        return null;
+    };
+    if ($sub === 'list' || $sub === 'show') {
+        [, $r] = api('GET', 'blueprints');
+        if ($sub === 'list') {
+            foreach ($r['data']['blueprints'] as $b) {
+                $versions = implode(', ', array_map(fn ($v) => "v{$v['version']} {$v['status']}", array_reverse($b['versions'])));
+                echo sprintf("%-20s %-24s %s\n", $b['key'], $b['name'], $versions);
+            }
+            echo "\nFactories:\n";
+            foreach ($r['data']['factories'] as $f) {
+                $on = $f['blueprint'] ? "{$f['blueprint']['key']} v{$f['blueprint']['version']}" : 'no blueprint';
+                echo sprintf("  %-6s %-24s %-20s %s%s\n", $f['id'], $f['name'], $on, $f['owner'] ? "owner {$f['owner']}" : 'no owner', $f['newer_blueprint'] ? "   (v{$f['newer_blueprint']} available: factory blueprints upgrade {$f['id']})" : '');
+            }
+            exit(0);
+        }
+        $key = $argv[3] ?? fail('Usage: factory blueprints show <key> [<version>]');
+        $b = current(array_filter($r['data']['blueprints'], fn ($x) => $x['key'] === $key)) ?: fail("No blueprint \"{$key}\". See: factory blueprints");
+        $want = isset($argv[4]) ? (int) $argv[4] : ($b['active'] ?? $b['versions'][0]['version']);
+        $v = current(array_filter($b['versions'], fn ($x) => $x['version'] === $want)) ?: fail("{$key} has no version {$want}.");
+        echo "{$b['name']} ({$key} v{$v['version']}, {$v['status']}, by {$v['created_by']})\n\n".json_encode($v['body'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n\nChange log:\n";
+        foreach ($b['changes'] as $c) {
+            echo "  v{$c['version']} {$c['kind']} by {$c['decided_by']}".($c['reason'] ? ": {$c['reason']}" : '')."\n";
+        }
+        $v['status'] === 'draft' && print("\nActivate it with: factory blueprints activate {$key} {$v['version']}\n");
+        exit(0);
+    }
+    if ($sub === 'activate' || $sub === 'retire') {
+        $key = $argv[3] ?? '';
+        $version = $argv[4] ?? '';
+        ($key === '' || ! ctype_digit($version)) && fail("Usage: factory blueprints {$sub} <key> <version> [--reason=\"...\"]");
+        [, $r] = api('POST', "blueprints/{$key}/versions/{$version}/{$sub}", array_filter(['reason' => $flag('reason')]));
+        echo "{$r['data']['blueprint']} is {$r['data']['status']}.".($sub === 'activate' ? ' New factories start from it. Running ones move with: factory blueprints upgrade <factory id>' : '')."\n";
+        exit(0);
+    }
+    if ($sub === 'upgrade') {
+        $id = $argv[3] ?? '';
+        ctype_digit($id) || fail('Usage: factory blueprints upgrade <factory id> [--version=<n>]   (ids: factory blueprints)');
+        [, $r] = api('POST', "factories/{$id}/upgrade", array_filter(['version' => $flag('version') !== null ? (int) $flag('version') : null]), 60);
+        echo "Upgraded from v{$r['data']['from']} to v{$r['data']['to']}.".($r['data']['changed'] ? ' '.implode(', ', $r['data']['changed']).'.' : '')." Its change log says what changed.\n";
+        exit(0);
+    }
+    fail('Usage: factory blueprints [list | show <key> [<version>] | activate <key> <version> | retire <key> <version> | upgrade <factory id>]');
 } else {
-    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | open\n";
+    echo "Usage: factory setup | server | login | init | status | list|presets|create|use|delete | workspace [--here|--source=...|--delete] | ask \"...\" | run [<n>|\"...\"|--list] | runs | subagents [list|run|show|cancel] | result <id> | copy | pull copy | blueprints [list|show|activate|retire|upgrade] | open\n";
 }

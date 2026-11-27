@@ -25,7 +25,10 @@ import { describeCron } from '@/lib/cron';
 import { ago } from '@/lib/time';
 import type {
     ActivityView,
+    BlueprintVersionView,
     ChangeView,
+    MetaFactoryRow,
+    MetaView,
     ApprovalView,
     DecisionView,
     CronView,
@@ -71,6 +74,8 @@ const props = defineProps<{
     commands?: Record<string, string>;
     activity?: ActivityView[];
     changes?: ChangeView[];
+    /** Only in the meta-factory: the blueprints and the factories it reaches. */
+    meta?: MetaView | null;
     usage?: Record<string, UsageRow[]>;
     traces?: TraceTurn[];
     cron?: CronView[];
@@ -180,6 +185,7 @@ const sections: { group: string; items: [SettingsTab, string, string][] }[] = [
             ['approvals', 'Approvals', 'A'],
             ['activity', 'Activity', 'O'],
             ['changes', 'Changes', 'X'],
+            ['blueprints', 'Blueprints', 'B'],
             ['traces', 'Traces', 'E'],
             ['usage', 'Usage', 'U'],
             ['harness', 'Harness', 'N'],
@@ -206,6 +212,7 @@ const FACTORY_TABS: SettingsTab[] = [
     'approvals',
     'activity',
     'changes',
+    'blueprints',
     'traces',
     'usage',
     'harness',
@@ -217,7 +224,9 @@ const visibleSections = computed(() =>
         .map((g) => ({
             ...g,
             items: g.items.filter(
-                ([id]) => props.base || !FACTORY_TABS.includes(id),
+                ([id]) =>
+                    (props.base || !FACTORY_TABS.includes(id)) &&
+                    (id !== 'blueprints' || !!props.meta),
             ),
         }))
         .filter((g) => g.items.length),
@@ -599,6 +608,46 @@ const undo = (event: ActivityView) =>
         {},
         saved('Put back.'),
     );
+// The meta-factory: a person activates or retires a blueprint version, and moves a running factory to a newer one.
+const openBlueprint = ref<string | null>(null);
+const activateBlueprint = (key: string, v: BlueprintVersionView) =>
+    router.post(
+        `${props.base}/blueprints/${key}/${v.version}/activate`,
+        {},
+        saved(`${key} v${v.version} is active. New factories start from it.`),
+    );
+const retireBlueprint = async (key: string, v: BlueprintVersionView) => {
+    const ok = await confirmAction({
+        title: `Retire ${key} v${v.version}?`,
+        description:
+            v.status === 'active'
+                ? 'No new factory can start from this blueprint until a person activates a version. Running factories keep what they have.'
+                : 'The draft will not be offered again. Its record stays in the change log.',
+        confirmLabel: 'Retire',
+        destructive: true,
+    });
+    if (ok)
+        router.post(
+            `${props.base}/blueprints/${key}/${v.version}/retire`,
+            {},
+            saved(`${key} v${v.version} retired.`),
+        );
+};
+const upgradeFactory = async (row: MetaFactoryRow) => {
+    const ok = await confirmAction({
+        title: `Upgrade ${row.name} to ${row.blueprint?.key} v${row.newer_blueprint}?`,
+        description:
+            "Its team gets the version's runtime, model, prompts, tools and duties, and any member the version adds. Its mission and the members it added itself are kept. Each change is written in its change log.",
+        confirmLabel: 'Upgrade',
+    });
+    if (ok)
+        router.post(
+            `${props.base}/meta/factories/${row.uuid}/upgrade`,
+            { version: row.newer_blueprint },
+            saved(`${row.name} upgraded.`),
+        );
+};
+
 const decide = (approval: ApprovalView, decision: 'approve' | 'deny') =>
     router.post(
         `${props.base}/approvals/${approval.id}/decide`,
@@ -2247,6 +2296,192 @@ const err = (key: string) => props.errors[key];
                                     }}</pre>
                             </div>
                         </article>
+                    </div>
+
+                    <!-- Blueprints: the meta-factory's list -->
+                    <div
+                        v-else-if="tab === 'blueprints' && meta"
+                        class="space-y-4"
+                    >
+                        <p class="text-muted-foreground">
+                            The templates new factories start from. The keeper
+                            drafts versions; a person activates one. Running
+                            factories move to a newer version only when you
+                            upgrade them.
+                        </p>
+                        <article
+                            v-for="b in meta.blueprints"
+                            :key="b.key"
+                            class="rounded-md border p-3"
+                        >
+                            <button
+                                type="button"
+                                class="flex w-full items-center justify-between gap-2 text-left"
+                                @click="
+                                    openBlueprint =
+                                        openBlueprint === b.key ? null : b.key
+                                "
+                            >
+                                <span class="font-medium"
+                                    >{{ b.name }}
+                                    <span class="text-muted-foreground"
+                                        >· {{ b.key }}</span
+                                    ></span
+                                >
+                                <Badge
+                                    :variant="b.active ? 'secondary' : 'outline'"
+                                    >{{
+                                        b.active
+                                            ? `v${b.active} active`
+                                            : 'none active'
+                                    }}</Badge
+                                >
+                            </button>
+                            <p
+                                v-if="b.description"
+                                class="mt-1 text-muted-foreground"
+                            >
+                                {{ b.description }}
+                            </p>
+                            <div
+                                v-if="openBlueprint === b.key"
+                                class="mt-3 space-y-3"
+                            >
+                                <div
+                                    v-for="v in b.versions"
+                                    :key="v.version"
+                                    class="rounded border p-2"
+                                >
+                                    <div
+                                        class="flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                        <span
+                                            >v{{ v.version }}
+                                            <Badge
+                                                :variant="
+                                                    v.status === 'active'
+                                                        ? 'secondary'
+                                                        : 'outline'
+                                                "
+                                                >{{ v.status }}</Badge
+                                            >
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                {{ v.created_by }} ·
+                                                {{ at(v.at) }}
+                                                <template v-if="v.cloned_from"
+                                                    >· from
+                                                    {{ v.cloned_from }}</template
+                                                ></span
+                                            ></span
+                                        >
+                                        <span
+                                            v-if="canManage"
+                                            class="flex gap-2"
+                                        >
+                                            <Button
+                                                v-if="v.status !== 'active'"
+                                                size="sm"
+                                                @click="
+                                                    activateBlueprint(b.key, v)
+                                                "
+                                                >Activate</Button
+                                            >
+                                            <Button
+                                                v-if="v.status !== 'retired'"
+                                                size="sm"
+                                                variant="outline"
+                                                @click="
+                                                    retireBlueprint(b.key, v)
+                                                "
+                                                >Retire</Button
+                                            >
+                                        </span>
+                                    </div>
+                                    <pre
+                                        class="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap"
+                                        >{{
+                                            JSON.stringify(v.body, null, 2)
+                                        }}</pre>
+                                </div>
+                                <p class="font-medium">Change log</p>
+                                <div
+                                    v-for="c in b.changes"
+                                    :key="c.id"
+                                    class="rounded border p-2"
+                                >
+                                    <div
+                                        class="flex items-center justify-between gap-2"
+                                    >
+                                        <span
+                                            >v{{ c.version }} ·
+                                            {{ c.kind }}</span
+                                        >
+                                        <span
+                                            class="text-xs text-muted-foreground"
+                                            >{{ c.decided_by }} ·
+                                            {{ at(c.at) }}</span
+                                        >
+                                    </div>
+                                    <p v-if="c.reason" class="mt-1">
+                                        {{ c.reason }}
+                                    </p>
+                                    <div
+                                        v-if="c.before || c.after"
+                                        class="mt-2 grid grid-cols-2 gap-2 text-xs"
+                                    >
+                                        <pre
+                                            class="max-h-48 overflow-auto rounded bg-red-500/10 p-2 whitespace-pre-wrap"
+                                            >{{
+                                                JSON.stringify(c.before, null, 2)
+                                            }}</pre>
+                                        <pre
+                                            class="max-h-48 overflow-auto rounded bg-green-500/10 p-2 whitespace-pre-wrap"
+                                            >{{
+                                                JSON.stringify(c.after, null, 2)
+                                            }}</pre>
+                                    </div>
+                                </div>
+                            </div>
+                        </article>
+
+                        <p class="font-medium">Factories</p>
+                        <p
+                            v-if="!meta.factories.length"
+                            class="text-muted-foreground"
+                        >
+                            No other factory yet. Ask the keeper to spin one
+                            up.
+                        </p>
+                        <div
+                            v-for="f in meta.factories"
+                            :key="f.id"
+                            class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+                        >
+                            <span>
+                                <a
+                                    :href="`/factories/${f.uuid}`"
+                                    class="font-medium underline-offset-2 hover:underline"
+                                    >{{ f.name }}</a
+                                >
+                                <span class="text-muted-foreground">
+                                    · {{ f.project }} ·
+                                    {{
+                                        f.blueprint
+                                            ? `${f.blueprint.key} v${f.blueprint.version}`
+                                            : 'no blueprint'
+                                    }}
+                                    · {{ f.owner ? `owner ${f.owner}` : 'no owner' }}
+                                </span>
+                            </span>
+                            <Button
+                                v-if="canManage && f.newer_blueprint"
+                                size="sm"
+                                @click="upgradeFactory(f)"
+                                >Upgrade to v{{ f.newer_blueprint }}</Button
+                            >
+                        </div>
                     </div>
 
                     <div v-else-if="tab === 'traces'" class="space-y-3">

@@ -11,6 +11,7 @@ import type { Command } from '@/lib/palette';
 import type {
     ActivityView,
     ChangeView,
+    MetaView,
     ApprovalView,
     ContextInfo,
     CronView,
@@ -45,6 +46,7 @@ type Bundle = {
     commands: Record<string, string>;
     activity: ActivityView[];
     changes: ChangeView[];
+    meta: MetaView | null;
     usage: Record<string, UsageRow[]>;
     traces: TraceTurn[];
     cron: CronView[];
@@ -247,6 +249,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
         :commands="bundle?.commands"
         :activity="bundle?.activity"
         :changes="bundle?.changes"
+        :meta="bundle?.meta"
         :usage="bundle?.usage"
         :traces="bundle?.traces"
         :cron="bundle?.cron"
