@@ -47,12 +47,6 @@ export const NAV_ITEMS: NavItem[] = [
         description: 'Show or hide the resources, focus and agent panes.',
     },
     {
-        id: 'unselect',
-        group: 'Layout',
-        label: 'Unselect page',
-        description: 'Closes the open page, work item or team conversation.',
-    },
-    {
         id: 'team-status',
         group: 'Agent controls',
         label: 'Agent status',

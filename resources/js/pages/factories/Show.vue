@@ -505,7 +505,6 @@ const navContext = computed<NavContext>(() => ({
     context: props.context,
     hasConversation: !!props.conversation,
     hasAgent: !!props.agent,
-    somethingOpen: !!(props.page || props.selectedItem || props.room),
     panels: panels.value,
     togglePanel: (which) => (panels.value[which] = !panels.value[which]),
     reviewWaiting,
@@ -539,7 +538,6 @@ const navContext = computed<NavContext>(() => ({
             },
         );
     },
-    unselect: () => router.get(base.value, cid()),
 }));
 provide(NAV_CONTEXT, navContext);
 

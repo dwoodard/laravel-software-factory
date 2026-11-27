@@ -11,9 +11,11 @@ import { Link, router } from '@inertiajs/vue3';
 import { useStorage } from '@vueuse/core';
 import { computed, ref } from 'vue';
 import { toast } from 'vue-sonner';
+import NavBar from '@/components/factory/NavBar.vue';
 import PageTree from '@/components/factory/PageTree.vue';
 import { Badge } from '@/components/ui/badge';
 import { confirmAction } from '@/composables/useConfirm';
+import { useNavBars } from '@/composables/useNavBars';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
 import type {
@@ -54,6 +56,7 @@ const props = defineProps<{
 
 // The pane shows what the open agent works with: a section for each harness it has on (switched in Settings, Harness),
 // beside the one list some agents keep (blueprints, changes). A member sees only the conversations it is in.
+const { itemsOf } = useNavBars();
 const has = (harness: string) => (props.harnesses ?? []).includes(harness);
 const myRooms = computed(() =>
     props.isLead
@@ -233,6 +236,12 @@ const href = (extra: Record<string, string | number | null>) => {
 
 <template>
     <section class="@container flex min-h-0 flex-col" aria-label="Resources">
+        <!-- The resources bar: what a person put in it in Settings, Nav Bars. It starts empty. -->
+        <NavBar
+            v-if="itemsOf('list').length"
+            bar="list"
+            class="border-b px-4 py-2 text-sm"
+        />
         <div class="min-h-0 flex-1 overflow-y-auto">
             <template v-if="list === 'blueprints'">
                 <header class="px-4 py-2 text-sm">
@@ -592,6 +601,14 @@ const href = (extra: Record<string, string | number | null>) => {
                 >
                     <span class="font-semibold whitespace-nowrap"
                         >Work items</span
+                    >
+                    <Link
+                        v-if="selectedId"
+                        :href="href({})"
+                        preserve-scroll
+                        class="text-xs text-muted-foreground underline hover:text-foreground"
+                        data-testid="item-unselect"
+                        >Unselect</Link
                     >
                     <button
                         v-if="clearable.length"

@@ -65,7 +65,6 @@ export type NavContext = {
     context: ContextInfo | null;
     hasConversation: boolean;
     hasAgent: boolean;
-    somethingOpen: boolean;
     panels: { list: boolean; focus: boolean; agent: boolean };
     togglePanel: (which: 'list' | 'focus' | 'agent') => void;
     reviewWaiting: () => void;
@@ -74,7 +73,6 @@ export type NavContext = {
     openTeam: () => void;
     newConversation: () => void;
     compact: () => void;
-    unselect: () => void;
 };
 
 export const NAV_CONTEXT: InjectionKey<{ value: NavContext }> =

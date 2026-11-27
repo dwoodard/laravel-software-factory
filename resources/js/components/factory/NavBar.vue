@@ -153,15 +153,6 @@ const turn = computed(
                     </button>
                 </span>
 
-                <button
-                    v-else-if="id === 'unselect'"
-                    type="button"
-                    class="shrink-0 text-xs text-muted-foreground underline disabled:no-underline disabled:opacity-50"
-                    :disabled="!ctx.somethingOpen"
-                    @click="ctx.unselect()"
-                >
-                    Unselect page
-                </button>
 
                 <button
                     v-else-if="id === 'switch-agent'"

@@ -10,7 +10,6 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
-import NavBar from '@/components/factory/NavBar.vue';
 import { confirmAction } from '@/composables/useConfirm';
 import type { PageNode } from '@/types/factory';
 
@@ -140,6 +139,13 @@ const href = (page: number) => {
 
     return `${props.base}?${query}`;
 };
+// Closes the open page and keeps the open conversation.
+const unselect = () =>
+    router.get(
+        props.base,
+        props.conversationId ? { conversation: props.conversationId } : {},
+        { preserveScroll: true },
+    );
 const open = (node: PageNode) => {
     if (node.kind === 'folder') expanded.value[node.id] = !isOpen(node.id);
     else router.get(href(node.id), {}, { preserveScroll: true });
@@ -438,12 +444,17 @@ const onRowKey = (event: KeyboardEvent, node: PageNode) => {
             @dragover="onDragOver($event, 'root')"
             @drop="onDrop($event, 'root')"
         >
-            <NavBar bar="list" class="min-w-0 flex-1 font-normal">
-                <template #title
-                    ><span class="font-semibold">Pages</span></template
-                >
-            </NavBar>
+            <span class="font-semibold">Pages</span>
             <span class="ml-3 flex shrink-0 gap-2 text-xs font-normal">
+                <button
+                    v-if="selectedPageId"
+                    type="button"
+                    class="text-muted-foreground underline hover:text-foreground"
+                    data-testid="page-unselect"
+                    @click="unselect"
+                >
+                    Unselect
+                </button>
                 <button class="underline" @click="startCreate('page', null)">
                     page
                 </button>
