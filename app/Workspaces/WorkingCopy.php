@@ -449,6 +449,14 @@ final class WorkingCopy
     /** What to compare against: the commit, or the empty tree while the copy's branch has no commits yet (a new project). */
     private function since(string $base): string
     {
+        // A branch, such as the person's checkout branch, is compared from where this copy's branch left it: commits the
+        // branch got since are not this copy's changes, so they never show as this copy undoing them.
+        if ($base !== 'HEAD' && ! preg_match('/\A[0-9a-f]{40}\z/', $base)) {
+            $fork = Process::path($this->root)->run(['git', 'merge-base', 'HEAD', $base]);
+            if ($fork->successful() && ($commit = trim($fork->output())) !== '') {
+                return $commit;
+            }
+        }
         if ($base !== 'HEAD' || Process::path($this->root)->run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'])->successful()) {
             return $base;
         }
@@ -496,7 +504,7 @@ final class WorkingCopy
      */
     public function filesSince(string $base): array
     {
-        return $this->changedFiles($base);
+        return $this->changedFiles($this->since($base));
     }
 
     /** The commits since a base as one mailbox patch, which `git am` applies. */

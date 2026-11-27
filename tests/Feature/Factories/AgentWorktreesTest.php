@@ -285,3 +285,23 @@ test('a clash changes nothing, and reading or merging is refused without the har
         ->and(callTool('merge_teammate_branch', $tester, ['member' => 'tester'])['error'])->toContain('your own worktree')
         ->and(callTool('merge_teammate_branch', $plain, ['member' => 'developer'])['error'])->toContain('not enabled');
 });
+
+test('a worktree shows only its own work when the person\'s checkout has moved on since it started', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'mine.txt', 'content' => "mine\n"]);
+    WorkingCopy::forAgent($dev)->commitAll('Developer work');
+
+    // The person commits on their branch after the member started.
+    file_put_contents("{$checkout}/theirs.txt", "theirs\n");
+    foreach ([['add', 'theirs.txt'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Person work']] as $args) {
+        expect(Process::path($checkout)->run(['git', ...$args])->successful())->toBeTrue();
+    }
+
+    $row = collect(Worktrees::for($factory))->firstWhere('handle', 'developer');
+    $diff = WorkingCopy::forAgent($dev)->diff(Worktrees::base($factory));
+
+    expect(array_column($diff['files'], 'path'))->toBe(['mine.txt'])
+        ->and($diff['diff'])->not->toContain('theirs')
+        ->and($row['files'])->toBe(1);
+});
