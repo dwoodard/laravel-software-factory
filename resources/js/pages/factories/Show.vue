@@ -617,7 +617,12 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     @select="switchAgent"
                 />
                 <span class="truncate"
-                    >{{ factory.name }} · {{ factory.project }}</span
+                    >{{ factory.name
+                    }}{{
+                        factory.project === factory.name
+                            ? ''
+                            : ` · ${factory.project}`
+                    }}</span
                 >
             </template>
         </NavBar>
