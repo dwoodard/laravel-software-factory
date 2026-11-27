@@ -42,6 +42,7 @@ use App\Tools\ToolRegistry;
 use App\Workspaces\GitHub;
 use App\Workspaces\PullRequests;
 use App\Workspaces\WorkingCopy;
+use App\Workspaces\Worktrees;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -1889,6 +1890,91 @@ final class FactoryOperations
         $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
 
         return ['check' => $name, 'command' => $command] + $result;
+    }
+
+    /**
+     * The lead asks to bring a member's branch into the person's checkout branch (main), and the person approves that exact
+     * merge on a card: the branch, its commits and its files. It only fast-forwards: the member's branch must already hold
+     * the checkout branch (the member ran sync-main) and be committed, so the code the test check passes on in the member's
+     * worktree is exactly what the checkout branch becomes. The checkout must be on that branch with nothing uncommitted.
+     * It never pushes. Any refusal leaves the checkout as it was.
+     *
+     * @return array<string, mixed>
+     */
+    public function mainMerge(Actor $actor, string $handle): array
+    {
+        $lead = $actor->agent ?? throw new OperationException('denied', 'A person merges in their own checkout. This is for a lead asking to merge.');
+        $this->ownAgent($lead);
+        if (! $lead->isLead()) {
+            throw new OperationException('denied', 'Only the lead asks to merge a branch into main.');
+        }
+        $project = $this->factory->project;
+        if (! $project->followsFolder()) {
+            throw new OperationException('invalid', 'This project has no checkout on this machine to merge into. The person merges the branch where they work.');
+        }
+        $checkout = (string) $project->local_path;
+        $base = Worktrees::base($this->factory) ?? throw new OperationException('invalid', 'The checkout is not on a branch, so there is nothing to merge into.');
+        $member = $this->teamFind($handle);
+        $copy = WorkingCopy::forAgent($member);
+        if (! $member->worksInOwnCopy() || ! $copy->isWorktree()) {
+            throw new OperationException('invalid', "{$member->name} has no worktree of this checkout to merge from.");
+        }
+        if ($copy->status() !== '') {
+            throw new OperationException('invalid', "{$member->name} has uncommitted changes. Have it commit with commit_work, then ask again.");
+        }
+        $git = fn (string $cwd, string ...$args) => Process::path($cwd)->env(['GIT_TERMINAL_PROMPT' => '0'])->timeout(120)->run(['git', ...$args]);
+        $tip = trim($git($copy->root, 'rev-parse', 'HEAD')->output());
+        $branch = (string) $copy->currentBranch();
+        if (! self::holds($copy->root, $tip, $base)) {
+            throw new OperationException('invalid', "{$branch} does not have the latest {$base}. Have {$member->name} run the sync-main check and commit, then ask again.");
+        }
+        $commits = $copy->commitsSince($base);
+        if ($commits === []) {
+            throw new OperationException('invalid', "{$branch} has nothing that {$base} does not have already.");
+        }
+        $subjects = array_map(fn (string $id): string => substr($id, 0, 7).' '.trim($git($copy->root, 'log', '-1', '--format=%s', $id)->output()), $commits);
+        $files = $copy->filesSince($base);
+
+        $this->requireApproval($actor, "main.merge {$member->id} {$tip}", "Merge {$member->name}'s branch {$branch} into {$base} (".count($commits).' commits, '.count($files).' files)',
+            [...$subjects, ...array_map(fn (array $f): string => "{$f['path']} +{$f['insertions']} -{$f['deletions']}", array_slice($files, 0, 40))]);
+
+        // Approved. The checkout and the branch are checked again, because either may have moved since the person said yes.
+        if (trim($git($checkout, 'rev-parse', '--abbrev-ref', 'HEAD')->output()) !== $base) {
+            throw new OperationException('invalid', "The checkout is no longer on {$base}. Nothing was merged.");
+        }
+        if (trim($git($checkout, 'status', '--porcelain', '--untracked-files=no')->output()) !== '') {
+            throw new OperationException('invalid', 'The checkout has uncommitted changes, so nothing was merged. The person commits or puts them aside first.');
+        }
+        if (! self::holds($copy->root, $tip, $base)) {
+            throw new OperationException('invalid', "{$base} moved since this was approved. Have {$member->name} run sync-main and commit, then ask again.");
+        }
+        $test = isset($this->checks()['test']) ? $copy->run($this->checkCommand('test'), (int) config('factory.checks.timeout_seconds')) : null;
+        if ($test !== null && $test['exit_code'] !== 0) {
+            throw new OperationException('invalid', "The test check failed on {$branch} (exit ".($test['exit_code'] ?? 'none')."), so nothing was merged:\n".Str::limit($test['output'], 1500));
+        }
+        $before = trim($git($checkout, 'rev-parse', 'HEAD')->output());
+        $merged = $git($checkout, 'merge', '--ff-only', '--quiet', $tip);
+        if (! $merged->successful()) {
+            throw new OperationException('invalid', 'The merge did not go through, so nothing changed: '.trim($merged->errorOutput() ?: $merged->output()));
+        }
+        $this->record($actor, 'main.merged', "{$member->name}'s branch {$branch} merged into {$base} with the person's approval: ".substr($before, 0, 7).' to '.substr($tip, 0, 7), "agent:{$member->id}", ['before' => $before, 'after' => $tip, 'commits' => count($commits)]);
+
+        return [
+            'merged' => $branch, 'into' => $base, 'from' => substr($before, 0, 7), 'to' => substr($tip, 0, 7), 'commits' => $subjects,
+            'tested' => $test !== null, 'undo' => "git -C {$checkout} reset --keep {$before}",
+            'next' => 'Have every member run the sync-main check before new work.',
+        ];
+    }
+
+    /**
+     * Whether a commit already holds a branch, asked of git each time: before the person's yes and again after it, since
+     * the branch may move in between.
+     *
+     * @phpstan-impure
+     */
+    private static function holds(string $repo, string $commit, string $branch): bool
+    {
+        return Process::path($repo)->env(['GIT_TERMINAL_PROMPT' => '0'])->timeout(60)->run(['git', 'merge-base', '--is-ancestor', $branch, $commit])->successful();
     }
 
     /**

@@ -343,3 +343,70 @@ test('a row says when its commits are a teammate\'s, brought in to check them, a
         ->and($rows['tester']['brought'])->toBe([['from' => 'Developer', 'commits' => 1]])
         ->and($rows['tester']['uncommitted'])->toBe(0);
 });
+
+/** A factory whose lead may ask to merge, with a developer that committed work on its branch. */
+function mergeSetup(string $test = 'true'): array
+{
+    [$owner, $factory, $checkout] = worktreeFactory();
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['test' => $test]);
+    $lead = grantTools($factory->lead(), 'merge_to_main', 'list_worktrees');
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'name' => 'Developer', 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'routes/ping.php', 'content' => "<?php // ping\n"]);
+    callTool('commit_work', $dev, ['message' => 'feat: ping route']);
+
+    return [$owner, $factory, $checkout, $lead, $dev];
+}
+
+test('the lead asks to merge a member\'s branch, the person approves the exact merge, and main fast-forwards to it', function () {
+    [$owner, $factory, $checkout, $lead, $dev] = mergeSetup();
+    $before = gitIn($checkout, 'rev-parse', 'HEAD');
+
+    $asked = callTool('merge_to_main', $lead, ['member' => 'developer']);
+    $approval = ApprovalRequest::query()->findOrFail($asked['approval_id']);
+    expect($asked['approval_required'])->toBeTrue()->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($before)
+        ->and($approval->summary)->toContain("Merge Developer's branch factory/ruckus/developer into")
+        ->and(implode("\n", $approval->requested_action['items']))->toContain('feat: ping route')->toContain('routes/ping.php');
+
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), $approval, true);
+    $merged = callTool('merge_to_main', $lead, ['member' => 'developer']);
+
+    $tip = gitIn(WorkingCopy::forAgent($dev)->root, 'rev-parse', 'HEAD');
+    expect($merged)->not->toHaveKey('error')->and($merged['tested'])->toBeTrue()
+        ->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($tip)->and(file_exists("{$checkout}/routes/ping.php"))->toBeTrue()
+        ->and($merged['undo'])->toContain("reset --keep {$before}")
+        ->and($factory->events()->where('kind', 'main.merged')->exists())->toBeTrue()
+        // The yes was for one merge: there is nothing left to merge now.
+        ->and(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('nothing that');
+});
+
+test('a merge is refused, and main left alone, when the branch is behind, uncommitted, the checkout is dirty, the test fails, or a member asks', function () {
+    [$owner, $factory, $checkout, $lead, $dev] = mergeSetup('false');
+    $before = gitIn($checkout, 'rev-parse', 'HEAD');
+
+    // A member cannot ask, and uncommitted work in the member's worktree is sent back.
+    expect(callTool('merge_to_main', grantTools($dev, 'merge_to_main'), ['member' => 'developer'])['error'])->toContain('Only the lead');
+    file_put_contents(WorkingCopy::forAgent($dev)->root.'/draft.txt', "x\n");
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('uncommitted changes');
+    unlink(WorkingCopy::forAgent($dev)->root.'/draft.txt');
+
+    // Approved, but the test check fails on the branch: nothing is merged.
+    $asked = callTool('merge_to_main', $lead, ['member' => 'developer']);
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('test check failed')
+        ->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($before);
+
+    // A dirty checkout is not touched.
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['test' => 'true']);
+    $asked = callTool('merge_to_main', $lead, ['member' => 'developer']);
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
+    file_put_contents("{$checkout}/README.md", "changed by the person\n");
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('uncommitted changes')
+        ->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($before);
+    gitIn($checkout, 'checkout', '--', 'README.md');
+
+    // The person committed on main after the member started: the member syncs first.
+    file_put_contents("{$checkout}/theirs.txt", "theirs\n");
+    gitIn($checkout, 'add', 'theirs.txt');
+    gitIn($checkout, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Person work');
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('run the sync-main check');
+});

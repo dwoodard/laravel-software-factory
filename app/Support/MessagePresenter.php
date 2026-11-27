@@ -426,6 +426,7 @@ final class MessagePresenter
             'list_worktrees' => $plural($n('worktrees'), 'worktree'),
             'capture_factory' => 'drafted '.$s('blueprint'),
             'commit_work' => 'committed '.$s('commit').' on '.$s('branch'),
+            'merge_to_main' => 'merged '.$s('merged').' into '.$s('into').', '.$s('from').' to '.$s('to'),
             'cli_read', 'cli_grep', 'cli_glob' => '',
             'merge_teammate_branch' => 'brought in '.$s('branch').', '.$plural($n('commits'), 'commit').($n('not_brought') ? ', '.$n('not_brought').' uncommitted not brought' : ''),
             'create_cron_job' => isset($r['jobs']) ? $plural($n('jobs'), 'job').' scheduled' : $s('schedule'),

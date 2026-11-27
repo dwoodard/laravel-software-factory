@@ -94,7 +94,7 @@ TXT;
                 // What the lead does in a coding pipeline. Each member's duty is with the member.
                 'lead_duty' => 'planner',
                 // The lead lists its members' worktrees; the developer and the tester each write in one of their own.
-                'lead_tools' => ['list_worktrees'],
+                'lead_tools' => ['list_worktrees', 'merge_to_main'],
                 'members' => [
                     ['name' => 'Developer', 'lane' => 'Makes the changes the lead hands over, in its own worktree, on its own branch.', 'instructions' => self::DEVELOPER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees'], 'duty' => 'developer'],
                     ['name' => 'Tester', 'lane' => 'Runs the tests, writes missing ones, and reports what fails and why.', 'instructions' => self::TESTER.AgentPresets::groundRules(), 'tools' => [...$coding, 'list_worktrees', 'merge_teammate_branch'], 'duty' => 'tester'],
