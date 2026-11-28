@@ -97,6 +97,22 @@ test('factories support lifecycle and status', function () {
         ->assertUnprocessable();
 });
 
+test('a factory slug already used in the project is refused with a message, not a server error', function () {
+    $project = grant(Project::factory()->create());
+    $other = grant(Project::factory()->create());
+    $first = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Inspector', 'slug' => 'inspector'])->assertCreated()->json('data');
+
+    $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Inspector', 'slug' => 'inspector'])
+        ->assertUnprocessable()->assertJsonPath('errors.slug.0', 'This project already has a factory called "inspector". Use it with: factory use inspector');
+
+    // The same slug is free in another project, and a factory keeps its own slug when it is updated.
+    $this->postJson("/api/v1/projects/{$other->id}/factories", ['name' => 'Inspector', 'slug' => 'inspector'])->assertCreated();
+    $this->patchJson("/api/v1/factories/{$first['id']}", ['slug' => 'inspector', 'mission' => 'Read'])->assertOk();
+
+    $second = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Billing', 'slug' => 'billing'])->assertCreated()->json('data');
+    $this->patchJson("/api/v1/factories/{$second['id']}", ['slug' => 'inspector'])->assertUnprocessable()->assertJsonValidationErrors(['slug']);
+});
+
 test('runs and results can be read for the CLI', function () {
     Queue::fake();
     $me = auth()->user();
