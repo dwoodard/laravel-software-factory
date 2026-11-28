@@ -211,3 +211,87 @@ test('a person reads one changed file\'s diff in a worktree, and not a file it d
     $this->actingAs($owner)->getJson($url.'?path=../../etc/passwd')->assertNotFound();
     $this->actingAs(User::factory()->create())->getJson($url.'?path=public/logo.svg')->assertNotFound();
 });
+
+test('a person opens a file from a worktree: pictures as pictures, text as text, never run, and nothing outside the copy', function () {
+    [$owner, $factory] = worktreeFactory();
+    $designer = equip($factory->agents()->create(['name' => 'Designer', 'handle' => 'designer', 'role' => 'member']));
+    callTool('write_file', $designer, ['path' => 'public/logo.svg', 'content' => "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>\n"]);
+    callTool('write_file', $designer, ['path' => 'app/Scene.brs', 'content' => "sub init()\nend sub\n"]);
+    fakeGitHub();
+    $root = (string) collect(Worktrees::for($factory))->firstWhere('handle', 'designer')['path'];
+    file_put_contents("{$root}/public/logo.png", (string) base64_decode(PNG_1X1));
+    file_put_contents("{$root}/public/blob.bin", "\x00\x01\x02binary");
+    file_put_contents("{$root}/.env", 'APP_KEY=secret');
+    symlink('/etc/hosts', "{$root}/public/hosts");
+    $url = "/factories/{$factory->uuid}/team/designer/file?path=";
+    $get = fn (string $path, ?User $as = null) => $this->actingAs($as ?? $owner)->get($url.urlencode($path));
+
+    // An SVG is a picture, served so that its script can never run, even when opened on its own.
+    $svg = $get('public/logo.svg')->assertOk()->assertHeader('Content-Type', 'image/svg+xml')->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect($svg->headers->get('Content-Security-Policy'))->toStartWith('sandbox;')->toContain("default-src 'none'");
+    $get('public/logo.png')->assertOk()->assertHeader('Content-Type', 'image/png');
+    expect($get('app/Scene.brs')->assertOk()->headers->get('Content-Type'))->toStartWith('text/plain');
+    expect($get('public/blob.bin')->assertOk()->headers->get('Content-Disposition'))->toStartWith('attachment');
+
+    // Refused: secrets, links out of the copy, parent steps, dot-git, a missing file, and a person who cannot see the factory.
+    $get('.env')->assertForbidden();
+    $get('public/hosts')->assertForbidden();
+    $get('../../etc/passwd')->assertForbidden();
+    $get('.git/config')->assertForbidden();
+    $get('public/gone.svg')->assertNotFound();
+    $get('public/logo.svg', User::factory()->create())->assertNotFound();
+});
+
+test('a project owner edits a file in a worktree and saves it, unless it changed since they opened it', function () {
+    [$owner, $factory] = worktreeFactory();
+    $designer = equip($factory->agents()->create(['name' => 'Designer', 'handle' => 'designer', 'role' => 'member']));
+    callTool('write_file', $designer, ['path' => 'docs/roku.md', 'content' => str_repeat("A long line the person will cut.\n", 200)]);
+    $copy = WorkingCopy::forAgent($designer);
+    $url = "/factories/{$factory->uuid}/team/designer/file";
+    $was = $this->actingAs($owner)->get($url.'?path=docs/roku.md')->assertOk()->headers->get('X-Content-Sha1');
+    expect($was)->toBe(sha1_file("{$copy->root}/docs/roku.md"));
+
+    // A person may cut most of a file: the check against a model sending a fragment is not for them.
+    $this->actingAs($owner)->putJson($url, ['path' => 'docs/roku.md', 'content' => "# Roku\nShort now.\n", 'was' => $was])->assertOk()
+        ->assertJsonPath('path', 'docs/roku.md')->assertJsonPath('sha1', sha1("# Roku\nShort now.\n"));
+    expect(file_get_contents("{$copy->root}/docs/roku.md"))->toBe("# Roku\nShort now.\n")
+        ->and($factory->events()->where('kind', 'worktree.edited')->latest('id')->value('summary'))->toContain('edited docs/roku.md in Designer');
+
+    // Refused: an edit made from an older version, a member who is not an owner, a secret name, a path out of the copy, and an agent.
+    $this->actingAs($owner)->putJson($url, ['path' => 'docs/roku.md', 'content' => 'mine', 'was' => $was])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'changed since you opened it'));
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $this->actingAs($member)->putJson($url, ['path' => 'docs/roku.md', 'content' => 'x', 'was' => sha1("# Roku\nShort now.\n")])->assertForbidden();
+    file_put_contents("{$copy->root}/.env", 'APP_KEY=secret');
+    $this->actingAs($owner)->putJson($url, ['path' => '.env', 'content' => 'x', 'was' => sha1('APP_KEY=secret')])->assertForbidden();
+    $this->actingAs($owner)->putJson($url, ['path' => '../outside.txt', 'content' => 'x', 'was' => str_repeat('0', 40)])->assertForbidden();
+    expect(fn () => FactoryOperations::for($factory)->worktreeFileSave(Actor::agent($designer), $designer, 'docs/roku.md', 'x', sha1("# Roku\nShort now.\n")))
+        ->toThrow(OperationException::class, 'Only a person edits');
+    expect(file_get_contents("{$copy->root}/docs/roku.md"))->toBe("# Roku\nShort now.\n")->and(file_get_contents("{$copy->root}/.env"))->toBe('APP_KEY=secret');
+});
+
+test('reading a worktree\'s changes never takes its index lock, and leaves its index as it was', function () {
+    [, $factory] = worktreeFactory();
+    $designer = equip($factory->agents()->create(['name' => 'Designer', 'handle' => 'designer', 'role' => 'member']));
+    callTool('write_file', $designer, ['path' => 'public/logo.svg', 'content' => "<svg/>\n"]);
+    $copy = WorkingCopy::forAgent($designer);
+    // A file made outside the tools, as a script an agent runs would: git has not been told about it.
+    file_put_contents("{$copy->root}/public/notes.txt", "one\ntwo\n");
+    $index = gitIn($copy->root, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
+    $before = gitIn($copy->root, 'ls-files');
+
+    // An agent's git command holds the lock while a person loads the page.
+    touch("{$index}.lock");
+    try {
+        $paths = array_column($copy->changes()['files'] ?? [], 'path');
+        expect($paths)->toContain('public/logo.svg', 'public/notes.txt')
+            ->and($copy->diff(path: 'public/notes.txt')['diff'])->toContain('+two')
+            ->and($copy->changesPatch())->toContain('public/notes.txt')
+            ->and(array_column($copy->filesSince('HEAD'), 'path'))->toContain('public/notes.txt');
+    } finally {
+        @unlink("{$index}.lock");
+    }
+
+    // The agent's own index is untouched: the new file is still unknown to git there.
+    expect(gitIn($copy->root, 'ls-files'))->toBe($before)->not->toContain('notes.txt');
+});

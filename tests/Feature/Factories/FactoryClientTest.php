@@ -251,17 +251,17 @@ test('the open-link API is for members only', function () {
     $me = User::factory()->create();
     $factory = factoryFor($me);
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/open-link")->assertNotFound();
 
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/open-link")->assertOk()->assertJsonStructure(['url', 'expires_in']);
 });
 
 test('creating a factory through the API gives it a default agent and a uuid', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
 
     $data = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'Fresh', 'slug' => 'fresh'])->assertCreated()->json('data');
 

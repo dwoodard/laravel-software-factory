@@ -34,6 +34,9 @@ final class WorkingCopy
     public const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
     /** @param  string|null  $worktreeOf  the person's checkout this copy is a git worktree of, or null for a clone */
+    /** While a read runs: the private copy of the index its git commands use, so a read never takes the copy's index lock. */
+    private ?string $readIndex = null;
+
     private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home, private readonly ?string $worktreeOf = null) {}
 
     /** The factory's copy, for its conversations. */
@@ -279,8 +282,12 @@ final class WorkingCopy
         return File::deleteDirectory($this->root);
     }
 
-    /** @return array{path: string, bytes: int, created: bool} */
-    public function write(string $path, string $content): array
+    /**
+     * @param  bool  $whole  the writer means the content to be the whole file, as a person saving it in an editor does,
+     *                       so a much shorter file is not taken for a model's mistake
+     * @return array{path: string, bytes: int, created: bool}
+     */
+    public function write(string $path, string $content, bool $whole = false): array
     {
         $this->prepare();
         $path = $this->relative($path);
@@ -291,7 +298,7 @@ final class WorkingCopy
         $target = $this->target($path);
         $created = ! is_file($target);
         // A model that means to change a few lines sometimes sends only those lines, which would throw the rest away.
-        if (! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
+        if (! $whole && ! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
             throw new OperationException('invalid', "Not written: {$path} has {$had} bytes and this content has ".strlen($content).', so most of the file would be lost. write_file replaces the whole file and never keeps what you leave out. To change part of it, use edit_file with the exact text to replace and its replacement.');
         }
         file_put_contents($target, $content);
@@ -408,7 +415,15 @@ final class WorkingCopy
     public function diff(?string $base = null, int $maxChars = self::MAX_OUTPUT_CHARS, ?string $path = null, int $from = 0): array
     {
         $this->prepare();
-        $base ??= 'HEAD';
+
+        return $this->reading(fn () => $this->diffOf($base ?? 'HEAD', $maxChars, $path, $from));
+    }
+
+    /**
+     * @return array{base: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int, diff: string, truncated: bool, next: int|null}
+     */
+    private function diffOf(string $base, int $maxChars, ?string $path, int $from): array
+    {
         $since = $this->since($base);
         $files = $this->changedFiles($since);
 
@@ -465,7 +480,7 @@ final class WorkingCopy
         if (! $this->exists()) {
             return null;
         }
-        $files = $this->changedFiles($this->since('HEAD'));
+        $files = $this->reading(fn () => $this->changedFiles($this->since('HEAD')));
 
         return ['branch' => $this->branch, 'files' => $files, 'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions'))];
     }
@@ -476,10 +491,13 @@ final class WorkingCopy
         if (! $this->exists()) {
             return '';
         }
-        $since = $this->since('HEAD');
-        $paths = array_column($this->changedFiles($since), 'path');
 
-        return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+        return $this->reading(function (): string {
+            $since = $this->since('HEAD');
+            $paths = array_column($this->changedFiles($since), 'path');
+
+            return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+        });
     }
 
     /** What to compare against: the commit, or the empty tree while the copy's branch has no commits yet (a new project). */
@@ -540,7 +558,36 @@ final class WorkingCopy
      */
     public function filesSince(string $base): array
     {
-        return $this->changedFiles($this->since($base));
+        return $this->reading(fn () => $this->changedFiles($this->since($base)));
+    }
+
+    /**
+     * Run a read against a private copy of the index. Listing changes tells git about new files, which writes the index;
+     * on the copy's own index that needs its lock, so a page load could fail while an agent's git command held it, and
+     * it left those entries behind in the agent's index.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $read
+     * @return T
+     */
+    private function reading(callable $read): mixed
+    {
+        if ($this->readIndex !== null) {
+            return $read();
+        }
+
+        $index = trim($this->git(['rev-parse', '--path-format=absolute', '--git-path', 'index'], $this->root));
+        $copy = (string) tempnam(sys_get_temp_dir(), 'lsf-index-');
+        is_file($index) ? copy($index, $copy) : @unlink($copy);
+        $this->readIndex = $copy;
+
+        try {
+            return $read();
+        } finally {
+            $this->readIndex = null;
+            @unlink($copy);
+        }
     }
 
     /**
@@ -613,6 +660,26 @@ final class WorkingCopy
         return mb_strlen($output) > self::MAX_OUTPUT_CHARS ? ['[earlier output cut]'."\n".mb_substr($output, -self::MAX_OUTPUT_CHARS), true] : [$output, false];
     }
 
+    /**
+     * The full path of a file in the copy, for a person to look at. The same checks as a write: no parent steps, no
+     * dot-git, no secret names, and a link that leads outside the copy is refused.
+     */
+    public function fileToRead(string $path): string
+    {
+        $relative = $this->relative($path);
+        $root = (string) realpath($this->root);
+        $real = realpath($this->root.'/'.$relative);
+
+        if ($real === false || ! is_file($real)) {
+            throw new OperationException('not_found', 'That file is not in this copy. It may have been deleted on this branch.');
+        }
+        if (! str_starts_with($real, $root.'/') || str_contains(substr($real, strlen($root)), '/.git/')) {
+            throw new OperationException('denied', 'That path is not available.');
+        }
+
+        return $real;
+    }
+
     /** A normal relative path that is not a secret. No absolute paths, no parent steps, no dot-git. */
     private function relative(string $path): string
     {
@@ -663,7 +730,8 @@ final class WorkingCopy
     /** @param list<string> $args */
     private function git(array $args, string $cwd): string
     {
-        $result = Process::path($cwd)->env(['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'])->timeout(300)->run(['git', ...$args]);
+        $env = ['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'] + ($this->readIndex !== null ? ['GIT_INDEX_FILE' => $this->readIndex] : []);
+        $result = Process::path($cwd)->env($env)->timeout(300)->run(['git', ...$args]);
         if (! $result->successful()) {
             throw new OperationException('invalid', 'git failed: '.trim($result->errorOutput() ?: $result->output()));
         }

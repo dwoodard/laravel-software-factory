@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
+import { Paperclip } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ClampedBlock from '@/components/factory/ClampedBlock.vue';
 import MarkdownContent from '@/components/factory/MarkdownContent.vue';
+import PictureTray from '@/components/factory/PictureTray.vue';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import {
+    MAX_PICTURES,
+    PICTURE_ACCEPT,
+    usePictureAttachments,
+} from '@/composables/usePictureAttachments';
 import { ago } from '@/lib/time';
 import type { RoomView, TeamMember } from '@/types/factory';
 
@@ -24,19 +32,39 @@ const text = ref('');
 const box = ref<HTMLTextAreaElement>();
 const end = ref<HTMLElement>();
 const sending = ref(false);
+const {
+    attached,
+    dragOver,
+    removeAttached,
+    clearAttached,
+    onPaste,
+    onDrop,
+    onPick,
+} = usePictureAttachments();
+const picker = ref<HTMLInputElement>();
+const viewing = ref<{ url: string; name: string } | null>(null);
+const canPost = computed(
+    () =>
+        (text.value.trim() !== '' || attached.value.length > 0) &&
+        !sending.value,
+);
 
 const failed = (e: Record<string, string>) =>
     toast.error(String(Object.values(e)[0] ?? 'Could not do that.'));
 
 const send = () => {
-    if (!text.value.trim() || sending.value) return;
+    if (!canPost.value) return;
     sending.value = true;
     router.post(
         `${props.base}/rooms/${props.room.ref}/messages`,
-        { text: text.value },
+        { text: text.value, images: attached.value.map((a) => a.file) },
         {
+            forceFormData: true,
             preserveScroll: true,
-            onSuccess: () => (text.value = ''),
+            onSuccess: () => {
+                text.value = '';
+                clearAttached();
+            },
             onError: failed,
             onFinish: () => (sending.value = false),
         },
@@ -231,6 +259,27 @@ watch(
                 <ClampedBlock v-else :lines="lines ?? 0">
                     <MarkdownContent :source="m.text" />
                 </ClampedBlock>
+                <div
+                    v-if="m.images?.length"
+                    class="mt-2 flex flex-wrap gap-2"
+                    data-testid="room-pictures"
+                >
+                    <button
+                        v-for="img in m.images"
+                        :key="img.url"
+                        type="button"
+                        class="overflow-hidden rounded-md border"
+                        aria-label="View picture"
+                        @click="viewing = img"
+                    >
+                        <img
+                            :src="img.url"
+                            alt="Attached picture"
+                            loading="lazy"
+                            class="max-h-32 max-w-full object-cover"
+                        />
+                    </button>
+                </div>
                 <p
                     v-if="m.work"
                     class="mt-1 text-[11px] text-muted-foreground"
@@ -253,7 +302,17 @@ watch(
             <div ref="end" />
         </div>
 
-        <form class="border-t p-3" @submit.prevent="send">
+        <form
+            class="border-t p-3"
+            :class="{
+                'bg-primary/5 ring-2 ring-primary/40 ring-inset': dragOver,
+            }"
+            @submit.prevent="send"
+            @dragover.prevent="dragOver = true"
+            @dragleave="dragOver = false"
+            @drop.prevent="onDrop"
+        >
+            <PictureTray :pictures="attached" @remove="removeAttached" />
             <p
                 class="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
             >
@@ -286,15 +345,47 @@ watch(
                     class="min-w-0 flex-1 resize-none rounded-md border bg-background px-2 py-1.5 text-sm"
                     :placeholder="`Post as ${me}. @ names who must answer: ${room.members.map((m) => '@' + m.handle).join(', ')}, @all`"
                     aria-label="Message to the team conversation"
+                    @paste="onPaste"
                     @keydown.enter.exact.prevent="send"
                 />
-                <Button
-                    type="submit"
-                    size="sm"
-                    :disabled="sending || !text.trim()"
+                <button
+                    type="button"
+                    class="mb-1 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    :disabled="attached.length >= MAX_PICTURES"
+                    aria-label="Attach pictures"
+                    title="Attach pictures (or paste or drop them)"
+                    @click="picker?.click()"
+                >
+                    <Paperclip class="size-4" />
+                </button>
+                <input
+                    ref="picker"
+                    type="file"
+                    :accept="PICTURE_ACCEPT"
+                    multiple
+                    class="hidden"
+                    aria-label="Pictures to attach"
+                    @change="onPick"
+                />
+                <Button type="submit" size="sm" :disabled="!canPost"
                     >Post</Button
                 >
             </div>
         </form>
+
+        <Dialog
+            :open="!!viewing"
+            @update:open="(open: boolean) => !open && (viewing = null)"
+        >
+            <DialogContent class="sm:max-w-3xl">
+                <DialogTitle class="sr-only">Picture</DialogTitle>
+                <img
+                    v-if="viewing"
+                    :src="viewing.url"
+                    alt="Attached picture"
+                    class="mx-auto max-h-[80vh] rounded-md"
+                />
+            </DialogContent>
+        </Dialog>
     </section>
 </template>

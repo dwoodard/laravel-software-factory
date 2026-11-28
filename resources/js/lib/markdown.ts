@@ -5,6 +5,7 @@ import css from 'highlight.js/lib/languages/css';
 import diff from 'highlight.js/lib/languages/diff';
 import javascript from 'highlight.js/lib/languages/javascript';
 import json from 'highlight.js/lib/languages/json';
+import markdown from 'highlight.js/lib/languages/markdown';
 import php from 'highlight.js/lib/languages/php';
 import python from 'highlight.js/lib/languages/python';
 import sql from 'highlight.js/lib/languages/sql';
@@ -19,6 +20,7 @@ const languages = {
     diff,
     javascript,
     json,
+    markdown,
     php,
     python,
     sql,
@@ -33,6 +35,78 @@ hljs.registerAliases(['js', 'jsx'], { languageName: 'javascript' });
 hljs.registerAliases(['ts', 'tsx', 'vue'], { languageName: 'typescript' });
 hljs.registerAliases(['html'], { languageName: 'xml' });
 hljs.registerAliases(['yml'], { languageName: 'yaml' });
+
+/** The highlight language for a file, by its extension or name. Null when there is none, so it shows as plain text. */
+const BY_EXTENSION: Record<string, string> = {
+    php: 'php',
+    js: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
+    jsx: 'javascript',
+    ts: 'typescript',
+    tsx: 'typescript',
+    mts: 'typescript',
+    vue: 'xml',
+    html: 'xml',
+    htm: 'xml',
+    xml: 'xml',
+    svg: 'xml',
+    json: 'json',
+    yml: 'yaml',
+    yaml: 'yaml',
+    sh: 'bash',
+    bash: 'bash',
+    zsh: 'bash',
+    css: 'css',
+    scss: 'css',
+    sql: 'sql',
+    py: 'python',
+    md: 'markdown',
+    markdown: 'markdown',
+    diff: 'diff',
+    patch: 'diff',
+};
+export function languageFor(path: string): string | null {
+    const name = path.split('/').pop()?.toLowerCase() ?? '';
+    if (name === 'justfile' || name === 'dockerfile' || name.startsWith('.env'))
+        return 'bash';
+    return BY_EXTENSION[name.split('.').pop() ?? ''] ?? null;
+}
+
+/** Text larger than this is not highlighted: it would slow the page and nobody reads it by colour. */
+const MAX_HIGHLIGHT = 300_000;
+
+/**
+ * Highlighted text as one HTML string per line, safe to insert (highlight.js escapes the text). The whole text is
+ * highlighted at once so a comment or string across lines keeps its colour, then each line closes the spans still open
+ * at its end and the next line opens them again. Null when there is no language for it.
+ */
+export function highlightLines(
+    text: string,
+    language: string | null,
+): string[] | null {
+    if (!language || !hljs.getLanguage(language) || text.length > MAX_HIGHLIGHT)
+        return null;
+    const html = hljs.highlight(text, { language, ignoreIllegals: true }).value;
+    const lines: string[] = [];
+    const open: string[] = [];
+    let line = '';
+    for (const part of html.split(/(<span[^>]*>|<\/span>|\n)/)) {
+        if (part === '\n') {
+            lines.push(line + '</span>'.repeat(open.length));
+            line = open.join('');
+        } else if (part.startsWith('<span')) {
+            open.push(part);
+            line += part;
+        } else if (part === '</span>') {
+            open.pop();
+            line += part;
+        } else line += part;
+    }
+    lines.push(line + '</span>'.repeat(open.length));
+
+    return lines;
+}
 
 const escape = (text: string) =>
     text.replace(

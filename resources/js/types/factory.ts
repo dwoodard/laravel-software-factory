@@ -96,6 +96,8 @@ export type RoomMessage = {
     /** The tools the sender called in that turn before it sent this, from the record. Null for a person. */
     work: string | null;
     at: string | null;
+    /** Pictures a person attached, served through the factory's image route. */
+    images: { url: string; name: string }[];
 };
 
 export type RoomView = RoomSummary & { messages: RoomMessage[] };

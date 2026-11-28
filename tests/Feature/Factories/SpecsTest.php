@@ -242,23 +242,23 @@ test('the API reads a spec for members and lets only the owner write, approve an
     grant($factory->project, $member, 'member');
     $url = "/api/v1/work-items/{$item->id}/spec";
 
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->getJson($url)->assertOk()->assertJsonPath('data.spec_status', 'none');
     $this->putJson($url, goodSpec())->assertForbidden();
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->putJson($url, goodSpec())->assertOk()->assertJsonPath('data.spec_status', 'draft')->assertJsonCount(4, 'data.criteria');
     $this->putJson($url, goodSpec([['text' => 'x', 'kind' => 'review']]))->assertUnprocessable()->assertJsonValidationErrors('spec');
 
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->postJson("{$url}/approve")->assertForbidden();
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("{$url}/approve")->assertOk()->assertJsonPath('data.spec_status', 'ready')->assertJsonPath('data.spec_approved_by', $owner->name);
     $this->postJson("{$url}/approve")->assertUnprocessable();
     $this->postJson("{$url}/reopen")->assertOk()->assertJsonPath('data.spec_status', 'draft');
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     $this->getJson($url)->assertNotFound();
     $this->getJson("/api/v1/work-items/{$item->id}abc/spec")->assertNotFound();
 });
@@ -364,9 +364,9 @@ test('the pane shows a spec\'s history, the owner sends it back there and throug
         ->where('selectedItem.spec.feedback.0.by', $owner->name));
 
     $url = "/api/v1/work-items/{$item->id}/spec";
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->postJson("{$url}/send-back", ['note' => 'Again.'])->assertForbidden();
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("{$url}/send-back", ['note' => ''])->assertUnprocessable();
     $this->postJson("{$url}/send-back", ['note' => 'Still too broad.'])->assertOk()->assertJsonPath('data.spec_status', 'draft');
     expect($item->specFeedback()->count())->toBe(2);

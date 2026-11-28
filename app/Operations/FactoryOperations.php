@@ -903,6 +903,31 @@ final class FactoryOperations
         return $result;
     }
 
+    /**
+     * A person saves a file they edited in an agent's worktree. Refused when the file changed since they opened it, so
+     * an agent's newer write is never lost without them seeing it. Agents write with write_file and edit_file.
+     *
+     * @param  string  $was  sha1 of the file as the person opened it
+     * @return array{path: string, bytes: int, created: bool, sha1: string}
+     */
+    public function worktreeFileSave(Actor $actor, Agent $agent, string $path, string $content, string $was): array
+    {
+        $actor->user ?? throw new OperationException('denied', 'Only a person edits a file here. An agent uses write_file or edit_file.');
+        $this->ownAgent($agent);
+        $copy = WorkingCopy::forAgent($agent);
+        if (! $agent->worksInOwnCopy() || ! $copy->exists()) {
+            throw new OperationException('not_found', "{$agent->name} has no worktree.");
+        }
+        if (sha1_file($copy->fileToRead($path)) !== $was) {
+            throw new OperationException('invalid', 'The file changed since you opened it, probably by the agent. Open it again to see the new version, then make your edit.');
+        }
+
+        $result = $copy->write($path, $content, whole: true);
+        $this->record($actor, 'worktree.edited', "{$actor->user->name} edited {$result['path']} in {$agent->name}'s worktree", "agent:{$agent->id}", ['path' => $result['path'], 'bytes' => $result['bytes']]);
+
+        return $result + ['sha1' => sha1($content)];
+    }
+
     // --- conversations -------------------------------------------------------------------------------------
 
     /** Start a conversation with one of this factory's agents: the lead unless another is named. A person starts it, so their name is on it. */

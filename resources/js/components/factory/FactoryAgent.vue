@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
-import { Paperclip, Square, Trash2, X } from '@lucide/vue';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { Paperclip, Square, Trash2 } from '@lucide/vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -18,9 +18,15 @@ import ModelLoadBar from '@/components/factory/ModelLoadBar.vue';
 import ModelPicker, {
     type ModelOption,
 } from '@/components/factory/ModelPicker.vue';
+import PictureTray from '@/components/factory/PictureTray.vue';
 import ToolActivity from '@/components/factory/ToolActivity.vue';
 import { confirmAction } from '@/composables/useConfirm';
 import { useModelLoad } from '@/composables/useModelLoad';
+import {
+    MAX_PICTURES,
+    PICTURE_ACCEPT,
+    usePictureAttachments,
+} from '@/composables/usePictureAttachments';
 import { plainTitle } from '@/lib/markdown';
 import { stamp } from '@/lib/time';
 import { textToolCall } from '@/lib/textToolCall';
@@ -133,61 +139,17 @@ const removeConversation = async () => {
 };
 
 // --- pictures: paste, drop or pick up to four, then send them with the message ----------------------------------------
-const MAX_IMAGES = 4;
-const MAX_BYTES = 5 * 1024 * 1024;
-const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-type Attached = { file: File; url: string };
-const attached = ref<Attached[]>([]);
+const {
+    attached,
+    dragOver,
+    removeAttached,
+    clearAttached,
+    onPaste,
+    onDrop,
+    onPick,
+} = usePictureAttachments();
 const picker = ref<HTMLInputElement>();
-const dragOver = ref(false);
 const viewing = ref<{ url: string; name: string } | null>(null);
-
-const addFiles = (files: File[]) => {
-    for (const file of files) {
-        if (!TYPES.includes(file.type)) {
-            toast.error(
-                `${file.name || 'That file'} is not a PNG, JPEG, GIF or WebP picture.`,
-            );
-            continue;
-        }
-        if (file.size > MAX_BYTES) {
-            toast.error(`${file.name || 'That picture'} is larger than 5 MB.`);
-            continue;
-        }
-        if (attached.value.length >= MAX_IMAGES) {
-            toast.error(`At most ${MAX_IMAGES} pictures in one message.`);
-            break;
-        }
-        attached.value.push({ file, url: URL.createObjectURL(file) });
-    }
-};
-const removeAttached = (index: number) => {
-    URL.revokeObjectURL(attached.value[index].url);
-    attached.value.splice(index, 1);
-};
-const clearAttached = () => {
-    attached.value.forEach((a) => URL.revokeObjectURL(a.url));
-    attached.value = [];
-};
-onBeforeUnmount(clearAttached);
-
-const onPaste = (event: ClipboardEvent) => {
-    const pictures = [...(event.clipboardData?.files ?? [])].filter((f) =>
-        f.type.startsWith('image/'),
-    );
-    if (!pictures.length) return; // plain text pastes as usual
-    event.preventDefault();
-    addFiles(pictures);
-};
-const onDrop = (event: DragEvent) => {
-    dragOver.value = false;
-    addFiles([...(event.dataTransfer?.files ?? [])]);
-};
-const onPick = (event: Event) => {
-    const input = event.target as HTMLInputElement;
-    addFiles([...(input.files ?? [])]);
-    input.value = '';
-};
 
 // A picture sent to a model that cannot see it would be ignored, so say so before sending.
 const blind = computed(
@@ -846,23 +808,7 @@ watch(
             <p v-if="errors.message" class="mb-2 text-xs text-destructive">
                 {{ errors.message }}
             </p>
-            <ul v-if="attached.length" class="mb-2 flex flex-wrap gap-2">
-                <li v-for="(a, i) in attached" :key="a.url" class="relative">
-                    <img
-                        :src="a.url"
-                        alt="Picture to send"
-                        class="size-14 rounded-md border object-cover"
-                    />
-                    <button
-                        type="button"
-                        class="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground hover:text-foreground"
-                        aria-label="Remove picture"
-                        @click="removeAttached(i)"
-                    >
-                        <X class="size-3" />
-                    </button>
-                </li>
-            </ul>
+            <PictureTray :pictures="attached" @remove="removeAttached" />
             <div
                 v-if="blind"
                 class="mb-2 space-y-1.5 rounded-md border border-amber-500/50 p-2 text-xs"
@@ -931,7 +877,7 @@ watch(
                 <button
                     type="button"
                     class="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                    :disabled="attached.length >= MAX_IMAGES"
+                    :disabled="attached.length >= MAX_PICTURES"
                     @click="picker?.click()"
                 >
                     <Paperclip class="size-4" /> Attach
@@ -939,7 +885,7 @@ watch(
                 <input
                     ref="picker"
                     type="file"
-                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    :accept="PICTURE_ACCEPT"
                     multiple
                     class="hidden"
                     aria-label="Attach pictures"

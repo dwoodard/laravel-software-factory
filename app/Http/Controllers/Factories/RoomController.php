@@ -7,6 +7,7 @@ use App\Models\FactoryInstance;
 use App\Operations\Actor;
 use App\Operations\OperationException;
 use App\Operations\TeamRooms;
+use App\Services\ImageUploads;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -37,16 +38,33 @@ class RoomController extends Controller
         return redirect()->route('factory.show', array_filter(['factory' => $factory->uuid, 'open' => $room->ref(), 'conversation' => $data['conversation'] ?? null]));
     }
 
-    /** Post into a conversation as yourself. @handle or @all in the text names who must answer. */
-    public function message(Request $request, FactoryInstance $factory, string $room): RedirectResponse
+    /** Post into a conversation as yourself, with up to four pictures. @handle or @all in the text names who must answer. */
+    public function message(Request $request, FactoryInstance $factory, string $room, ImageUploads $uploads): RedirectResponse
     {
         Gate::authorize('view', $factory);
-        $data = $request->validate(['text' => ['required', 'string', 'max:8000']]);
+        $data = $request->validate([
+            'text' => ['nullable', 'string', 'max:8000'],
+            'images' => ['sometimes', 'array', 'max:'.ImageUploads::MAX_COUNT],
+            'images.*' => ['file'],
+        ]);
+        $files = $request->file('images', []);
+        $text = trim((string) ($data['text'] ?? ''));
 
+        if ($text === '' && ! $files) {
+            throw ValidationException::withMessages(['room' => 'Write a message or attach a picture.']);
+        }
+
+        $stored = [];
         try {
             $rooms = TeamRooms::for($factory);
-            $rooms->post(Actor::human($request->user()), $rooms->find($room), $data['text']);
+            $found = $rooms->find($room);
+            foreach ($files as $file) {
+                $stored[] = $uploads->store($factory, $file);
+            }
+            $rooms->post(Actor::human($request->user()), $found, $text !== '' ? $text : 'Here is the attached picture.', $stored);
         } catch (OperationException $e) {
+            ImageUploads::forget($stored);
+
             throw ValidationException::withMessages(['room' => $e->getMessage()]);
         }
 

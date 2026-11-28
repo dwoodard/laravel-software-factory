@@ -38,7 +38,7 @@ function ageWorkspace(Workspace $workspace): void
 test('an administrator registers the folder a project is in, and anyone else cannot', function () {
     $folder = sourceRepo('registered');
     $admin = User::factory()->create(['email' => 'boss@example.com']);
-    Sanctum::actingAs($admin);
+    Sanctum::actingAs($admin, ['*']);
 
     $made = $this->postJson('/api/v1/projects/register', ['name' => 'Goal', 'repository_url' => 'git@github.com:a/goal.git', 'local_path' => $folder])->assertCreated();
     $project = Project::query()->where('uuid', $made->json('data.uuid'))->firstOrFail();
@@ -50,14 +50,14 @@ test('an administrator registers the folder a project is in, and anyone else can
     expect($project->fresh()->local_path)->toBe(realpath($other));
 
     // An owner who is not an administrator can name a path all they like: it is ignored, and the URL stays the source.
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     $theirs = $this->postJson('/api/v1/projects/register', ['name' => 'Theirs', 'repository_url' => 'git@github.com:a/theirs.git', 'local_path' => $folder])->assertCreated();
     $mine = Project::query()->where('uuid', $theirs->json('data.uuid'))->firstOrFail();
     expect($mine->local_path)->toBeNull()->and($mine->workspaceSource())->toBe('git@github.com:a/theirs.git');
 });
 
 test('a path that is not a git checkout on the server is refused for an administrator', function () {
-    Sanctum::actingAs(User::factory()->create(['email' => 'boss@example.com']));
+    Sanctum::actingAs(User::factory()->create(['email' => 'boss@example.com']), ['*']);
 
     $this->postJson('/api/v1/projects/register', ['name' => 'Goal', 'local_path' => '/definitely/not/here'])->assertUnprocessable()->assertJsonValidationErrors('local_path');
     $this->postJson('/api/v1/projects/register', ['name' => 'Goal', 'local_path' => 'relative/path'])->assertUnprocessable();

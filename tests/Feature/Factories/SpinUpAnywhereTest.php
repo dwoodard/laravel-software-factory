@@ -67,7 +67,7 @@ test('a person spins up an empty factory from any repo they registered, and thei
     anywhereMeta($owner);
     // Another repo of theirs, registered with factory init: a project the meta-factory reaches because they own both.
     $repo = grant(Project::factory()->create(['name' => 'notes-app']), $owner);
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
 
     $made = $this->postJson("/api/v1/projects/{$repo->id}/spin-up", ['blueprint' => 'empty'])->assertOk()->json('data');
     $factory = FactoryInstance::query()->findOrFail($made['id']);
@@ -78,7 +78,7 @@ test('a person spins up an empty factory from any repo they registered, and thei
 
     // Not someone else's repo, and not without a meta-factory.
     $stranger = User::factory()->create();
-    Sanctum::actingAs($stranger);
+    Sanctum::actingAs($stranger, ['*']);
     $this->postJson("/api/v1/projects/{$repo->id}/spin-up", ['blueprint' => 'empty'])->assertNotFound();
 });
 
