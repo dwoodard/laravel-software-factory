@@ -211,3 +211,33 @@ test('a person reads one changed file\'s diff in a worktree, and not a file it d
     $this->actingAs($owner)->getJson($url.'?path=../../etc/passwd')->assertNotFound();
     $this->actingAs(User::factory()->create())->getJson($url.'?path=public/logo.svg')->assertNotFound();
 });
+
+test('a person opens a file from a worktree: pictures as pictures, text as text, never run, and nothing outside the copy', function () {
+    [$owner, $factory] = worktreeFactory();
+    $designer = equip($factory->agents()->create(['name' => 'Designer', 'handle' => 'designer', 'role' => 'member']));
+    callTool('write_file', $designer, ['path' => 'public/logo.svg', 'content' => "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>\n"]);
+    callTool('write_file', $designer, ['path' => 'app/Scene.brs', 'content' => "sub init()\nend sub\n"]);
+    fakeGitHub();
+    $root = (string) collect(Worktrees::for($factory))->firstWhere('handle', 'designer')['path'];
+    file_put_contents("{$root}/public/logo.png", (string) base64_decode(PNG_1X1));
+    file_put_contents("{$root}/public/blob.bin", "\x00\x01\x02binary");
+    file_put_contents("{$root}/.env", 'APP_KEY=secret');
+    symlink('/etc/hosts', "{$root}/public/hosts");
+    $url = "/factories/{$factory->uuid}/team/designer/file?path=";
+    $get = fn (string $path, ?User $as = null) => $this->actingAs($as ?? $owner)->get($url.urlencode($path));
+
+    // An SVG is a picture, served so that its script can never run, even when opened on its own.
+    $svg = $get('public/logo.svg')->assertOk()->assertHeader('Content-Type', 'image/svg+xml')->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect($svg->headers->get('Content-Security-Policy'))->toStartWith('sandbox;')->toContain("default-src 'none'");
+    $get('public/logo.png')->assertOk()->assertHeader('Content-Type', 'image/png');
+    expect($get('app/Scene.brs')->assertOk()->headers->get('Content-Type'))->toStartWith('text/plain');
+    expect($get('public/blob.bin')->assertOk()->headers->get('Content-Disposition'))->toStartWith('attachment');
+
+    // Refused: secrets, links out of the copy, parent steps, dot-git, a missing file, and a person who cannot see the factory.
+    $get('.env')->assertForbidden();
+    $get('public/hosts')->assertForbidden();
+    $get('../../etc/passwd')->assertForbidden();
+    $get('.git/config')->assertForbidden();
+    $get('public/gone.svg')->assertNotFound();
+    $get('public/logo.svg', User::factory()->create())->assertNotFound();
+});

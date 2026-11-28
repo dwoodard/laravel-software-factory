@@ -11,6 +11,7 @@ import FactoryResources from '@/components/factory/FactoryResources.vue';
 import MetaFocus from '@/components/factory/MetaFocus.vue';
 import { Button } from '@/components/ui/button';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
+import FileView from '@/components/factory/FileView.vue';
 import TeamRoom from '@/components/factory/TeamRoom.vue';
 import NavBar from '@/components/factory/NavBar.vue';
 import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
@@ -23,6 +24,7 @@ import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { confirmAction } from '@/composables/useConfirm';
 import { NAV_CONTEXT } from '@/composables/useNavBars';
 import type { NavContext } from '@/composables/useNavBars';
+import { openFile } from '@/composables/useOpenFile';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type {
@@ -123,6 +125,15 @@ watch(
 onBeforeUnmount(() => (currentFactory.value = null));
 
 const base = computed(() => `/factories/${props.factory.uuid}`);
+
+// A file opened from a worktree takes the focus pane, opening it if it was hidden. Opening a page, a work item or a
+// team conversation closes the file, and so does leaving the factory.
+watch(openFile, (file) => file && (panels.value.focus = true));
+watch(
+    () => `${props.page?.id}|${props.selectedItem?.id}|${props.room?.ref}`,
+    () => (openFile.value = null),
+);
+onBeforeUnmount(() => (openFile.value = null));
 const errors = computed(() => usePage().props.errors as Record<string, string>);
 
 // The grid always has five tracks: resources, divider, focus, divider, agent. A hidden pane's track is 0px, so the
@@ -297,7 +308,9 @@ const showWaitingCard = () => {
     panels.value.agent = true;
     nextTick(() =>
         document
-            .querySelector('[data-testid^="decision-"], [data-testid^="approval-"]')
+            .querySelector(
+                '[data-testid^="decision-"], [data-testid^="approval-"]',
+            )
             ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
     );
 };
@@ -742,8 +755,15 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                     @reset="resetSplit"
                 />
             </template>
+            <FileView
+                v-if="panels.focus && openFile"
+                class="col-start-3 row-start-1"
+                :base="base"
+                :file="openFile"
+                @close="openFile = null"
+            />
             <TeamRoom
-                v-if="panels.focus && room"
+                v-else-if="panels.focus && room"
                 class="col-start-3 row-start-1"
                 :base="base"
                 :room="room"

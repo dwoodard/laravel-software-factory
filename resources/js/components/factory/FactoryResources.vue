@@ -18,6 +18,7 @@ import PageTree from '@/components/factory/PageTree.vue';
 import { Badge } from '@/components/ui/badge';
 import { confirmAction } from '@/composables/useConfirm';
 import { useNavBars } from '@/composables/useNavBars';
+import { openFile } from '@/composables/useOpenFile';
 import type { SectionId } from '@/lib/navbars';
 import { ago } from '@/lib/time';
 import { plainTitle } from '@/lib/markdown';
@@ -951,19 +952,41 @@ const href = (extra: Record<string, string | number | null>) => {
                             class="space-y-0.5 py-1"
                         >
                             <li v-for="f in w.changed" :key="f.path">
-                                <button
-                                    type="button"
-                                    class="flex w-full items-center justify-between gap-2 text-left hover:text-foreground"
-                                    :aria-expanded="diffs[w.handle]?.path === f.path"
-                                    @click="showDiff(w.handle, f.path)"
+                                <div
+                                    class="flex w-full items-center justify-between gap-2"
                                 >
-                                    <code class="truncate">{{ f.path }}</code>
-                                    <span class="shrink-0 text-muted-foreground"
-                                        >+{{ f.insertions }} −{{
-                                            f.deletions
-                                        }}</span
+                                    <button
+                                        type="button"
+                                        class="min-w-0 truncate text-left hover:text-foreground hover:underline"
+                                        :class="{
+                                            'font-medium text-foreground':
+                                                openFile?.handle === w.handle &&
+                                                openFile?.path === f.path,
+                                        }"
+                                        :title="`Open ${f.path}`"
+                                        :data-testid="`worktree-file-${f.path}`"
+                                        @click="
+                                            openFile = {
+                                                handle: w.handle,
+                                                agent: w.name,
+                                                path: f.path,
+                                            }
+                                        "
                                     >
-                                </button>
+                                        <code>{{ f.path }}</code>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="shrink-0 text-muted-foreground hover:text-foreground"
+                                        :aria-expanded="
+                                            diffs[w.handle]?.path === f.path
+                                        "
+                                        title="Show the diff"
+                                        @click="showDiff(w.handle, f.path)"
+                                    >
+                                        +{{ f.insertions }} −{{ f.deletions }}
+                                    </button>
+                                </div>
                                 <div
                                     v-if="diffs[w.handle]?.path === f.path"
                                     class="mt-1 max-h-96 overflow-auto rounded border bg-muted/30 font-mono text-[11px] leading-4"

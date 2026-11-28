@@ -613,6 +613,26 @@ final class WorkingCopy
         return mb_strlen($output) > self::MAX_OUTPUT_CHARS ? ['[earlier output cut]'."\n".mb_substr($output, -self::MAX_OUTPUT_CHARS), true] : [$output, false];
     }
 
+    /**
+     * The full path of a file in the copy, for a person to look at. The same checks as a write: no parent steps, no
+     * dot-git, no secret names, and a link that leads outside the copy is refused.
+     */
+    public function fileToRead(string $path): string
+    {
+        $relative = $this->relative($path);
+        $root = (string) realpath($this->root);
+        $real = realpath($this->root.'/'.$relative);
+
+        if ($real === false || ! is_file($real)) {
+            throw new OperationException('not_found', 'That file is not in this copy. It may have been deleted on this branch.');
+        }
+        if (! str_starts_with($real, $root.'/') || str_contains(substr($real, strlen($root)), '/.git/')) {
+            throw new OperationException('denied', 'That path is not available.');
+        }
+
+        return $real;
+    }
+
     /** A normal relative path that is not a secret. No absolute paths, no parent steps, no dot-git. */
     private function relative(string $path): string
     {
