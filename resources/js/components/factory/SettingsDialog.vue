@@ -1093,11 +1093,11 @@ const err = (key: string) => props.errors[key];
                             >
                                 <option :value="0">All lines</option>
                                 <option
-                                    v-for="n in [3, 6, 12, 24, 48]"
+                                    v-for="n in [1, 3, 6, 12, 24, 48]"
                                     :key="n"
                                     :value="n"
                                 >
-                                    {{ n }} lines
+                                    {{ n }} {{ n === 1 ? 'line' : 'lines' }}
                                 </option>
                             </select>
                         </label>

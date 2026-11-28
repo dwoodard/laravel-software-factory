@@ -440,6 +440,11 @@ test('how many lines of a message the chat shows is a setting of the agent', fun
     $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=lead")->assertInertia(fn (Assert $page) => $page->where('agent.chat_lines', 0));
     expect(callTool('update_settings', $docs, ['chat_lines' => 12]))->not->toHaveKey('error')
         ->and(FactoryOperations::for($factory)->agentSettings($docs->fresh())['chat_lines'])->toBe(12);
+
+    // One line is the shortest: each message shows only its first line until "Show all".
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs")->assertOk();
+    $this->actingAs($owner)->patch("/factories/{$factory->uuid}/agent", ['context' => ['chat_lines' => 1]])->assertRedirect();
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?m=docs")->assertInertia(fn (Assert $page) => $page->where('agent.chat_lines', 1));
 });
 
 test('an agent sets its own one-line status, which the team card and the team list show', function () {
