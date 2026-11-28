@@ -80,6 +80,8 @@ final class FactoryInstance extends Model implements ProjectScoped
             DB::table('factory_template_changes')->where('meta_factory_id', $this->id)->delete();
             $own('factory_events')->delete();
             $own('factory_login_links')->delete();
+            $own('factory_notifications')->delete();
+            $own('factory_decisions')->delete();
             DB::table('factory_agent_tool')->whereIn('agent_id', $agents)->delete();
             $own('factory_agents')->delete();
         });
