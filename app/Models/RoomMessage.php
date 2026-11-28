@@ -17,7 +17,7 @@ final class RoomMessage extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['to' => 'array'];
+        return ['to' => 'array', 'images' => 'array'];
     }
 
     /**
@@ -28,6 +28,16 @@ final class RoomMessage extends Model
     public function recipients(): array
     {
         return array_values(array_map(strval(...), (array) $this->getAttribute('to')));
+    }
+
+    /**
+     * Paths of the pictures attached to this message, on the private disk.
+     *
+     * @return list<string>
+     */
+    public function pictures(): array
+    {
+        return array_values(array_map(strval(...), (array) $this->getAttribute('images')));
     }
 
     /** @return BelongsTo<Room, $this> */

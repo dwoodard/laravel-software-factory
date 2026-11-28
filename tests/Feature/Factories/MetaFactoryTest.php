@@ -473,8 +473,8 @@ test('the empty blueprint is a lead alone, and a factory needs no name', functio
     $this->actingAs($owner)->post("/projects/{$meta->project_id}/factories", ['template' => 'dev-team'])->assertSessionHasNoErrors();
     $this->actingAs($owner)->post("/projects/{$meta->project_id}/factories", ['template' => 'dev-team'])->assertSessionHasNoErrors();
     $this->actingAs($owner)->post("/projects/{$meta->project_id}/factories", [])->assertSessionHasNoErrors();
-    expect(FactoryInstance::query()->where('project_id', $meta->project_id)->pluck('name')->all())->toContain('Dev team', 'Dev team 2', 'Lead only');
-    // The empty blueprint is not listed for a person: Lead only gives the same.
+    expect(FactoryInstance::query()->where('project_id', $meta->project_id)->pluck('name')->all())->toContain('Dev team', 'Dev team 2', 'Empty factory');
+    // The empty blueprint is not listed for a person: the dialog's own Empty factory gives the same.
     $this->actingAs($owner)->get('/factories')->assertInertia(fn ($page) => $page->where('templates', fn ($t) => ! collect($t)->contains('key', 'empty')));
 });
 

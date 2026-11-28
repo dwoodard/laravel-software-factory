@@ -92,6 +92,7 @@ const send = (
                     :key="o"
                     size="sm"
                     variant="outline"
+                    class="h-auto max-w-full py-1.5 text-left whitespace-normal"
                     :disabled="!canManage"
                     @click="send('answer', { answer: o })"
                     >{{ o }}</Button

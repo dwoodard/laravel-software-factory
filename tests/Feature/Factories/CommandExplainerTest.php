@@ -30,3 +30,44 @@ test('splitting keeps every character and ignores separators inside quotes', fun
 
     expect(CommandExplainer::split($command))->toBe(["sed -n '1,2p' a.html;", 'echo "x; y" &&', "grep -E 'a|b' a.html ||", 'true']);
 });
+
+test('output thrown away is not a write', function () {
+    expect(CommandExplainer::explain('ls roku_app 2>/dev/null')[0]['effect'])->toBe('reads')
+        ->and(CommandExplainer::explain('git log 2>&1')[0]['effect'])->toBe('reads')
+        ->and(CommandExplainer::explain('ls > files.txt')[0]['effect'])->toBe('changes');
+});
+
+test('only a command that reads, inside the folder and away from secrets, runs without asking', function (string $command, bool $unasked) {
+    expect(CommandExplainer::runsUnasked($command))->toBe($unasked);
+})->with([
+    'status and log' => ['git status --short && git log --oneline -3', true],
+    'list, errors thrown away' => ['ls roku_app roku_app/images public/design 2>/dev/null', true],
+    'read a file' => ['head -n 20 app/Models/User.php', true],
+    'search named files' => ['grep -n "Route" routes/web.php', true],
+    'find names' => ['find resources -name "*.vue"', true],
+    'file types and sizes' => ['git status --short && git log --oneline -3 && ls roku_app/images public/design/roku && file roku_app/images/*.png', true],
+    'file on a secret' => ['file .env', false],
+    'the example env' => ['cat .env.example', true],
+    'a secret' => ['cat .env', false],
+    'a key' => ['cat storage/oauth-private.key', false],
+    'a secret through git' => ['git show HEAD:.env', false],
+    'a whole tree search' => ['grep -rn password .', false],
+    'rg searches the tree' => ['rg password', false],
+    'outside the folder' => ['cat ../../.env.example', false],
+    'an absolute path' => ['ls /Users/dustin', false],
+    'home' => ['ls ~/.ssh', false],
+    'a variable' => ['echo $HOME', false],
+    'a command inside' => ['echo `whoami`', false],
+    'a pipe' => ['git log | head', false],
+    'a file read in' => ['wc -l < app.php', false],
+    'written to a file' => ['git diff > changes.patch', false],
+    'git runs a program' => ['git -c core.fsmonitor=x status', false],
+    'git writes a file' => ['git log --output=log.txt', false],
+    'a hidden wildcard' => ['cat .e*', false],
+    'sed can write or run' => ["sed -n '1p' app.php", false],
+    'find acts on files' => ['find . -name x -delete', false],
+    'changes a branch' => ['git branch new-thing', false],
+    'runs code' => ['php artisan test', false],
+    'changes files' => ['touch x', false],
+    'chained with a change' => ['git status && rm -rf build', false],
+]);

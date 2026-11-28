@@ -2,7 +2,7 @@
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useConnectionStatus, useEcho } from '@laravel/echo-vue';
 import { useEventListener, useIntervalFn } from '@vueuse/core';
-import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ContextBar from '@/components/factory/ContextBar.vue';
 import FactoryAgent from '@/components/factory/FactoryAgent.vue';
@@ -11,6 +11,7 @@ import FactoryResources from '@/components/factory/FactoryResources.vue';
 import MetaFocus from '@/components/factory/MetaFocus.vue';
 import { Button } from '@/components/ui/button';
 import PaneResizer from '@/components/factory/PaneResizer.vue';
+import FileView from '@/components/factory/FileView.vue';
 import TeamRoom from '@/components/factory/TeamRoom.vue';
 import NavBar from '@/components/factory/NavBar.vue';
 import TeamSwitcher from '@/components/factory/TeamSwitcher.vue';
@@ -23,6 +24,7 @@ import type { SettingsTab } from '@/composables/useFactoryLayout';
 import { confirmAction } from '@/composables/useConfirm';
 import { NAV_CONTEXT } from '@/composables/useNavBars';
 import type { NavContext } from '@/composables/useNavBars';
+import { openFile } from '@/composables/useOpenFile';
 import { useSettingsDialog } from '@/composables/useSettingsDialog';
 import type { Command } from '@/lib/palette';
 import type {
@@ -80,6 +82,8 @@ const props = defineProps<{
     pendingApprovals: number;
     approvals: ApprovalView[];
     pendingDecisions: number;
+    /** Where the oldest question or approval waiting on the person is. */
+    waitingAt: string;
     decisions: DecisionView[];
     doneWithoutYou: DoneWithoutYouView[];
     context: ContextInfo | null;
@@ -94,8 +98,19 @@ const props = defineProps<{
     runningJob: { name: string; detail: string; blueprint: string } | null;
 }>();
 
-const { panels, sizes, resize, reset, split, resizeSplit, resetSplit } =
-    useFactoryLayout();
+const {
+    panels,
+    sizes,
+    resize,
+    reset,
+    startResize,
+    dragResize,
+    split,
+    resizeSplit,
+    resetSplit,
+    startSplit,
+    dragSplit,
+} = useFactoryLayout();
 const { currentFactory, lastFactory, openSettings } = useSettingsDialog();
 
 // Tell the app-wide settings popup which factory this page is.
@@ -110,6 +125,15 @@ watch(
 onBeforeUnmount(() => (currentFactory.value = null));
 
 const base = computed(() => `/factories/${props.factory.uuid}`);
+
+// A file opened from a worktree takes the focus pane, opening it if it was hidden. Opening a page, a work item or a
+// team conversation closes the file, and so does leaving the factory.
+watch(openFile, (file) => file && (panels.value.focus = true));
+watch(
+    () => `${props.page?.id}|${props.selectedItem?.id}|${props.room?.ref}`,
+    () => (openFile.value = null),
+);
+onBeforeUnmount(() => (openFile.value = null));
 const errors = computed(() => usePage().props.errors as Record<string, string>);
 
 // The grid always has five tracks: resources, divider, focus, divider, agent. A hidden pane's track is 0px, so the
@@ -195,6 +219,7 @@ const liveProps = () => [
     'pendingApprovals',
     'approvals',
     'pendingDecisions',
+    'waitingAt',
     'decisions',
     'doneWithoutYou',
     'context',
@@ -277,8 +302,26 @@ useIntervalFn(
 );
 // Approvals and questions both wait for a person, in the same place, so they are counted together.
 const waiting = computed(() => props.pendingApprovals + props.pendingDecisions);
-// Approvals and questions are both answered above the message box in the agent pane, so that is what opens.
-const reviewWaiting = () => (panels.value.agent = true);
+// Approvals and questions are both answered above the message box in the agent pane. Review goes to the agent and the
+// conversation that asked, opens the pane and brings the first card into view.
+const showWaitingCard = () => {
+    panels.value.agent = true;
+    nextTick(() =>
+        document
+            .querySelector(
+                '[data-testid^="decision-"], [data-testid^="approval-"]',
+            )
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    );
+};
+const reviewWaiting = () => {
+    const at = props.waitingAt;
+    if (at && at !== `${window.location.pathname}${window.location.search}`) {
+        router.visit(at, { onSuccess: showWaitingCard });
+    } else {
+        showWaitingCard();
+    }
+};
 // When a new approval or question appears, say so and offer to go straight to it.
 watch(waiting, (now, before) => {
     if (now > before) {
@@ -698,18 +741,30 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <PaneResizer
                     v-if="panels.focus"
                     class="col-start-2 row-start-1"
+                    @start="startResize('list')"
+                    @drag="dragResize('list', $event)"
                     @move="resize('list', $event)"
                     @reset="reset('list')"
                 />
                 <PaneResizer
                     v-else-if="panels.agent"
                     class="col-start-2 row-start-1"
+                    @start="startSplit"
+                    @drag="dragSplit"
                     @move="resizeSplit"
                     @reset="resetSplit"
                 />
             </template>
+            <FileView
+                v-if="panels.focus && openFile"
+                class="col-start-3 row-start-1"
+                :base="base"
+                :file="openFile"
+                :can-edit="can.manage"
+                @close="openFile = null"
+            />
             <TeamRoom
-                v-if="panels.focus && room"
+                v-else-if="panels.focus && room"
                 class="col-start-3 row-start-1"
                 :base="base"
                 :room="room"
@@ -749,6 +804,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <PaneResizer
                 v-if="panels.agent && panels.focus"
                 class="col-start-4 row-start-1"
+                @start="startResize('agent')"
+                @drag="dragResize('agent', -$event)"
                 @move="resize('agent', -$event)"
                 @reset="reset('agent')"
             />

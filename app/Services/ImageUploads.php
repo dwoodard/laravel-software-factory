@@ -12,6 +12,8 @@ use Illuminate\Support\Str;
  * Pictures attached to a message. They are kept on the private disk, one folder per factory, under random names, and
  * are only ever served through a route that checks the person can see the factory. Only plain raster pictures are
  * accepted: SVG is refused because it can carry script, and the type is read from the file itself, never from its name.
+ * An iPhone's HEIC or HEIF photo is turned into a JPEG when it is kept, since browsers and models do not read HEIC. The
+ * JPEG is turned the right way up and carries none of the photo's metadata, such as where it was taken.
  */
 final class ImageUploads
 {
@@ -23,6 +25,9 @@ final class ImageUploads
 
     /** @var array<string, string> */
     private const TYPES = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+
+    /** @var list<string> */
+    private const HEIC = ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'];
 
     /** A stored name: a random id and one of the allowed extensions. Nothing else is ever served. */
     public const NAME = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|gif|webp)$/';
@@ -56,10 +61,13 @@ final class ImageUploads
         }
 
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($real);
+        if (in_array($mime, self::HEIC, true)) {
+            return $this->storeHeic($factory, $real);
+        }
         $size = $mime && isset(self::TYPES[$mime]) ? @getimagesize($real) : false;
 
         if ($size === false) {
-            throw new OperationException('invalid', 'Only PNG, JPEG, GIF and WebP pictures can be attached.');
+            throw new OperationException('invalid', 'Only PNG, JPEG, GIF, WebP and HEIC pictures can be attached.');
         }
         if ($size[0] > self::MAX_SIDE || $size[1] > self::MAX_SIDE) {
             throw new OperationException('invalid', 'A picture can be at most '.self::MAX_SIDE.' pixels on a side.');
@@ -69,6 +77,42 @@ final class ImageUploads
         Storage::disk('local')->putFileAs(self::directory($factory), $file, $name);
 
         return self::directory($factory).'/'.$name;
+    }
+
+    /** An iPhone photo, kept as a JPEG. */
+    private function storeHeic(FactoryInstance $factory, string $real): string
+    {
+        if (! class_exists(\Imagick::class) || \Imagick::queryFormats('HEIC') === []) {
+            throw new OperationException('invalid', 'This server cannot read HEIC pictures. Send it as a JPEG or PNG.');
+        }
+
+        try {
+            $image = new \Imagick;
+            $image->pingImage($real);
+            if ($image->getImageWidth() > self::MAX_SIDE || $image->getImageHeight() > self::MAX_SIDE) {
+                throw new OperationException('invalid', 'A picture can be at most '.self::MAX_SIDE.' pixels on a side.');
+            }
+            $image->clear();
+            $image->readImage($real);
+            $image->setIteratorIndex(0);
+            $image->autoOrient();
+            $image->stripImage();
+            $image->setImageFormat('jpeg');
+            $image->setImageCompressionQuality(85);
+            $jpeg = $image->getImageBlob();
+            $image->clear();
+        } catch (\ImagickException) {
+            throw new OperationException('invalid', 'That HEIC picture could not be read.');
+        }
+
+        if (strlen($jpeg) > self::MAX_BYTES) {
+            throw new OperationException('invalid', 'A picture can be at most '.(self::MAX_BYTES / 1024 / 1024).' MB.');
+        }
+
+        $path = self::directory($factory).'/'.Str::uuid()->toString().'.jpg';
+        Storage::disk('local')->put($path, $jpeg);
+
+        return $path;
     }
 
     public static function absolute(string $relative): string

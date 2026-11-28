@@ -2,12 +2,14 @@
 
 use App\Agents\FactoryAgent;
 use App\Models\Agent;
+use App\Models\ApprovalRequest;
 use App\Models\FactoryInstance;
 use App\Models\Project;
 use App\Models\ToolDefinition;
 use App\Models\User;
 use App\Operations\Actor;
 use App\Operations\FactoryOperations;
+use App\Operations\OperationException;
 use App\Services\AgentRuntimes\ClaudeCliRuntime;
 use App\Services\AgentRuntimes\CliRuntime;
 use App\Workspaces\SiteUrls;
@@ -247,6 +249,10 @@ test('a tester reads a teammate\'s worktree as it is, brings in its committed br
         ->and(json_encode(callTool('read_file', $tester, ['path' => 'draft.txt', 'worktree' => 'developer'])))->toContain('not yet')
         ->and(json_encode(callTool('list_files', $tester, ['worktree' => 'developer'])))->toContain('routes');
 
+    // Uncommitted work is not brought along by accident: the tester commits what it means to keep first.
+    expect(callTool('merge_teammate_branch', $tester, ['member' => 'developer'])['error'])->toContain('uncommitted changes')
+        ->and(gitIn(WorkingCopy::forAgent($tester)->root, 'log', '--oneline'))->not->toContain('Brand route');
+    callTool('commit_work', $tester, ['message' => 'test: brand']);
     $merged = callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
     $mine = WorkingCopy::forAgent($tester)->root;
 
@@ -254,7 +260,7 @@ test('a tester reads a teammate\'s worktree as it is, brings in its committed br
         ->and($merged['commits'])->toHaveCount(1)->and($merged['commits'][0])->toContain('Brand route')
         ->and($merged['not_brought'])->toBe(['draft.txt'])
         ->and(file_exists("{$mine}/routes/brand.php"))->toBeTrue()->and(file_exists("{$mine}/draft.txt"))->toBeFalse()
-        // The tester's own test was kept, committed on its branch before the merge.
+        // The tester's own test was kept, as it committed it.
         ->and(file_exists("{$mine}/tests/BrandTest.php"))->toBeTrue()->and(gitIn($mine, 'status', '--porcelain'))->toBe('')
         // The developer's worktree and the person's checkout are as they were.
         ->and(file_get_contents(WorkingCopy::forAgent($dev)->root.'/draft.txt'))->toBe("not yet\n")
@@ -272,16 +278,166 @@ test('a clash changes nothing, and reading or merging is refused without the har
     callTool('write_file', $dev, ['path' => 'README.md', 'content' => "dev\n"]);
     WorkingCopy::forAgent($dev)->commitAll('Dev readme');
     callTool('write_file', $tester, ['path' => 'README.md', 'content' => "tester\n"]);
+    callTool('commit_work', $tester, ['message' => 'Tester readme']);
     $before = WorkingCopy::forAgent($tester)->head();
 
     $clash = callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
     expect($clash['error'])->toContain('does not merge cleanly')->toContain('README.md')
         ->and(file_get_contents(WorkingCopy::forAgent($tester)->root.'/README.md'))->toBe("tester\n")
         ->and(gitIn(WorkingCopy::forAgent($tester)->root, 'status', '--porcelain'))->toBe('')
-        ->and(WorkingCopy::forAgent($tester)->head())->not->toBe($before); // only its own work was committed
+        ->and(WorkingCopy::forAgent($tester)->head())->toBe($before);
 
     expect(callTool('read_file', $plain, ['path' => 'README.md', 'worktree' => 'developer'])['error'])->toContain('Worktrees harness')
         ->and(callTool('show_diff', $tester, ['worktree' => 'nobody'])['error'])->toContain('No teammate')
         ->and(callTool('merge_teammate_branch', $tester, ['member' => 'tester'])['error'])->toContain('your own worktree')
         ->and(callTool('merge_teammate_branch', $plain, ['member' => 'developer'])['error'])->toContain('not enabled');
+});
+
+test('a worktree shows only its own work when the person\'s checkout has moved on since it started', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'mine.txt', 'content' => "mine\n"]);
+    WorkingCopy::forAgent($dev)->commitAll('Developer work');
+
+    // The person commits on their branch after the member started.
+    file_put_contents("{$checkout}/theirs.txt", "theirs\n");
+    foreach ([['add', 'theirs.txt'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Person work']] as $args) {
+        expect(Process::path($checkout)->run(['git', ...$args])->successful())->toBeTrue();
+    }
+
+    $row = collect(Worktrees::for($factory))->firstWhere('handle', 'developer');
+    $diff = WorkingCopy::forAgent($dev)->diff(Worktrees::base($factory));
+
+    expect(array_column($diff['files'], 'path'))->toBe(['mine.txt'])
+        ->and($diff['diff'])->not->toContain('theirs')
+        ->and($row['files'])->toBe(1);
+});
+
+test('a member commits its own worktree without asking, secrets left out, and an agent with no worktree of its own cannot', function () {
+    [, $factory, $checkout] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'routes/ping.php', 'content' => "<?php // ping\n"]);
+    $root = WorkingCopy::forAgent($dev)->root;
+    file_put_contents("{$root}/.env.local", "SECRET=1\n");
+
+    $done = callTool('commit_work', $dev, ['message' => 'feat(health): add the ping route']);
+
+    expect($done)->not->toHaveKey('error')->and($done['branch'])->toBe('factory/ruckus/developer')
+        ->and(gitIn($checkout, 'log', '-1', '--format=%s', 'factory/ruckus/developer'))->toBe('feat(health): add the ping route')
+        ->and(gitIn($checkout, 'show', '--name-only', '--format=', 'factory/ruckus/developer'))->toContain('routes/ping.php')->not->toContain('.env.local')
+        ->and(ApprovalRequest::query()->count())->toBe(0)
+        ->and($factory->events()->where('kind', 'code.committed')->exists())->toBeTrue()
+        ->and(callTool('commit_work', $dev, ['message' => 'again'])['error'])->toContain('Nothing has changed');
+
+    $lead = equip($factory->lead(), worktrees: false);
+    expect(callTool('commit_work', $lead, ['message' => 'x'])['error'])->toContain('no worktree of your own');
+});
+
+test('a row says when its commits are a teammate\'s, brought in to check them, and counts only its own work as its own', function () {
+    [, $factory] = worktreeFactory();
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'name' => 'Developer', 'handle' => 'developer']));
+    $tester = tester($factory);
+    callTool('write_file', $dev, ['path' => 'routes/ping.php', 'content' => "<?php // ping\n"]);
+    callTool('commit_work', $dev, ['message' => 'feat: ping']);
+    callTool('write_file', $tester, ['path' => 'tests/PingTest.php', 'content' => "<?php // test\n"]);
+    callTool('commit_work', $tester, ['message' => 'test: ping']);
+    callTool('merge_teammate_branch', $tester, ['member' => 'developer']);
+
+    $rows = collect(Worktrees::for($factory))->keyBy('handle');
+    expect($rows['developer']['own_commits'])->toBe(1)->and($rows['developer']['brought'])->toBe([])
+        ->and($rows['tester']['own_commits'])->toBe(1)
+        ->and($rows['tester']['brought'])->toBe([['from' => 'Developer', 'commits' => 1]])
+        ->and($rows['tester']['uncommitted'])->toBe(0);
+});
+
+/** A factory whose lead may ask to merge, with a developer that committed work on its branch. */
+function mergeSetup(string $test = 'true'): array
+{
+    [$owner, $factory, $checkout] = worktreeFactory();
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['test' => $test]);
+    $lead = grantTools($factory->lead(), 'merge_to_main', 'list_worktrees');
+    $dev = equip(Agent::factory()->create(['factory_id' => $factory->id, 'name' => 'Developer', 'handle' => 'developer']));
+    callTool('write_file', $dev, ['path' => 'routes/ping.php', 'content' => "<?php // ping\n"]);
+    callTool('commit_work', $dev, ['message' => 'feat: ping route']);
+
+    return [$owner, $factory, $checkout, $lead, $dev];
+}
+
+test('the lead asks to merge a member\'s branch, the person approves the exact merge, and main fast-forwards to it', function () {
+    [$owner, $factory, $checkout, $lead, $dev] = mergeSetup();
+    $before = gitIn($checkout, 'rev-parse', 'HEAD');
+
+    $asked = callTool('merge_to_main', $lead, ['member' => 'developer']);
+    $approval = ApprovalRequest::query()->findOrFail($asked['approval_id']);
+    expect($asked['approval_required'])->toBeTrue()->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($before)
+        ->and($approval->summary)->toContain("Merge Developer's branch factory/ruckus/developer into")
+        ->and(implode("\n", $approval->requested_action['items']))->toContain('feat: ping route')->toContain('routes/ping.php');
+
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), $approval, true);
+    $merged = callTool('merge_to_main', $lead, ['member' => 'developer']);
+
+    $tip = gitIn(WorkingCopy::forAgent($dev)->root, 'rev-parse', 'HEAD');
+    expect($merged)->not->toHaveKey('error')->and($merged['tested'])->toBeTrue()
+        ->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($tip)->and(file_exists("{$checkout}/routes/ping.php"))->toBeTrue()
+        ->and($merged['undo'])->toContain("reset --keep {$before}")
+        ->and($factory->events()->where('kind', 'main.merged')->exists())->toBeTrue()
+        // The yes was for one merge: there is nothing left to merge now.
+        ->and(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('nothing that');
+});
+
+test('a merge is refused, and main left alone, when the branch is behind, uncommitted, the checkout is dirty, the test fails, or a member asks', function () {
+    [$owner, $factory, $checkout, $lead, $dev] = mergeSetup('false');
+    $before = gitIn($checkout, 'rev-parse', 'HEAD');
+
+    // A member cannot ask, and uncommitted work in the member's worktree is sent back.
+    expect(callTool('merge_to_main', grantTools($dev, 'merge_to_main'), ['member' => 'developer'])['error'])->toContain('Only the lead');
+    file_put_contents(WorkingCopy::forAgent($dev)->root.'/draft.txt', "x\n");
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('uncommitted changes');
+    unlink(WorkingCopy::forAgent($dev)->root.'/draft.txt');
+
+    // Approved, but the test check fails on the branch: nothing is merged.
+    $asked = callTool('merge_to_main', $lead, ['member' => 'developer']);
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('test check failed')
+        ->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($before);
+
+    // A dirty checkout is not touched.
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), ['test' => 'true']);
+    $asked = callTool('merge_to_main', $lead, ['member' => 'developer']);
+    FactoryOperations::for($factory)->decideApproval(Actor::human($owner), ApprovalRequest::query()->findOrFail($asked['approval_id']), true);
+    file_put_contents("{$checkout}/README.md", "changed by the person\n");
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('uncommitted changes')
+        ->and(gitIn($checkout, 'rev-parse', 'HEAD'))->toBe($before);
+    gitIn($checkout, 'checkout', '--', 'README.md');
+
+    // The person committed on main after the member started: the member syncs first.
+    file_put_contents("{$checkout}/theirs.txt", "theirs\n");
+    gitIn($checkout, 'add', 'theirs.txt');
+    gitIn($checkout, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Person work');
+    expect(callTool('merge_to_main', $lead, ['member' => 'developer'])['error'])->toContain('run the sync-main check');
+});
+
+test('a check the owner marks checkout: runs in their checkout with its .env, and any other in the agent\'s own worktree', function () {
+    [$owner, $factory, $checkout] = worktreeFactory();
+    file_put_contents("{$checkout}/.env", "ROKU_IP=192.168.68.2\n");
+    $dev = grantTools(equip(Agent::factory()->create(['factory_id' => $factory->id, 'handle' => 'developer'])), 'run_check', 'list_checks');
+    putenv('FACTORY_SERVER_SECRET=hunter2');
+    FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), [
+        'where' => 'pwd',
+        'deploy' => 'checkout: pwd && grep ROKU_IP .env && echo "server=[$FACTORY_SERVER_SECRET]" && echo "copy=[$FACTORY_COPY]"',
+    ]);
+
+    $here = callTool('run_check', $dev, ['name' => 'deploy']);
+    expect($here['exit_code'])->toBe(0)->and($here['output'])->toContain((string) realpath($checkout))->toContain('ROKU_IP=192.168.68.2')
+        ->and($here['output'])->toContain('server=[]')->toContain('copy=['.WorkingCopy::forAgent($dev)->root.']')
+        ->and($factory->events()->where('kind', 'check.ran')->latest('id')->value('summary'))->toContain('in the checkout');
+    expect(callTool('run_check', $dev, ['name' => 'where'])['output'])->toContain((string) realpath(WorkingCopy::forAgent($dev)->root));
+    putenv('FACTORY_SERVER_SECRET');
+
+    // At most ten checks, and a checkout: check only where the project has a checkout here.
+    expect(fn () => FactoryOperations::for($factory)->checksUpdate(Actor::human($owner), array_combine(array_map(fn ($i) => "c{$i}", range(1, 9)), array_fill(0, 9, 'true'))))
+        ->toThrow(OperationException::class, 'at most 10');
+    [$owner2, $remote] = worktreeFactory(followsFolder: false);
+    expect(fn () => FactoryOperations::for($remote)->checksUpdate(Actor::human($owner2), ['deploy' => 'checkout: just roku-deploy']))
+        ->toThrow(OperationException::class, 'has none');
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import { Trash2 } from '@lucide/vue';
+import { Check, Trash2 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,8 @@ type FactoryCard = {
     from: string | null;
     /** Questions and approvals waiting on the person there. */
     waiting: number;
+    /** Where the oldest of them is: the agent that asked, in its conversation. */
+    waiting_href: string | null;
     active_at: string | null;
 };
 type ProjectGroup = {
@@ -42,7 +44,13 @@ type ProjectGroup = {
     factories: FactoryCard[];
 };
 
-type TemplateOption = { key: string; name: string; description: string };
+type TemplateOption = {
+    key: string;
+    name: string;
+    description: string;
+    /** The team it starts with, the lead first. */
+    team: string[];
+};
 
 const props = defineProps<{
     projects: ProjectGroup[];
@@ -83,8 +91,32 @@ const saving = ref(false);
 
 const startCreate = (project: ProjectGroup) => {
     form.value = { name: '', template: '' };
+    search.value = '';
     creatingIn.value = project;
 };
+
+// What a new factory starts from: an empty factory (its lead alone), or a team from a blueprint. With many blueprints the
+// list is searched by name, team or what it is for.
+const search = ref('');
+const EMPTY: TemplateOption = {
+    key: '',
+    name: 'Empty factory',
+    description: 'A lead alone. Add members as the work needs them.',
+    team: ['Lead'],
+};
+const options = computed(() => {
+    const q = search.value.trim().toLowerCase();
+    const all = [EMPTY, ...(props.templates ?? [])];
+
+    return q
+        ? all.filter((t) =>
+              [t.name, t.description, ...t.team]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(q),
+          )
+        : all;
+});
 
 const create = () => {
     if (!creatingIn.value) return;
@@ -182,7 +214,9 @@ const remove = async (factory: FactoryCard) => {
             <span class="font-medium">Waiting on you:</span>
             <template v-for="(f, i) in waiting" :key="f.uuid">
                 <span v-if="i" class="text-muted-foreground">, </span>
-                <Link :href="`/factories/${f.uuid}`" class="underline"
+                <Link
+                    :href="f.waiting_href ?? `/factories/${f.uuid}`"
+                    class="underline"
                     >{{ f.name }} ({{ f.waiting }})</Link
                 >
             </template>
@@ -254,11 +288,16 @@ const remove = async (factory: FactoryCard) => {
                                 :title="STATE[factory.state].title"
                                 >{{ STATE[factory.state].label }}</span
                             >
-                            <span
+                            <button
                                 v-if="factory.waiting"
-                                class="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
-                                >{{ factory.waiting }} waiting on you</span
+                                type="button"
+                                class="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
+                                title="Go to what is waiting on you"
+                                :data-testid="`waiting-${factory.uuid}`"
+                                @click.prevent.stop="router.visit(factory.waiting_href ?? `/factories/${factory.uuid}`)"
                             >
+                                {{ factory.waiting }} waiting on you
+                            </button>
                         </div>
                         <p
                             v-if="factory.mission"
@@ -348,12 +387,12 @@ const remove = async (factory: FactoryCard) => {
                 <DialogHeader>
                     <DialogTitle>New factory</DialogTitle>
                     <DialogDescription
-                        >In {{ creatingIn?.name }}. It starts with a lead agent,
-                        or with a ready team. You can add members to its team
-                        once it is open.</DialogDescription
+                        >In {{ creatingIn?.name }}. Pick the team it starts
+                        with. You can change its members once it is
+                        open.</DialogDescription
                     >
                 </DialogHeader>
-                <form class="space-y-3 text-sm" @submit.prevent="create">
+                <form class="min-w-0 space-y-3 text-sm" @submit.prevent="create">
                     <label class="block"
                         >Name
                         <span class="text-xs text-muted-foreground"
@@ -363,55 +402,67 @@ const remove = async (factory: FactoryCard) => {
                             v-model="form.name"
                             maxlength="255"
                             autocomplete="off"
-                            placeholder="Leave empty to name it after its template"
+                            placeholder="Leave empty to name it after its team"
                             class="mt-1 w-full rounded-md border bg-background px-2 py-1"
                         />
                     </label>
-                    <fieldset v-if="templates?.length" class="space-y-1">
-                        <legend>Start from</legend>
-                        <label
-                            class="flex cursor-pointer items-start gap-2 rounded-md border p-2"
-                            :class="{ 'border-primary': !form.template }"
-                        >
+                    <div class="min-w-0 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span>Start from</span>
                             <input
-                                v-model="form.template"
-                                type="radio"
-                                value=""
-                                class="mt-1"
+                                v-if="(templates?.length ?? 0) > 5"
+                                v-model="search"
+                                type="search"
+                                placeholder="Search teams"
+                                aria-label="Search teams"
+                                class="w-40 rounded-md border bg-background px-2 py-0.5 text-xs"
                             />
-                            <span
-                                ><span class="font-medium">Lead only</span>
-                                <span
-                                    class="block text-xs text-muted-foreground"
-                                    >One lead agent. Add members as the work
-                                    needs them.</span
-                                ></span
-                            >
-                        </label>
-                        <label
-                            v-for="t in templates"
-                            :key="t.key"
-                            class="flex cursor-pointer items-start gap-2 rounded-md border p-2"
-                            :class="{
-                                'border-primary': form.template === t.key,
-                            }"
-                            :data-testid="`template-${t.key}`"
+                        </div>
+                        <ul
+                            class="max-h-72 min-w-0 divide-y overflow-x-hidden overflow-y-auto rounded-md border"
+                            role="radiogroup"
+                            aria-label="Start from"
                         >
-                            <input
-                                v-model="form.template"
-                                type="radio"
-                                :value="t.key"
-                                class="mt-1"
-                            />
-                            <span
-                                ><span class="font-medium">{{ t.name }}</span>
-                                <span
-                                    class="block text-xs text-muted-foreground"
-                                    >{{ t.description }}</span
-                                ></span
+                            <li v-for="t in options" :key="t.key">
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="form.template === t.key"
+                                    class="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-muted"
+                                    :class="{
+                                        'bg-primary/10': form.template === t.key,
+                                    }"
+                                    :title="t.description"
+                                    :data-testid="`template-${t.key || 'empty'}`"
+                                    @click="form.template = t.key"
+                                >
+                                    <span class="min-w-0 flex-1">
+                                        <span class="font-medium">{{
+                                            t.name
+                                        }}</span>
+                                        <span
+                                            class="block truncate text-xs text-muted-foreground"
+                                            >{{ t.team.join(', ') }}</span
+                                        >
+                                        <span
+                                            class="block truncate text-xs text-muted-foreground"
+                                            >{{ t.description }}</span
+                                        >
+                                    </span>
+                                    <Check
+                                        v-if="form.template === t.key"
+                                        class="mt-0.5 size-4 shrink-0 text-primary"
+                                    />
+                                </button>
+                            </li>
+                            <li
+                                v-if="!options.length"
+                                class="px-3 py-2 text-xs text-muted-foreground"
                             >
-                        </label>
-                    </fieldset>
+                                No team matches "{{ search }}".
+                            </li>
+                        </ul>
+                    </div>
                     <div class="flex gap-2">
                         <Button
                             type="submit"

@@ -36,11 +36,13 @@ use App\Services\ModelCatalog;
 use App\Services\Notifier;
 use App\Support\AgentPresets;
 use App\Support\Blueprints;
+use App\Support\CommandExplainer;
 use App\Tools\ToolContext;
 use App\Tools\ToolRegistry;
 use App\Workspaces\GitHub;
 use App\Workspaces\PullRequests;
 use App\Workspaces\WorkingCopy;
+use App\Workspaces\Worktrees;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -901,6 +903,31 @@ final class FactoryOperations
         return $result;
     }
 
+    /**
+     * A person saves a file they edited in an agent's worktree. Refused when the file changed since they opened it, so
+     * an agent's newer write is never lost without them seeing it. Agents write with write_file and edit_file.
+     *
+     * @param  string  $was  sha1 of the file as the person opened it
+     * @return array{path: string, bytes: int, created: bool, sha1: string}
+     */
+    public function worktreeFileSave(Actor $actor, Agent $agent, string $path, string $content, string $was): array
+    {
+        $actor->user ?? throw new OperationException('denied', 'Only a person edits a file here. An agent uses write_file or edit_file.');
+        $this->ownAgent($agent);
+        $copy = WorkingCopy::forAgent($agent);
+        if (! $agent->worksInOwnCopy() || ! $copy->exists()) {
+            throw new OperationException('not_found', "{$agent->name} has no worktree.");
+        }
+        if (sha1_file($copy->fileToRead($path)) !== $was) {
+            throw new OperationException('invalid', 'The file changed since you opened it, probably by the agent. Open it again to see the new version, then make your edit.');
+        }
+
+        $result = $copy->write($path, $content, whole: true);
+        $this->record($actor, 'worktree.edited', "{$actor->user->name} edited {$result['path']} in {$agent->name}'s worktree", "agent:{$agent->id}", ['path' => $result['path'], 'bytes' => $result['bytes']]);
+
+        return $result + ['sha1' => sha1($content)];
+    }
+
     // --- conversations -------------------------------------------------------------------------------------
 
     /** Start a conversation with one of this factory's agents: the lead unless another is named. A person starts it, so their name is on it. */
@@ -1750,6 +1777,34 @@ final class FactoryOperations
         return $result + ['note' => 'Written to this factory\'s working copy. The project itself is unchanged until a person takes the work.'];
     }
 
+    /**
+     * An agent commits the work in its own worktree, so it can hand over a clean branch without waiting on a person: its own
+     * copy only, never a run's (a run is committed when it is packaged), and never the files that usually hold secrets.
+     *
+     * @return array<string, mixed>
+     */
+    public function codeCommit(Actor $actor, string $message): array
+    {
+        $agent = $actor->agent ?? throw new OperationException('denied', 'Only an agent commits its own worktree this way. A person commits in their own checkout.');
+        $this->ownAgent($agent);
+        if ($this->run) {
+            throw new OperationException('invalid', 'A run is committed when it is packaged. Finish the step instead.');
+        }
+        if (! $agent->worksInOwnCopy()) {
+            throw new OperationException('invalid', 'You have no worktree of your own to commit in: that needs the Worktrees harness and a tool that writes code.');
+        }
+        $message = trim($message);
+        if ($message === '' || mb_strlen($message) > 200 || str_contains($message, "\0")) {
+            throw new OperationException('invalid', 'Give a one-line commit message of at most 200 characters.');
+        }
+
+        $copy = WorkingCopy::forAgent($agent);
+        $commit = $copy->commitAll($message) ?? throw new OperationException('invalid', 'Nothing has changed since your last commit, so there is nothing to commit.');
+        $this->record($actor, 'code.committed', "{$agent->name} committed ".substr($commit, 0, 7)." on {$copy->currentBranch()}: ".Str::limit($message, 120), "agent:{$agent->id}");
+
+        return ['commit' => substr($commit, 0, 7), 'branch' => $copy->currentBranch(), 'message' => $message];
+    }
+
     /** @return array<string, mixed> */
     public function codeEdit(Actor $actor, string $path, string $old, string $new, bool $all = false): array
     {
@@ -1772,9 +1827,12 @@ final class FactoryOperations
             throw new OperationException('invalid', 'Give a command to run.');
         }
 
-        $this->requireApproval($actor, 'code.run '.($actor->isAgent() ? $actor->agent->id : 0).' '.sha1($command), 'Run in the working copy: '.Str::limit($command, 400));
+        // A command that only reads, inside the agent's own folder and away from its secrets, runs at once: the person asked
+        // not to be stopped for those. Anything else waits for their yes to exactly this command.
+        $unasked = $actor->isAgent() && CommandExplainer::runsUnasked($command);
+        $unasked || $this->requireApproval($actor, 'code.run '.($actor->isAgent() ? $actor->agent->id : 0).' '.sha1($command), 'Run in the working copy: '.Str::limit($command, 400));
         $result = $this->copy()->run($command, $timeout);
-        $this->record($actor, 'code.ran', 'Command run in the working copy (exit '.($result['exit_code'] ?? 'none').'): '.Str::limit($command, 120));
+        $this->record($actor, 'code.ran', 'Command run in the working copy'.($unasked ? ', without asking because it only reads' : '').' (exit '.($result['exit_code'] ?? 'none').'): '.Str::limit($command, 120));
 
         return ['command' => $command] + $result;
     }
@@ -1830,8 +1888,11 @@ final class FactoryOperations
             }
             $current[$name] = $command;
         }
-        if (count($current) > 6) {
-            throw new OperationException('invalid', 'A project has at most 6 checks.');
+        if (count($current) > self::MAX_CHECKS) {
+            throw new OperationException('invalid', 'A project has at most '.self::MAX_CHECKS.' checks.');
+        }
+        if (! $this->factory->project->followsFolder() && array_filter($current, fn (string $c): bool => str_starts_with($c, self::CHECKOUT_PREFIX))) {
+            throw new OperationException('invalid', 'A checkout: check runs in the project\'s checkout on this machine, and this project has none.');
         }
 
         $before = $this->checks();
@@ -1842,10 +1903,17 @@ final class FactoryOperations
         return $current;
     }
 
+    /** A project has at most this many checks. */
+    public const MAX_CHECKS = 10;
+
+    /** A check whose command starts with this runs in the person's checkout, not in the agent's copy. */
+    public const CHECKOUT_PREFIX = 'checkout:';
+
     /**
-     * Run one of the project's named checks in this factory's working copy. It needs no approval each time, because the
-     * owner wrote the command. What it runs is the working copy, so the code an agent changed runs too: that is why an owner sets
-     * these only for a project they trust, and why they are never given to an agent that was not switched on for them.
+     * Run one of the project's named checks in this factory's working copy, or in the person's checkout when the owner marked
+     * it checkout:. It needs no approval each time, because the owner wrote the command. What it runs is the working copy, so
+     * the code an agent changed runs too: that is why an owner sets these only for a project they trust, and why they are
+     * never given to an agent that was not switched on for them.
      *
      * @return array<string, mixed>
      */
@@ -1853,10 +1921,98 @@ final class FactoryOperations
     {
         $command = $this->checkCommand($name, $arg);
 
-        $result = $this->copy()->run($command, (int) config('factory.checks.timeout_seconds'));
-        $this->record($actor, 'check.ran', "Check {$name} ran (exit ".($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
+        // A check the owner marked "checkout:" runs in their own checkout, with its .env; any other runs in the agent's copy.
+        $inCheckout = str_starts_with($command, self::CHECKOUT_PREFIX);
+        $timeout = (int) config('factory.checks.timeout_seconds');
+        $result = $inCheckout ? $this->copy()->runInCheckout(trim(substr($command, strlen(self::CHECKOUT_PREFIX))), $timeout) : $this->copy()->run($command, $timeout);
+        $this->record($actor, 'check.ran', "Check {$name} ran".($inCheckout ? ' in the checkout' : '').' (exit '.($result['exit_code'] ?? 'none').($result['timed_out'] ? ', timed out' : '').'): '.Str::limit($command, 120));
 
         return ['check' => $name, 'command' => $command] + $result;
+    }
+
+    /**
+     * The lead asks to bring a member's branch into the person's checkout branch (main), and the person approves that exact
+     * merge on a card: the branch, its commits and its files. It only fast-forwards: the member's branch must already hold
+     * the checkout branch (the member ran sync-main) and be committed, so the code the test check passes on in the member's
+     * worktree is exactly what the checkout branch becomes. The checkout must be on that branch with nothing uncommitted.
+     * It never pushes. Any refusal leaves the checkout as it was.
+     *
+     * @return array<string, mixed>
+     */
+    public function mainMerge(Actor $actor, string $handle): array
+    {
+        $lead = $actor->agent ?? throw new OperationException('denied', 'A person merges in their own checkout. This is for a lead asking to merge.');
+        $this->ownAgent($lead);
+        if (! $lead->isLead()) {
+            throw new OperationException('denied', 'Only the lead asks to merge a branch into main.');
+        }
+        $project = $this->factory->project;
+        if (! $project->followsFolder()) {
+            throw new OperationException('invalid', 'This project has no checkout on this machine to merge into. The person merges the branch where they work.');
+        }
+        $checkout = (string) $project->local_path;
+        $base = Worktrees::base($this->factory) ?? throw new OperationException('invalid', 'The checkout is not on a branch, so there is nothing to merge into.');
+        $member = $this->teamFind($handle);
+        $copy = WorkingCopy::forAgent($member);
+        if (! $member->worksInOwnCopy() || ! $copy->isWorktree()) {
+            throw new OperationException('invalid', "{$member->name} has no worktree of this checkout to merge from.");
+        }
+        if ($copy->status() !== '') {
+            throw new OperationException('invalid', "{$member->name} has uncommitted changes. Have it commit with commit_work, then ask again.");
+        }
+        $git = fn (string $cwd, string ...$args) => Process::path($cwd)->env(['GIT_TERMINAL_PROMPT' => '0'])->timeout(120)->run(['git', ...$args]);
+        $tip = trim($git($copy->root, 'rev-parse', 'HEAD')->output());
+        $branch = (string) $copy->currentBranch();
+        if (! self::holds($copy->root, $tip, $base)) {
+            throw new OperationException('invalid', "{$branch} does not have the latest {$base}. Have {$member->name} run the sync-main check and commit, then ask again.");
+        }
+        $commits = $copy->commitsSince($base);
+        if ($commits === []) {
+            throw new OperationException('invalid', "{$branch} has nothing that {$base} does not have already.");
+        }
+        $subjects = array_map(fn (string $id): string => substr($id, 0, 7).' '.trim($git($copy->root, 'log', '-1', '--format=%s', $id)->output()), $commits);
+        $files = $copy->filesSince($base);
+
+        $this->requireApproval($actor, "main.merge {$member->id} {$tip}", "Merge {$member->name}'s branch {$branch} into {$base} (".count($commits).' commits, '.count($files).' files)',
+            [...$subjects, ...array_map(fn (array $f): string => "{$f['path']} +{$f['insertions']} -{$f['deletions']}", array_slice($files, 0, 40))]);
+
+        // Approved. The checkout and the branch are checked again, because either may have moved since the person said yes.
+        if (trim($git($checkout, 'rev-parse', '--abbrev-ref', 'HEAD')->output()) !== $base) {
+            throw new OperationException('invalid', "The checkout is no longer on {$base}. Nothing was merged.");
+        }
+        if (trim($git($checkout, 'status', '--porcelain', '--untracked-files=no')->output()) !== '') {
+            throw new OperationException('invalid', 'The checkout has uncommitted changes, so nothing was merged. The person commits or puts them aside first.');
+        }
+        if (! self::holds($copy->root, $tip, $base)) {
+            throw new OperationException('invalid', "{$base} moved since this was approved. Have {$member->name} run sync-main and commit, then ask again.");
+        }
+        $test = isset($this->checks()['test']) ? $copy->run($this->checkCommand('test'), (int) config('factory.checks.timeout_seconds')) : null;
+        if ($test !== null && $test['exit_code'] !== 0) {
+            throw new OperationException('invalid', "The test check failed on {$branch} (exit ".($test['exit_code'] ?? 'none')."), so nothing was merged:\n".Str::limit($test['output'], 1500));
+        }
+        $before = trim($git($checkout, 'rev-parse', 'HEAD')->output());
+        $merged = $git($checkout, 'merge', '--ff-only', '--quiet', $tip);
+        if (! $merged->successful()) {
+            throw new OperationException('invalid', 'The merge did not go through, so nothing changed: '.trim($merged->errorOutput() ?: $merged->output()));
+        }
+        $this->record($actor, 'main.merged', "{$member->name}'s branch {$branch} merged into {$base} with the person's approval: ".substr($before, 0, 7).' to '.substr($tip, 0, 7), "agent:{$member->id}", ['before' => $before, 'after' => $tip, 'commits' => count($commits)]);
+
+        return [
+            'merged' => $branch, 'into' => $base, 'from' => substr($before, 0, 7), 'to' => substr($tip, 0, 7), 'commits' => $subjects,
+            'tested' => $test !== null, 'undo' => "git -C {$checkout} reset --keep {$before}",
+            'next' => 'Have every member run the sync-main check before new work.',
+        ];
+    }
+
+    /**
+     * Whether a commit already holds a branch, asked of git each time: before the person's yes and again after it, since
+     * the branch may move in between.
+     *
+     * @phpstan-impure
+     */
+    private static function holds(string $repo, string $commit, string $branch): bool
+    {
+        return Process::path($repo)->env(['GIT_TERMINAL_PROMPT' => '0'])->timeout(60)->run(['git', 'merge-base', '--is-ancestor', $branch, $commit])->successful();
     }
 
     /**
@@ -2477,9 +2633,6 @@ final class FactoryOperations
     {
         if ($conversation->factory_id !== $this->factory->id) {
             throw new OperationException('not_found', 'No such conversation in this factory.');
-        }
-        if ($conversation->agent?->runtime !== 'laravel-ai') {
-            throw new OperationException('invalid', 'This agent runs on a CLI, which keeps its own memory. Start a new conversation to give it a new context.');
         }
         if (in_array($conversation->turn_status, ['thinking', 'stopping'], true)) {
             throw new OperationException('invalid', 'The agent is still answering here. Compact it after the answer.');

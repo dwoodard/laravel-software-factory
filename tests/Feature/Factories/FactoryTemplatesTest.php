@@ -24,7 +24,9 @@ test('the factory list offers the dev team to start from', function () {
     grant(Project::factory()->create(), $owner);
 
     $this->actingAs($owner)->get('/factories')->assertInertia(fn (Assert $page) => $page
-        ->where('templates.0.key', 'dev-team')->where('templates.0.name', 'Dev team')->has('templates.0.description'));
+        ->where('templates.0.key', 'dev-team')->where('templates.0.name', 'Dev team')->has('templates.0.description')
+        // Each option names its team, so a person picks by who is on it.
+        ->where('templates.0.team', ['Lead', 'Developer', 'Tester', 'Reviewer']));
 });
 
 test('a factory started from the dev team has its team, coding tools and catch-up job at once, with no approvals', function () {

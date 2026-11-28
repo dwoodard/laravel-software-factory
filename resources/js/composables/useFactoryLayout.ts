@@ -1,7 +1,7 @@
 import { useStorage } from '@vueuse/core';
 
 export const SIZE_LIMITS = {
-    list: { min: 180, max: 480, fallback: 272 },
+    list: { min: 180, max: 720, fallback: 272 },
     agent: { min: 320, max: 760, fallback: 416 },
 } as const;
 
@@ -60,6 +60,16 @@ export function useFactoryLayout() {
 
     const resize = (which: 'list' | 'agent', delta: number) =>
         (sizes.value[which] = clamp(which, sizes.value[which] + delta));
+
+    // A drag sets the width from the width it started at, so it tracks the pointer even past a limit.
+    const from = { list: 0, agent: 0, split: 0 };
+    const startResize = (which: 'list' | 'agent') =>
+        (from[which] = sizes.value[which]);
+    const dragResize = (which: 'list' | 'agent', offset: number) =>
+        (sizes.value[which] = clamp(which, from[which] + offset));
+    const startSplit = () => (from.split = split.value);
+    const dragSplit = (offset: number) =>
+        (split.value = Math.max(SPLIT.min, Math.round(from.split + offset)));
     const reset = (which: 'list' | 'agent') =>
         (sizes.value[which] = SIZE_LIMITS[which].fallback);
 
@@ -68,9 +78,13 @@ export function useFactoryLayout() {
         sizes,
         resize,
         reset,
+        startResize,
+        dragResize,
         split,
         resizeSplit,
         resetSplit,
+        startSplit,
+        dragSplit,
     };
 }
 

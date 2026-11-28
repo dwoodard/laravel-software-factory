@@ -31,9 +31,12 @@ final class WorkingCopy
     public const SHRINK_CHECK_BYTES = 400;
 
     /** The same files the read-only workspace never shows are never written here. */
-    private const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
+    public const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
     /** @param  string|null  $worktreeOf  the person's checkout this copy is a git worktree of, or null for a clone */
+    /** While a read runs: the private copy of the index its git commands use, so a read never takes the copy's index lock. */
+    private ?string $readIndex = null;
+
     private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home, private readonly ?string $worktreeOf = null) {}
 
     /** The factory's copy, for its conversations. */
@@ -162,8 +165,9 @@ final class WorkingCopy
     }
 
     /**
-     * Bring another copy's committed work into this one: this copy's own changes are committed first, then the other's
-     * branch is fetched from its folder and merged. A merge that conflicts is undone and the conflicting files are named.
+     * Bring another copy's committed work into this one: the other's branch is fetched from its folder and merged. This
+     * copy must have nothing uncommitted, so nothing the agent did not mean to keep (a file a check rebuilt) is committed
+     * on the way. A merge that conflicts is undone and the conflicting files are named.
      * Work the other has not committed does not come with it.
      *
      * @return array{branch: string, commits: list<string>, files: list<array{path: string, insertions: int, deletions: int}>}
@@ -172,7 +176,10 @@ final class WorkingCopy
     {
         $this->prepare();
         $branch = (string) $other->currentBranch();
-        $this->commitAll("Work in progress, kept before bringing in {$branch}");
+        if (($left = $this->status()) !== '') {
+            throw new OperationException('invalid', "Your worktree has uncommitted changes, so nothing was brought in:\n".Str::limit($left, 600)
+                ."\nCommit what you mean to keep with commit_work. A file a check only rebuilt is not your work: put it back with git checkout -- <file> in bash before you bring the branch in.");
+        }
         $before = $this->head();
         $this->git(['fetch', '--quiet', $other->root, $branch], $this->root);
 
@@ -275,8 +282,12 @@ final class WorkingCopy
         return File::deleteDirectory($this->root);
     }
 
-    /** @return array{path: string, bytes: int, created: bool} */
-    public function write(string $path, string $content): array
+    /**
+     * @param  bool  $whole  the writer means the content to be the whole file, as a person saving it in an editor does,
+     *                       so a much shorter file is not taken for a model's mistake
+     * @return array{path: string, bytes: int, created: bool}
+     */
+    public function write(string $path, string $content, bool $whole = false): array
     {
         $this->prepare();
         $path = $this->relative($path);
@@ -287,7 +298,7 @@ final class WorkingCopy
         $target = $this->target($path);
         $created = ! is_file($target);
         // A model that means to change a few lines sometimes sends only those lines, which would throw the rest away.
-        if (! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
+        if (! $whole && ! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
             throw new OperationException('invalid', "Not written: {$path} has {$had} bytes and this content has ".strlen($content).', so most of the file would be lost. write_file replaces the whole file and never keeps what you leave out. To change part of it, use edit_file with the exact text to replace and its replacement.');
         }
         file_put_contents($target, $content);
@@ -343,16 +354,48 @@ final class WorkingCopy
         // A temporary folder of the copy's own, inside its .git where no tool writes and which goes when the copy goes. With
         // none set, every copy shared the system's, and a tool that caches there (PHPStan) used another copy's paths.
         $tmp = ($this->isWorktree() ? trim($this->git(['rev-parse', '--absolute-git-dir'], $this->root)) : $this->root.'/.git').'/factory-tmp';
+
+        return self::runIn($this->root, $command, $timeout, $home, $tmp);
+    }
+
+    /**
+     * Run a check the project's owner set to run in their own checkout (its command starts with "checkout:"), such as
+     * seeding the database or deploying to a device, which needs the checkout's .env. Only an owner's exact command gets
+     * here; the agent never reads the .env, the command does. It runs with the same stripped environment as in a copy.
+     *
+     * @return array{exit_code: int|null, output: string, truncated: bool, timed_out: bool}
+     */
+    public function runInCheckout(string $command, int $timeout = 120): array
+    {
+        $project = $this->factory->project;
+        if (! $project->followsFolder()) {
+            throw new OperationException('invalid', 'This project has no checkout on this machine, so a checkout: check cannot run.');
+        }
+        @mkdir($this->home, 0775, true);
+
+        // The agent's own folder, so a check can leave a file (a screenshot) where the agent can open it.
+        return self::runIn((string) $project->local_path, $command, $timeout, $this->home, $this->home.'/checkout-tmp', ['FACTORY_COPY' => $this->root]);
+    }
+
+    /**
+     * One shell command in a folder with none of the server's environment but a home, a temporary folder and a PATH.
+     *
+     * @param  array<string, string>  $extra  more variables to give the command, such as where the agent's folder is
+     * @return array{exit_code: int|null, output: string, truncated: bool, timed_out: bool}
+     */
+    private static function runIn(string $dir, string $command, int $timeout, string $home, string $tmp, array $extra = []): array
+    {
         @mkdir($tmp, 0775, true);
 
         // Every variable the server has is taken away, then the few a command needs are given back.
         $env = array_fill_keys(array_keys(getenv()), false);
         // The PHP that runs the server comes first, so `php` in a check is that PHP even where `php` on the PATH is a shim
-        // that needs the server user's own home (Flock's does).
-        $env = ['PATH' => dirname(PHP_BINARY).PATH_SEPARATOR.getenv('PATH'), 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
+        // that needs the server user's own home (Flock's does). The places tools such as just install to come after it.
+        $path = implode(PATH_SEPARATOR, array_unique([dirname(PHP_BINARY), ...explode(PATH_SEPARATOR, (string) getenv('PATH')), '/opt/homebrew/bin', '/usr/local/bin']));
+        $env = $extra + ['PATH' => $path, 'HOME' => $home, 'TMPDIR' => $tmp, 'LANG' => 'C.UTF-8', 'GIT_TERMINAL_PROMPT' => '0', 'CI' => '1', 'NO_COLOR' => '1', 'TERM' => 'dumb'] + $env;
 
         try {
-            $result = Process::path($this->root)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);
+            $result = Process::path($dir)->env($env)->timeout(max(1, min(600, $timeout)))->run(['/bin/sh', '-c', $command]);
         } catch (ProcessTimedOutException $e) {
             return ['exit_code' => null, 'output' => self::clip((string) $e->result->output().$e->result->errorOutput())[0], 'truncated' => true, 'timed_out' => true];
         }
@@ -372,7 +415,15 @@ final class WorkingCopy
     public function diff(?string $base = null, int $maxChars = self::MAX_OUTPUT_CHARS, ?string $path = null, int $from = 0): array
     {
         $this->prepare();
-        $base ??= 'HEAD';
+
+        return $this->reading(fn () => $this->diffOf($base ?? 'HEAD', $maxChars, $path, $from));
+    }
+
+    /**
+     * @return array{base: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int, diff: string, truncated: bool, next: int|null}
+     */
+    private function diffOf(string $base, int $maxChars, ?string $path, int $from): array
+    {
         $since = $this->since($base);
         $files = $this->changedFiles($since);
 
@@ -429,7 +480,7 @@ final class WorkingCopy
         if (! $this->exists()) {
             return null;
         }
-        $files = $this->changedFiles($this->since('HEAD'));
+        $files = $this->reading(fn () => $this->changedFiles($this->since('HEAD')));
 
         return ['branch' => $this->branch, 'files' => $files, 'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions'))];
     }
@@ -440,15 +491,26 @@ final class WorkingCopy
         if (! $this->exists()) {
             return '';
         }
-        $since = $this->since('HEAD');
-        $paths = array_column($this->changedFiles($since), 'path');
 
-        return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+        return $this->reading(function (): string {
+            $since = $this->since('HEAD');
+            $paths = array_column($this->changedFiles($since), 'path');
+
+            return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+        });
     }
 
     /** What to compare against: the commit, or the empty tree while the copy's branch has no commits yet (a new project). */
     private function since(string $base): string
     {
+        // A branch, such as the person's checkout branch, is compared from where this copy's branch left it: commits the
+        // branch got since are not this copy's changes, so they never show as this copy undoing them.
+        if ($base !== 'HEAD' && ! preg_match('/\A[0-9a-f]{40}\z/', $base)) {
+            $fork = Process::path($this->root)->run(['git', 'merge-base', 'HEAD', $base]);
+            if ($fork->successful() && ($commit = trim($fork->output())) !== '') {
+                return $commit;
+            }
+        }
         if ($base !== 'HEAD' || Process::path($this->root)->run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'])->successful()) {
             return $base;
         }
@@ -496,7 +558,73 @@ final class WorkingCopy
      */
     public function filesSince(string $base): array
     {
-        return $this->changedFiles($base);
+        return $this->reading(fn () => $this->changedFiles($this->since($base)));
+    }
+
+    /**
+     * Run a read against a private copy of the index. Listing changes tells git about new files, which writes the index;
+     * on the copy's own index that needs its lock, so a page load could fail while an agent's git command held it, and
+     * it left those entries behind in the agent's index.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $read
+     * @return T
+     */
+    private function reading(callable $read): mixed
+    {
+        if ($this->readIndex !== null) {
+            return $read();
+        }
+
+        $index = trim($this->git(['rev-parse', '--path-format=absolute', '--git-path', 'index'], $this->root));
+        $copy = (string) tempnam(sys_get_temp_dir(), 'lsf-index-');
+        is_file($index) ? copy($index, $copy) : @unlink($copy);
+        $this->readIndex = $copy;
+
+        try {
+            return $read();
+        } finally {
+            $this->readIndex = null;
+            @unlink($copy);
+        }
+    }
+
+    /**
+     * The commits on this copy's branch since a base (for a branch, since the two parted), newest first, merges left out.
+     *
+     * @return list<string> full commit ids
+     */
+    public function commitsSince(string $base): array
+    {
+        if (! $this->exists()) {
+            return [];
+        }
+        $since = $this->since($base);
+        $out = Process::path($this->root)->run(['git', 'log', '--no-merges', '--format=%H', "{$since}..HEAD"]);
+
+        return $out->successful() ? array_values(array_filter(explode("\n", trim($out->output())))) : [];
+    }
+
+    /**
+     * The commits made in this copy itself, from its own record of what happened in it: a commit by commit_work or by git
+     * commit, not one brought in from another branch by a merge or a fast-forward.
+     *
+     * @return list<string> full commit ids
+     */
+    public function commitsMadeHere(): array
+    {
+        if (! $this->exists()) {
+            return [];
+        }
+        $out = Process::path($this->root)->run(['git', 'reflog', '--format=%H %gs', 'HEAD']);
+        $made = [];
+        foreach (explode("\n", trim($out->output())) as $line) {
+            [$id, $what] = array_pad(explode(' ', $line, 2), 2, '');
+            preg_match('/\Acommit( \((initial|amend)\))?:/', $what) && $made[] = $id;
+        }
+
+        return array_values(array_unique($made));
     }
 
     /** The commits since a base as one mailbox patch, which `git am` applies. */
@@ -530,6 +658,26 @@ final class WorkingCopy
         $output = (string) preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $output);
 
         return mb_strlen($output) > self::MAX_OUTPUT_CHARS ? ['[earlier output cut]'."\n".mb_substr($output, -self::MAX_OUTPUT_CHARS), true] : [$output, false];
+    }
+
+    /**
+     * The full path of a file in the copy, for a person to look at. The same checks as a write: no parent steps, no
+     * dot-git, no secret names, and a link that leads outside the copy is refused.
+     */
+    public function fileToRead(string $path): string
+    {
+        $relative = $this->relative($path);
+        $root = (string) realpath($this->root);
+        $real = realpath($this->root.'/'.$relative);
+
+        if ($real === false || ! is_file($real)) {
+            throw new OperationException('not_found', 'That file is not in this copy. It may have been deleted on this branch.');
+        }
+        if (! str_starts_with($real, $root.'/') || str_contains(substr($real, strlen($root)), '/.git/')) {
+            throw new OperationException('denied', 'That path is not available.');
+        }
+
+        return $real;
     }
 
     /** A normal relative path that is not a secret. No absolute paths, no parent steps, no dot-git. */
@@ -582,7 +730,8 @@ final class WorkingCopy
     /** @param list<string> $args */
     private function git(array $args, string $cwd): string
     {
-        $result = Process::path($cwd)->env(['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'])->timeout(300)->run(['git', ...$args]);
+        $env = ['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'] + ($this->readIndex !== null ? ['GIT_INDEX_FILE' => $this->readIndex] : []);
+        $result = Process::path($cwd)->env($env)->timeout(300)->run(['git', ...$args]);
         if (! $result->successful()) {
             throw new OperationException('invalid', 'git failed: '.trim($result->errorOutput() ?: $result->output()));
         }

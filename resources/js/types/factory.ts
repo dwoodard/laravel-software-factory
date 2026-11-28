@@ -96,6 +96,8 @@ export type RoomMessage = {
     /** The tools the sender called in that turn before it sent this, from the record. Null for a person. */
     work: string | null;
     at: string | null;
+    /** Pictures a person attached, served through the factory's image route. */
+    images: { url: string; name: string }[];
 };
 
 export type RoomView = RoomSummary & { messages: RoomMessage[] };
@@ -213,6 +215,11 @@ export type WorktreeRow = {
     deletions: number;
     /** The open GitHub pull request from this branch, if there is one. */
     pull_request: { number: number; url: string } | null;
+    /** Commits it made itself, and files it changed and has not committed. */
+    own_commits: number;
+    uncommitted: number;
+    /** Commits it brought in from teammates' branches, to check or build on them. */
+    brought: { from: string; commits: number }[];
 };
 
 /** An open GitHub pull request from one of the factory's agent branches, waiting for the person's review. */
@@ -390,7 +397,7 @@ export type ContextInfo = {
     force_at_pct: number;
     bar: 'inline' | 'full' | 'hidden';
     estimated: boolean;
-    /** Whether older messages are summarized when the window fills. Off for a CLI runtime, which keeps its own memory. */
+    /** Whether older messages are summarized when the window fills. On a CLI the next turn then starts a fresh session. */
     compaction: boolean;
     /** Whether this conversation has been summarized at least once. */
     compacted: boolean;

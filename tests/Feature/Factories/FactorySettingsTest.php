@@ -354,14 +354,6 @@ test('approvals waiting for a person are listed first, even when decided ones ar
     $this->actingAs($owner)->get("/factories/{$factory->uuid}")->assertInertia(fn (Assert $page) => $page->where('pendingApprovals', 1));
 });
 
-const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const GIF_1X1 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-
-function pictureFile(string $name = 'shot.png', string $base64 = PNG_1X1): UploadedFile
-{
-    return UploadedFile::fake()->createWithContent($name, (string) base64_decode($base64));
-}
-
 test('pictures can be attached to a message: only real PNG, JPEG, GIF and WebP files, a few at a time', function () {
     Storage::fake('local');
     Queue::fake();
@@ -399,6 +391,30 @@ test('pictures can be attached to a message: only real PNG, JPEG, GIF and WebP f
     Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->message === 'Here is the attached picture.');
     expect($factory->events()->where('kind', 'conversation.message')->latest('id')->value('summary'))->toContain('+1 picture');
 });
+
+test('an iPhone HEIC photo is kept as a JPEG, and a file that only claims to be HEIC is refused', function () {
+    Storage::fake('local');
+    Queue::fake();
+    Http::fake(['*' => Http::response(['data' => [], 'models' => []])]);
+    Cache::flush();
+    [$owner, $factory] = ownedFactory();
+    $conversation = FactoryOperations::for($factory)->conversationStart(Actor::human($owner));
+    $url = "/factories/{$factory->uuid}/conversations/{$conversation->id}/messages";
+
+    $this->actingAs($owner)->post($url, ['message' => 'look', 'images' => [UploadedFile::fake()->createWithContent('IMG_0002.HEIC', 'not a photo at all')]])->assertSessionHasErrors('message');
+    expect(Storage::disk('local')->allFiles('factory/images'))->toBe([]);
+    Queue::assertNothingPushed();
+
+    $this->actingAs($owner)->post($url, ['message' => 'what is this?', 'images' => [heicFile()]])->assertSessionHasNoErrors();
+    $files = Storage::disk('local')->allFiles('factory/images');
+    expect($files)->toHaveCount(1)->and($files[0])->toEndWith('.jpg')->and($files[0])->toStartWith("factory/images/{$factory->id}/");
+    $kept = Storage::disk('local')->path($files[0]);
+    expect((new finfo(FILEINFO_MIME_TYPE))->file($kept))->toBe('image/jpeg')->and(getimagesize($kept))->toMatchArray([0 => 8, 1 => 8]);
+    Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->images === $files);
+
+    // It is served as a JPEG like any other picture.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}/images/".basename($files[0]))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+})->skip(fn () => ! class_exists(Imagick::class) || Imagick::queryFormats('HEIC') === [], 'Imagick cannot read HEIC here.');
 
 test('a message with a picture is refused, before anything is kept, when the agent\'s model cannot see pictures', function () {
     Storage::fake('local');

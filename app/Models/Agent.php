@@ -95,7 +95,7 @@ final class Agent extends Model implements ProjectScoped
     }
 
     /** Tools that change code or run commands in a copy. Only an agent with one of them needs a worktree of its own. */
-    public const WRITING_TOOLS = ['write_file', 'edit_file', 'bash', 'run_check', 'merge_teammate_branch'];
+    public const WRITING_TOOLS = ['write_file', 'edit_file', 'bash', 'run_check', 'merge_teammate_branch', 'commit_work'];
 
     /** True when the agent has the Worktrees harness, whether or not it writes code itself. */
     public function hasWorktrees(): bool

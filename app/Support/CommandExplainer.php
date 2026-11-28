@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Workspaces\WorkingCopy;
+
 /**
  * Says in plain words what a shell command does, for a person deciding whether to approve it. It knows the common
  * commands an agent asks for and says whether each only reads, changes files, runs code or uses the network. Anything it
@@ -64,15 +66,22 @@ final class CommandExplainer
     private static function one(string $line): array
     {
         $words = self::words((string) preg_replace('/\s*(;|&&|\|\|)\z/', '', $line));
-        // Output sent to a file is a write, whatever the command.
+        // Output sent to a file is a write, whatever the command. Output thrown away (to /dev/null) or joined with the other
+        // stream (2>&1) writes nothing.
         $redirect = null;
-        foreach ($words as $i => $w) {
-            if (preg_match('/\A\d?>>?(.*)\z/', $w, $m)) {
-                $redirect = $m[1] !== '' ? $m[1] : ($words[$i + 1] ?? 'a file');
-                $words = array_slice($words, 0, $i);
-                break;
+        $kept = [];
+        for ($i = 0; $i < count($words); $i++) {
+            if (! preg_match('/\A\d?>>?(.*)\z/', $words[$i], $m)) {
+                $kept[] = $words[$i];
+
+                continue;
+            }
+            $target = $m[1] !== '' ? $m[1] : ($words[++$i] ?? 'a file');
+            if ($target !== '/dev/null' && ! preg_match('/\A&[12]\z/', $target)) {
+                $redirect ??= $target;
             }
         }
+        $words = $kept;
         // A pipe hands the output to another command, which is explained as a separate step only when it is chained.
         $piped = array_search('|', $words, true);
         $piped !== false && $words = array_slice($words, 0, $piped);
@@ -91,6 +100,68 @@ final class CommandExplainer
         }
 
         return ['says' => $says, 'effect' => $effect];
+    }
+
+    /** The commands that only read and may run without asking, when the rest of the rule holds too. */
+    private const READERS = ['ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'file', 'grep', 'egrep', 'cmp', 'diff', 'find', 'echo', 'printf', 'test', '[', 'cd', 'git'];
+
+    /** The git commands that only read. */
+    private const GIT_READS = ['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame', 'grep', 'branch'];
+
+    /**
+     * True when an agent's command may run without a person's approval: every step only reads, with a command from a short
+     * list, inside the agent's own folder. It never names a file that holds secrets (the copy has its own .env), a path
+     * outside the folder, a variable, a command run inside it, a pipe, a file read from or written to, a search of the whole
+     * tree, or a wildcard that could match a hidden file. Anything else is for a person to read and approve.
+     */
+    public static function runsUnasked(string $command): bool
+    {
+        $command = trim($command);
+        // No variable, command run inside it, file read in, control character, or pipe (|| is a chain, not a pipe).
+        if ($command === '' || strlen($command) > 1000 || preg_match('/[\$`<\x00-\x1f]/', $command) || str_contains(str_replace('||', '', $command), '|')) {
+            return false;
+        }
+        foreach (self::explain($command) as $step) {
+            if ($step['effect'] !== 'reads') {
+                return false;
+            }
+            $words = self::words((string) preg_replace('/\s*(;|&&|\|\|)\z/', '', $step['command']));
+            $words = array_values(array_filter($words, fn (string $w): bool => ! preg_match('/\A\d?>>?(\/dev\/null|&[12])?\z/', $w) && $w !== '/dev/null'));
+            if ($words === [] || ! in_array(basename($words[0]), self::READERS, true) || $words[0] !== basename($words[0])) {
+                return false;
+            }
+            $program = $words[0];
+            $args = array_slice($words, 1);
+            // git -c and --exec-path can make git run any program, and --output writes a file.
+            if ($program === 'git' && (! in_array(collect($args)->first(fn (string $a): bool => ! str_starts_with($a, '-')) ?? '', self::GIT_READS, true)
+                || preg_grep('/\A(-c|--config-env.*|--exec-path.*|--output.*|-o)\z/', $args))) {
+                return false;
+            }
+            // A search of a whole tree reads every file in it, secrets included.
+            if (in_array($program, ['grep', 'egrep'], true) && preg_grep('/\A(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive|-d)\z/', $args)) {
+                return false;
+            }
+            if ($program === 'find' && preg_grep('/\A-(exec|execdir|ok|okdir|delete|fprint\w*|fls)\z/', $args)) {
+                return false;
+            }
+            foreach ($args as $arg) {
+                if (str_starts_with($arg, '/') || str_starts_with($arg, '~') || preg_match('#(\A|/)\.\.(/|\z)#', $arg)) {
+                    return false;
+                }
+                foreach (preg_split('#[/:=]#', $arg) ?: [] as $part) {
+                    if (preg_match('/[*?\[]/', $part) && str_starts_with($part, '.')) {
+                        return false;
+                    }
+                    foreach (WorkingCopy::DENIED_NAMES as $pattern) {
+                        if ($part !== '' && fnmatch($pattern, $part) && ! in_array($part, ['.env.example', '.env.sample', '.env.dist'], true)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -112,6 +183,7 @@ final class CommandExplainer
             'pwd' => ['Prints the folder it is in', 'reads'],
             'cat', 'head', 'tail', 'less', 'more' => ['Shows the contents of '.$list($args, 'its input'), 'reads'],
             'wc' => ['Counts the lines, words and characters in '.$list($args, 'its input'), 'reads'],
+            'file' => ['Says what kind of file '.$list($args, 'a file').' '.(count($args) === 1 ? 'is' : 'are').', such as its image size', 'reads'],
             'grep', 'rg', 'egrep' => self::search($w),
             'sed' => $has('-i') || (bool) preg_grep('/\A-i/', $w)
                 ? ['Edits '.$list(array_slice($args, 1), 'a file').' in place', 'changes']
