@@ -21,7 +21,7 @@ test('a client asks the factory agent, continues the conversation, and reads the
     Queue::fake();
     $me = User::factory()->create();
     $factory = askableFactory($me);
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
 
     $id = $this->postJson("/api/v1/factories/{$factory->id}/ask", ['message' => 'What is in app/?'])->assertStatus(202)->json('conversation');
     Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->conversationId === $id);
@@ -39,10 +39,10 @@ test('only people who can see the factory can ask it or read its conversations',
     Queue::fake();
     $owner = User::factory()->create();
     $factory = askableFactory($owner);
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $id = $this->postJson("/api/v1/factories/{$factory->id}/ask", ['message' => 'hi'])->json('conversation');
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/ask", ['message' => 'hi'])->assertNotFound();
     $this->getJson("/api/v1/conversations/{$id}")->assertNotFound();
 });

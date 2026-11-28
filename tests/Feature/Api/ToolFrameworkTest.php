@@ -72,7 +72,7 @@ test('a sync leaves a revoked tool revoked', function () {
 test('a new factory agent starts with the core tools while the default is the wildcard', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
 
     $id = $this->postJson("/api/v1/projects/{$project->id}/factories", ['name' => 'F', 'slug' => 'f'])->assertCreated()->json('data.id');
     $enabled = FactoryInstance::find($id)->agents()->first()->tools()->wherePivot('enabled', true)->pluck('name')->sort()->values()->all();
@@ -192,7 +192,7 @@ test('a bad filter is refused with the allowed values so the model can retry', f
 test('a preset gives a factory its mission, lifecycle and a real agent prompt', function () {
     $me = User::factory()->create();
     $project = grant(Project::factory()->create(), $me);
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
 
     $this->getJson('/api/v1/factory-presets')->assertOk()->assertJsonCount(6, 'data')->assertJsonPath('data.0.key', 'code-review');
 

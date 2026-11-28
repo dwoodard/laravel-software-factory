@@ -36,7 +36,7 @@ test('a member sees what agents changed in the factory copy, and its patch appli
     $copy->write('app/Greeter.php', "<?php\n\nclass Greeter\n{\n    public function hello(): string\n    {\n        return 'hello there';\n    }\n}\n");
     $copy->write('resources/js/lib/splitDiff.ts', "export const split = 1;\n");
     file_put_contents($copy->root.'/keys/new.pem', "SECRET\n");
-    Sanctum::actingAs($user);
+    Sanctum::actingAs($user, ['*']);
 
     $shown = $this->getJson("/api/v1/factories/{$factory->id}/copy")->assertOk()->json('data');
     expect($shown['branch'])->toBe($copy->branch)
@@ -55,13 +55,13 @@ test('a member sees what agents changed in the factory copy, and its patch appli
 
 test('reading a factory with no copy makes none, and someone outside the project is not shown it', function () {
     [$user, $factory] = copyApiFactory();
-    Sanctum::actingAs($user);
+    Sanctum::actingAs($user, ['*']);
 
     $this->getJson("/api/v1/factories/{$factory->id}/copy")->assertOk()->assertJsonPath('data', null);
     $this->get("/api/v1/factories/{$factory->id}/copy/patch")->assertNotFound();
     expect(WorkingCopy::for($factory)->exists())->toBeFalse();
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     // Hidden as if it were not there, as every factory is from someone outside its project.
     $this->getJson("/api/v1/factories/{$factory->id}/copy")->assertNotFound();
     $this->get("/api/v1/factories/{$factory->id}/copy/patch")->assertNotFound()->assertDontSee('hello');

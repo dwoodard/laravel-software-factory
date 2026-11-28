@@ -10,7 +10,7 @@ test('API ids that are not whole numbers are a 404, never the record their leadi
     $project = grant(Project::factory()->create(), $me);
     $first = FactoryInstance::factory()->for($project, 'project')->create();
     $second = FactoryInstance::factory()->for($project, 'project')->create();
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
 
     $this->getJson("/api/v1/factories/{$second->id}")->assertOk()->assertJsonPath('data.id', $second->id);
 

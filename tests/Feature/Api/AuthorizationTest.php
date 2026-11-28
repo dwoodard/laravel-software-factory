@@ -42,7 +42,7 @@ test('unauthenticated requests are rejected', function () {
 test('an owner can read and change their own chain', function () {
     $owner = User::factory()->create();
     $c = chain($owner);
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
 
     foreach (resourceUrls($c) as $url) {
         $this->getJson("/api/v1/{$url}")->assertOk();
@@ -54,7 +54,7 @@ test('an owner can read and change their own chain', function () {
 
 test('a non-member cannot see or change anything in another project', function () {
     $c = chain(User::factory()->create());
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
 
     foreach (resourceUrls($c) as $url) {
         $this->getJson("/api/v1/{$url}")->assertNotFound();
@@ -78,7 +78,7 @@ test('projects are listed only for their members', function () {
     chain(User::factory()->create());
     $me = User::factory()->create();
     $mine = grant(Project::factory()->create(), $me);
-    Sanctum::actingAs($me);
+    Sanctum::actingAs($me, ['*']);
 
     $this->getJson('/api/v1/projects')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $mine->id);
 });
@@ -87,7 +87,7 @@ test('a plain member can read, create and run but not change or delete', functio
     $c = chain(User::factory()->create());
     $member = User::factory()->create();
     grant($c['project'], $member, 'member');
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
 
     $this->getJson("/api/v1/factories/{$c['factory']->id}")->assertOk();
     $this->postJson("/api/v1/projects/{$c['project']->id}/factories", ['name' => 'New', 'slug' => 'new'])->assertCreated();
@@ -100,7 +100,7 @@ test('a plain member can read, create and run but not change or delete', functio
 
 test('tools are readable by everyone but only admins can change them', function () {
     $tool = ToolDefinition::factory()->create();
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
 
     $this->getJson("/api/v1/tools/{$tool->id}")->assertOk();
     $this->postJson('/api/v1/tools', ['name' => 'a', 'version' => '1'])->assertForbidden();
@@ -109,7 +109,7 @@ test('tools are readable by everyone but only admins can change them', function 
 
 test('an admin can reach every project', function () {
     $c = chain(User::factory()->create());
-    Sanctum::actingAs(User::factory()->create(['email' => 'admin@admin.com']));
+    Sanctum::actingAs(User::factory()->create(['email' => 'admin@admin.com']), ['*']);
 
     $this->getJson("/api/v1/factories/{$c['factory']->id}")->assertOk();
     $this->getJson('/api/v1/projects')->assertJsonCount(1, 'data');
@@ -119,7 +119,7 @@ test('registration never returns or exposes another user project', function () {
     $other = User::factory()->create();
     $theirs = grant(Project::factory()->create(['repository_url' => 'git@github.com:a/b.git']), $other);
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     $mine = $this->postJson('/api/v1/projects/register', ['name' => 'b', 'repository_url' => 'git@github.com:a/b.git'])->assertCreated()->json('data');
     $this->postJson('/api/v1/projects/register', ['name' => 'b', 'uuid' => $theirs->uuid])->assertCreated();
 
