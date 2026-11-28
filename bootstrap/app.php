@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+        // A file a person saves from the editor is kept exactly, with its leading spaces and its last line break.
+        $middleware->trimStrings(except: [fn (Request $request) => $request->isMethod('PUT') && $request->is('factories/*/team/*/file')]);
 
         // Runs before the API's own authentication, so a trusted request is already signed in when it is checked.
         $middleware->api(prepend: [TrustedNetwork::class]);

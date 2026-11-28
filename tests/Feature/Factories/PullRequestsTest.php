@@ -241,3 +241,31 @@ test('a person opens a file from a worktree: pictures as pictures, text as text,
     $get('public/gone.svg')->assertNotFound();
     $get('public/logo.svg', User::factory()->create())->assertNotFound();
 });
+
+test('a project owner edits a file in a worktree and saves it, unless it changed since they opened it', function () {
+    [$owner, $factory] = worktreeFactory();
+    $designer = equip($factory->agents()->create(['name' => 'Designer', 'handle' => 'designer', 'role' => 'member']));
+    callTool('write_file', $designer, ['path' => 'docs/roku.md', 'content' => str_repeat("A long line the person will cut.\n", 200)]);
+    $copy = WorkingCopy::forAgent($designer);
+    $url = "/factories/{$factory->uuid}/team/designer/file";
+    $was = $this->actingAs($owner)->get($url.'?path=docs/roku.md')->assertOk()->headers->get('X-Content-Sha1');
+    expect($was)->toBe(sha1_file("{$copy->root}/docs/roku.md"));
+
+    // A person may cut most of a file: the check against a model sending a fragment is not for them.
+    $this->actingAs($owner)->putJson($url, ['path' => 'docs/roku.md', 'content' => "# Roku\nShort now.\n", 'was' => $was])->assertOk()
+        ->assertJsonPath('path', 'docs/roku.md')->assertJsonPath('sha1', sha1("# Roku\nShort now.\n"));
+    expect(file_get_contents("{$copy->root}/docs/roku.md"))->toBe("# Roku\nShort now.\n")
+        ->and($factory->events()->where('kind', 'worktree.edited')->latest('id')->value('summary'))->toContain('edited docs/roku.md in Designer');
+
+    // Refused: an edit made from an older version, a member who is not an owner, a secret name, a path out of the copy, and an agent.
+    $this->actingAs($owner)->putJson($url, ['path' => 'docs/roku.md', 'content' => 'mine', 'was' => $was])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'changed since you opened it'));
+    $member = User::factory()->create();
+    grant($factory->project, $member, 'member');
+    $this->actingAs($member)->putJson($url, ['path' => 'docs/roku.md', 'content' => 'x', 'was' => sha1("# Roku\nShort now.\n")])->assertForbidden();
+    file_put_contents("{$copy->root}/.env", 'APP_KEY=secret');
+    $this->actingAs($owner)->putJson($url, ['path' => '.env', 'content' => 'x', 'was' => sha1('APP_KEY=secret')])->assertForbidden();
+    $this->actingAs($owner)->putJson($url, ['path' => '../outside.txt', 'content' => 'x', 'was' => str_repeat('0', 40)])->assertForbidden();
+    expect(fn () => FactoryOperations::for($factory)->worktreeFileSave(Actor::agent($designer), $designer, 'docs/roku.md', 'x', sha1("# Roku\nShort now.\n")))
+        ->toThrow(OperationException::class, 'Only a person edits');
+    expect(file_get_contents("{$copy->root}/docs/roku.md"))->toBe("# Roku\nShort now.\n")->and(file_get_contents("{$copy->root}/.env"))->toBe('APP_KEY=secret');
+});

@@ -279,8 +279,12 @@ final class WorkingCopy
         return File::deleteDirectory($this->root);
     }
 
-    /** @return array{path: string, bytes: int, created: bool} */
-    public function write(string $path, string $content): array
+    /**
+     * @param  bool  $whole  the writer means the content to be the whole file, as a person saving it in an editor does,
+     *                       so a much shorter file is not taken for a model's mistake
+     * @return array{path: string, bytes: int, created: bool}
+     */
+    public function write(string $path, string $content, bool $whole = false): array
     {
         $this->prepare();
         $path = $this->relative($path);
@@ -291,7 +295,7 @@ final class WorkingCopy
         $target = $this->target($path);
         $created = ! is_file($target);
         // A model that means to change a few lines sometimes sends only those lines, which would throw the rest away.
-        if (! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
+        if (! $whole && ! $created && ($had = (int) filesize($target)) >= self::SHRINK_CHECK_BYTES && strlen($content) < $had / 2) {
             throw new OperationException('invalid', "Not written: {$path} has {$had} bytes and this content has ".strlen($content).', so most of the file would be lost. write_file replaces the whole file and never keeps what you leave out. To change part of it, use edit_file with the exact text to replace and its replacement.');
         }
         file_put_contents($target, $content);

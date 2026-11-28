@@ -56,6 +56,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('team/{agent:handle}', [TeamController::class, 'destroy'])->name('factory.team.destroy');
         Route::get('team/{agent:handle}/diff', [WorktreeDiffController::class, 'show'])->name('factory.team.diff');
         Route::get('team/{agent:handle}/file', [WorktreeFileController::class, 'show'])->name('factory.team.file');
+        Route::put('team/{agent:handle}/file', [WorktreeFileController::class, 'update'])->middleware('throttle:60,1')->name('factory.team.file.update');
         Route::post('team/{agent:handle}/pull-request', [PullRequestController::class, 'store'])->middleware('throttle:10,1')->name('factory.team.pull-request');
         Route::delete('conversations/{conversation}', [ConversationController::class, 'destroy'])->name('factory.conversations.destroy');
         Route::delete('work-items/{work_item}', [ConversationController::class, 'destroyWorkItem'])->name('factory.work-items.destroy');
