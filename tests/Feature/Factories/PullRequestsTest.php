@@ -269,3 +269,29 @@ test('a project owner edits a file in a worktree and saves it, unless it changed
         ->toThrow(OperationException::class, 'Only a person edits');
     expect(file_get_contents("{$copy->root}/docs/roku.md"))->toBe("# Roku\nShort now.\n")->and(file_get_contents("{$copy->root}/.env"))->toBe('APP_KEY=secret');
 });
+
+test('reading a worktree\'s changes never takes its index lock, and leaves its index as it was', function () {
+    [, $factory] = worktreeFactory();
+    $designer = equip($factory->agents()->create(['name' => 'Designer', 'handle' => 'designer', 'role' => 'member']));
+    callTool('write_file', $designer, ['path' => 'public/logo.svg', 'content' => "<svg/>\n"]);
+    $copy = WorkingCopy::forAgent($designer);
+    // A file made outside the tools, as a script an agent runs would: git has not been told about it.
+    file_put_contents("{$copy->root}/public/notes.txt", "one\ntwo\n");
+    $index = gitIn($copy->root, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
+    $before = gitIn($copy->root, 'ls-files');
+
+    // An agent's git command holds the lock while a person loads the page.
+    touch("{$index}.lock");
+    try {
+        $paths = array_column($copy->changes()['files'] ?? [], 'path');
+        expect($paths)->toContain('public/logo.svg', 'public/notes.txt')
+            ->and($copy->diff(path: 'public/notes.txt')['diff'])->toContain('+two')
+            ->and($copy->changesPatch())->toContain('public/notes.txt')
+            ->and(array_column($copy->filesSince('HEAD'), 'path'))->toContain('public/notes.txt');
+    } finally {
+        @unlink("{$index}.lock");
+    }
+
+    // The agent's own index is untouched: the new file is still unknown to git there.
+    expect(gitIn($copy->root, 'ls-files'))->toBe($before)->not->toContain('notes.txt');
+});

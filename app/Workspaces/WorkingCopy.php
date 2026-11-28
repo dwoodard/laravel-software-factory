@@ -34,6 +34,9 @@ final class WorkingCopy
     public const DENIED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', 'auth.json', '.npmrc', '.netrc'];
 
     /** @param  string|null  $worktreeOf  the person's checkout this copy is a git worktree of, or null for a clone */
+    /** While a read runs: the private copy of the index its git commands use, so a read never takes the copy's index lock. */
+    private ?string $readIndex = null;
+
     private function __construct(public readonly FactoryInstance $factory, public readonly string $root, public readonly string $branch, private readonly string $home, private readonly ?string $worktreeOf = null) {}
 
     /** The factory's copy, for its conversations. */
@@ -412,7 +415,15 @@ final class WorkingCopy
     public function diff(?string $base = null, int $maxChars = self::MAX_OUTPUT_CHARS, ?string $path = null, int $from = 0): array
     {
         $this->prepare();
-        $base ??= 'HEAD';
+
+        return $this->reading(fn () => $this->diffOf($base ?? 'HEAD', $maxChars, $path, $from));
+    }
+
+    /**
+     * @return array{base: string, files: list<array{path: string, insertions: int, deletions: int}>, insertions: int, deletions: int, diff: string, truncated: bool, next: int|null}
+     */
+    private function diffOf(string $base, int $maxChars, ?string $path, int $from): array
+    {
         $since = $this->since($base);
         $files = $this->changedFiles($since);
 
@@ -469,7 +480,7 @@ final class WorkingCopy
         if (! $this->exists()) {
             return null;
         }
-        $files = $this->changedFiles($this->since('HEAD'));
+        $files = $this->reading(fn () => $this->changedFiles($this->since('HEAD')));
 
         return ['branch' => $this->branch, 'files' => $files, 'insertions' => array_sum(array_column($files, 'insertions')), 'deletions' => array_sum(array_column($files, 'deletions'))];
     }
@@ -480,10 +491,13 @@ final class WorkingCopy
         if (! $this->exists()) {
             return '';
         }
-        $since = $this->since('HEAD');
-        $paths = array_column($this->changedFiles($since), 'path');
 
-        return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+        return $this->reading(function (): string {
+            $since = $this->since('HEAD');
+            $paths = array_column($this->changedFiles($since), 'path');
+
+            return $paths === [] ? '' : $this->git(['diff', '--binary', $since, '--', ...$paths], $this->root);
+        });
     }
 
     /** What to compare against: the commit, or the empty tree while the copy's branch has no commits yet (a new project). */
@@ -544,7 +558,36 @@ final class WorkingCopy
      */
     public function filesSince(string $base): array
     {
-        return $this->changedFiles($this->since($base));
+        return $this->reading(fn () => $this->changedFiles($this->since($base)));
+    }
+
+    /**
+     * Run a read against a private copy of the index. Listing changes tells git about new files, which writes the index;
+     * on the copy's own index that needs its lock, so a page load could fail while an agent's git command held it, and
+     * it left those entries behind in the agent's index.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $read
+     * @return T
+     */
+    private function reading(callable $read): mixed
+    {
+        if ($this->readIndex !== null) {
+            return $read();
+        }
+
+        $index = trim($this->git(['rev-parse', '--path-format=absolute', '--git-path', 'index'], $this->root));
+        $copy = (string) tempnam(sys_get_temp_dir(), 'lsf-index-');
+        is_file($index) ? copy($index, $copy) : @unlink($copy);
+        $this->readIndex = $copy;
+
+        try {
+            return $read();
+        } finally {
+            $this->readIndex = null;
+            @unlink($copy);
+        }
     }
 
     /**
@@ -687,7 +730,8 @@ final class WorkingCopy
     /** @param list<string> $args */
     private function git(array $args, string $cwd): string
     {
-        $result = Process::path($cwd)->env(['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'])->timeout(300)->run(['git', ...$args]);
+        $env = ['GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1'] + ($this->readIndex !== null ? ['GIT_INDEX_FILE' => $this->readIndex] : []);
+        $result = Process::path($cwd)->env($env)->timeout(300)->run(['git', ...$args]);
         if (! $result->successful()) {
             throw new OperationException('invalid', 'git failed: '.trim($result->errorOutput() ?: $result->output()));
         }
