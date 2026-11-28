@@ -14,6 +14,7 @@ use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
 use App\Workspaces\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -102,4 +103,19 @@ function worktreeFactory(bool $followsFolder = true): array
 function gitIn(string $dir, string ...$args): string
 {
     return trim(Process::path($dir)->run(['git', ...$args])->output());
+}
+
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const GIF_1X1 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+/** A small real picture to attach to a message. */
+function pictureFile(string $name = 'shot.png', string $base64 = PNG_1X1): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, (string) base64_decode($base64));
+}
+
+/** A small real iPhone-style HEIC photo, which is turned into a JPEG when it is kept. */
+function heicFile(string $name = 'IMG_0001.HEIC'): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, (string) file_get_contents(__DIR__.'/fixtures/tiny.heic'));
 }
