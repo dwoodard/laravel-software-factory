@@ -81,19 +81,19 @@ final class CommandExplainer
                 $redirect ??= $target;
             }
         }
-        $words = $kept;
-        // A pipe hands the output to another command, which is explained as a separate step only when it is chained.
-        $piped = array_search('|', $words, true);
-        $piped !== false && $words = array_slice($words, 0, $piped);
+        // A pipe hands the output to another command. Passed to a command that only reads what it is given, it still only reads.
+        [$words, $after] = (fn (array $s) => [$s[0], array_slice($s, 1)])(self::pipeline($kept));
         // Variables set in front of a command do not change what it is.
         while ($words !== [] && preg_match('/\A[A-Za-z_][A-Za-z0-9_]*=/', $words[0])) {
             array_shift($words);
         }
 
         [$says, $effect] = $words === [] ? ['Does nothing on its own', 'reads'] : self::program($words);
-        if ($piped !== false) {
-            $says .= ', and passes the result to another command';
-            $effect = $effect === 'reads' ? 'unknown' : $effect;
+        if ($after !== []) {
+            $readers = array_filter($after, fn (array $w): bool => $w !== [] && in_array($w[0], self::PIPE_READERS, true) && self::program($w)[1] === 'reads');
+            $known = count($readers) === count($after);
+            $says .= ', and passes the result to '.($known ? implode(', then ', array_map(fn (array $w): string => $w[0], $after)) : 'another command');
+            $effect = $effect === 'reads' && ! $known ? 'unknown' : $effect;
         }
         if ($redirect !== null) {
             return ['says' => "{$says}, and writes the output to {$redirect}", 'effect' => $effect === 'reads' ? 'changes' : $effect];
@@ -103,7 +103,13 @@ final class CommandExplainer
     }
 
     /** The commands that only read and may run without asking, when the rest of the rule holds too. */
-    private const READERS = ['ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'file', 'grep', 'egrep', 'cmp', 'diff', 'find', 'echo', 'printf', 'test', '[', 'cd', 'git'];
+    private const READERS = ['ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'file', 'grep', 'egrep', 'sed', 'cmp', 'diff', 'find', 'echo', 'printf', 'test', '[', 'cd', 'git'];
+
+    /** The commands that may take another command's output through a pipe and still only read. */
+    private const PIPE_READERS = ['head', 'tail', 'wc', 'grep', 'egrep', 'sed'];
+
+    /** Folders a search may not go through, because files with secrets are made there (keys, caches of settings). */
+    private const UNSEARCHED = ['storage', 'vendor', 'node_modules'];
 
     /** The git commands that only read. */
     private const GIT_READS = ['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'blame', 'grep', 'branch'];
@@ -111,14 +117,20 @@ final class CommandExplainer
     /**
      * True when an agent's command may run without a person's approval: every step only reads, with a command from a short
      * list, inside the agent's own folder. It never names a file that holds secrets (the copy has its own .env), a path
-     * outside the folder, a variable, a command run inside it, a pipe, a file read from or written to, a search of the whole
-     * tree, or a wildcard that could match a hidden file. Anything else is for a person to read and approve.
+     * outside the folder, a variable, a command run inside it, a file read from or written to, a search of the whole tree
+     * or of a folder where secrets are made, a sed that does more than print lines, a pipe into anything but a reader, or a
+     * wildcard that could match a hidden file. Anything else is for a person to read and approve.
      */
     public static function runsUnasked(string $command): bool
     {
         $command = trim($command);
-        // No variable, command run inside it, file read in, control character, or pipe (|| is a chain, not a pipe).
-        if ($command === '' || strlen($command) > 1000 || preg_match('/[\$`<\x00-\x1f]/', $command) || str_contains(str_replace('||', '', $command), '|')) {
+        // No variable, command run inside it, file read in, or control character.
+        if ($command === '' || strlen($command) > 1000 || preg_match('/[\$`<\x00-\x1f]/', $command)) {
+            return false;
+        }
+        // Outside quotes, a pipe stands alone between spaces (|| is a chain, not a pipe), so every pipe is one the words show.
+        $bare = str_replace('||', ' ', (string) preg_replace('/"(?:\\\\.|[^"\\\\])*"|\'[^\']*\'/', 'q', $command));
+        if (preg_match('/[^\s]\||\|[^\s]/', $bare)) {
             return false;
         }
         foreach (self::explain($command) as $step) {
@@ -127,41 +139,118 @@ final class CommandExplainer
             }
             $words = self::words((string) preg_replace('/\s*(;|&&|\|\|)\z/', '', $step['command']));
             $words = array_values(array_filter($words, fn (string $w): bool => ! preg_match('/\A\d?>>?(\/dev\/null|&[12])?\z/', $w) && $w !== '/dev/null'));
-            if ($words === [] || ! in_array(basename($words[0]), self::READERS, true) || $words[0] !== basename($words[0])) {
-                return false;
-            }
-            $program = $words[0];
-            $args = array_slice($words, 1);
-            // git -c and --exec-path can make git run any program, and --output writes a file.
-            if ($program === 'git' && (! in_array(collect($args)->first(fn (string $a): bool => ! str_starts_with($a, '-')) ?? '', self::GIT_READS, true)
-                || preg_grep('/\A(-c|--config-env.*|--exec-path.*|--output.*|-o)\z/', $args))) {
-                return false;
-            }
-            // A search of a whole tree reads every file in it, secrets included.
-            if (in_array($program, ['grep', 'egrep'], true) && preg_grep('/\A(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive|-d)\z/', $args)) {
-                return false;
-            }
-            if ($program === 'find' && preg_grep('/\A-(exec|execdir|ok|okdir|delete|fprint\w*|fls)\z/', $args)) {
-                return false;
-            }
-            foreach ($args as $arg) {
-                if (str_starts_with($arg, '/') || str_starts_with($arg, '~') || preg_match('#(\A|/)\.\.(/|\z)#', $arg)) {
+            foreach (self::pipeline($words) as $i => $segment) {
+                if (! self::readsSafely($segment, $i > 0)) {
                     return false;
                 }
-                foreach (preg_split('#[/:=]#', $arg) ?: [] as $part) {
-                    if (preg_match('/[*?\[]/', $part) && str_starts_with($part, '.')) {
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The words cut at each pipe, one list per command.
+     *
+     * @param  list<string>  $words
+     * @return non-empty-list<list<string>>
+     */
+    private static function pipeline(array $words): array
+    {
+        $segments = [[]];
+        foreach ($words as $word) {
+            if ($word === '|') {
+                $segments[] = [];
+            } else {
+                $segments[array_key_last($segments)][] = $word;
+            }
+        }
+
+        return $segments;
+    }
+
+    /**
+     * One command of a pipeline may run unasked: a reader from the list, whose arguments stay inside the folder and away
+     * from secrets. A command after a pipe must be one that only reads what it is given.
+     *
+     * @param  list<string>  $words
+     */
+    private static function readsSafely(array $words, bool $piped): bool
+    {
+        if ($words === [] || ! in_array($words[0], $piped ? self::PIPE_READERS : self::READERS, true) || self::program($words)[1] !== 'reads') {
+            return false;
+        }
+        $program = $words[0];
+        $args = array_slice($words, 1);
+        // git -c and --exec-path can make git run any program, and --output writes a file.
+        if ($program === 'git' && (! in_array(collect($args)->first(fn (string $a): bool => ! str_starts_with($a, '-')) ?? '', self::GIT_READS, true)
+            || preg_grep('/\A(-c|--config-env.*|--exec-path.*|--output.*|-o)\z/', $args))) {
+            return false;
+        }
+        if (in_array($program, ['grep', 'egrep'], true)) {
+            // -R follows links out of the folder, and -d recurse is a recursive search spelled another way.
+            if (preg_grep('/\A(-[a-zA-Z]*R[a-zA-Z]*|--dereference-recursive|-d|--directories.*)\z/', $args)) {
+                return false;
+            }
+            // A recursive search reads every file under the folders it names, so it names folders where no secrets are made.
+            if (preg_grep('/\A(-[a-zA-Z]*r[a-zA-Z]*|--recursive)\z/', $args) && ! self::searchesSafeFolders($args)) {
+                return false;
+            }
+        }
+        // sed prints a range of lines and nothing else: its scripts can also write files (w) and run commands (e).
+        if ($program === 'sed' && ! (($args[0] ?? '') === '-n' && preg_match('/\A\d+(,\d+)?p\z/', $args[1] ?? '') && ! preg_grep('/\A-/', array_slice($args, 2)))) {
+            return false;
+        }
+        if ($program === 'find' && preg_grep('/\A-(exec|execdir|ok|okdir|delete|fprint\w*|fls)\z/', $args)) {
+            return false;
+        }
+        foreach ($args as $arg) {
+            if (str_starts_with($arg, '/') || str_starts_with($arg, '~') || preg_match('#(\A|/)\.\.(/|\z)#', $arg)) {
+                return false;
+            }
+            foreach (preg_split('#[/:=]#', $arg) ?: [] as $part) {
+                if (preg_match('/[*?\[]/', $part) && str_starts_with($part, '.')) {
+                    return false;
+                }
+                foreach (WorkingCopy::DENIED_NAMES as $pattern) {
+                    if ($part !== '' && fnmatch($pattern, $part) && ! in_array($part, ['.env.example', '.env.sample', '.env.dist'], true)) {
                         return false;
-                    }
-                    foreach (WorkingCopy::DENIED_NAMES as $pattern) {
-                        if ($part !== '' && fnmatch($pattern, $part) && ! in_array($part, ['.env.example', '.env.sample', '.env.dist'], true)) {
-                            return false;
-                        }
                     }
                 }
             }
         }
 
         return true;
+    }
+
+    /**
+     * True when a recursive grep names at least one path and each is a plain folder below the top, not hidden, not a
+     * wildcard, and not one where secrets are made. With no path, grep searches the whole folder.
+     *
+     * @param  list<string>  $args
+     */
+    private static function searchesSafeFolders(array $args): bool
+    {
+        $plain = [];
+        $patternGiven = false;
+        for ($i = 0; $i < count($args); $i++) {
+            if (in_array($args[$i], ['-e', '-f', '--regexp', '--file'], true)) {
+                $patternGiven = true;
+                $i++;
+            } elseif (in_array($args[$i], ['-A', '-B', '-C', '-m', '--include', '--exclude', '--exclude-dir'], true)) {
+                $i++;
+            } elseif (! str_starts_with($args[$i], '-')) {
+                $plain[] = $args[$i];
+            }
+        }
+        $paths = $patternGiven ? $plain : array_slice($plain, 1);
+
+        return $paths !== [] && collect($paths)->every(function (string $path): bool {
+            $path = rtrim((string) preg_replace('#\A(\./)+#', '', $path), '/');
+
+            return $path !== '' && $path !== '.' && ! str_starts_with($path, '.') && ! preg_match('/[*?\[]/', $path)
+                && ! in_array(explode('/', $path)[0], self::UNSEARCHED, true);
+        });
     }
 
     /**
