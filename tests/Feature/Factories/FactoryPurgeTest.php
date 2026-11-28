@@ -18,10 +18,16 @@ test('purging a factory leaves no notifications or decisions behind', function (
     DB::table('factory_notifications')->insert(['user_id' => $user->id, 'factory_id' => $factory->id, 'kind' => 'k', 'line' => 'l', 'created_at' => $now, 'updated_at' => $now]);
     DB::table('factory_decisions')->insert(['factory_id' => $factory->id, 'question' => 'q?', 'status' => 'pending', 'created_at' => $now, 'updated_at' => $now]);
 
+    $other = FactoryInstance::factory()->create();
+    DB::table('factory_notifications')->insert(['user_id' => $user->id, 'factory_id' => $other->id, 'kind' => 'k', 'line' => 'l', 'created_at' => $now, 'updated_at' => $now]);
+    DB::table('factory_decisions')->insert(['factory_id' => $other->id, 'question' => 'q?', 'status' => 'pending', 'created_at' => $now, 'updated_at' => $now]);
+
     $factory->purge();
 
     expect(DB::table('factory_notifications')->where('factory_id', $factory->id)->count())->toBe(0)
-        ->and(Decision::query()->where('factory_id', $factory->id)->count())->toBe(0);
+        ->and(Decision::query()->where('factory_id', $factory->id)->count())->toBe(0)
+        ->and(DB::table('factory_notifications')->where('factory_id', $other->id)->count())->toBe(1)
+        ->and(Decision::query()->where('factory_id', $other->id)->count())->toBe(1);
 });
 
 test('every table that has a factory_id column is named in purge', function () {
