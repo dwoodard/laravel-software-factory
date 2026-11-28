@@ -118,53 +118,25 @@ const openPullRequest = async (w: WorktreeRow) => {
     );
 };
 
-// Which worktrees show their changed files, and the one file whose diff is open in each.
+// Which worktrees show their changed files.
 const openTrees = ref<string[]>([]);
 const toggleTree = (handle: string) =>
     (openTrees.value = openTrees.value.includes(handle)
         ? openTrees.value.filter((x) => x !== handle)
         : [...openTrees.value, handle]);
-const diffs = ref<
-    Record<string, { path: string; text: string | null; loading: boolean }>
->({});
-const showDiff = async (handle: string, path: string) => {
-    if (diffs.value[handle]?.path === path) {
-        const { [handle]: _closed, ...rest } = diffs.value;
-        diffs.value = rest;
-        return;
-    }
-    diffs.value = {
-        ...diffs.value,
-        [handle]: { path, text: null, loading: true },
-    };
-    let text = 'Could not load the diff.';
-    try {
-        const res = await fetch(
-            `${props.base}/team/${handle}/diff?path=${encodeURIComponent(path)}`,
-            {
-                headers: { Accept: 'application/json' },
-                credentials: 'same-origin',
-            },
-        );
-        const body = await res.json();
-        text = res.ok ? body.diff || 'No changes.' : (body.message ?? text);
-    } catch {
-        // The message above stands.
-    }
-    if (diffs.value[handle]?.path === path)
-        diffs.value = {
-            ...diffs.value,
-            [handle]: { path, text, loading: false },
-        };
-};
-const lineClass = (line: string) =>
-    line.startsWith('+') && !line.startsWith('+++')
-        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-        : line.startsWith('-') && !line.startsWith('---')
-          ? 'bg-red-500/10 text-red-700 dark:text-red-300'
-          : line.startsWith('@@')
-            ? 'text-sky-600 dark:text-sky-400'
-            : 'text-muted-foreground';
+// A changed file opens in the focus pane on its diff, with the worktree's other changed files a step away.
+const openChanged = (
+    w: { handle: string | null; name: string; changed: { path: string }[] },
+    path: string,
+) =>
+    w.handle &&
+    (openFile.value = {
+        handle: w.handle,
+        agent: w.name,
+        path,
+        files: w.changed.map((f) => f.path),
+        tab: 'diff',
+    });
 
 // Which pull requests show their files.
 const openPrs = ref<number[]>([]);
@@ -952,63 +924,25 @@ const href = (extra: Record<string, string | number | null>) => {
                             class="space-y-0.5 py-1"
                         >
                             <li v-for="f in w.changed" :key="f.path">
-                                <div
-                                    class="flex w-full items-center justify-between gap-2"
+                                <button
+                                    type="button"
+                                    class="flex w-full items-center justify-between gap-2 rounded px-1 text-left hover:bg-muted hover:text-foreground"
+                                    :class="{
+                                        'bg-muted font-medium text-foreground':
+                                            openFile?.handle === w.handle &&
+                                            openFile?.path === f.path,
+                                    }"
+                                    :title="`Open ${f.path}`"
+                                    :data-testid="`worktree-file-${f.path}`"
+                                    @click="openChanged(w, f.path)"
                                 >
-                                    <button
-                                        type="button"
-                                        class="min-w-0 truncate text-left hover:text-foreground hover:underline"
-                                        :class="{
-                                            'font-medium text-foreground':
-                                                openFile?.handle === w.handle &&
-                                                openFile?.path === f.path,
-                                        }"
-                                        :title="`Open ${f.path}`"
-                                        :data-testid="`worktree-file-${f.path}`"
-                                        @click="
-                                            openFile = {
-                                                handle: w.handle,
-                                                agent: w.name,
-                                                path: f.path,
-                                            }
-                                        "
+                                    <code class="truncate">{{ f.path }}</code>
+                                    <span class="shrink-0 text-muted-foreground"
+                                        >+{{ f.insertions }} −{{
+                                            f.deletions
+                                        }}</span
                                     >
-                                        <code>{{ f.path }}</code>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="shrink-0 text-muted-foreground hover:text-foreground"
-                                        :aria-expanded="
-                                            diffs[w.handle]?.path === f.path
-                                        "
-                                        title="Show the diff"
-                                        @click="showDiff(w.handle, f.path)"
-                                    >
-                                        +{{ f.insertions }} −{{ f.deletions }}
-                                    </button>
-                                </div>
-                                <div
-                                    v-if="diffs[w.handle]?.path === f.path"
-                                    class="mt-1 max-h-96 overflow-auto rounded border bg-muted/30 font-mono text-[11px] leading-4"
-                                >
-                                    <p
-                                        v-if="diffs[w.handle].loading"
-                                        class="px-2 py-1 text-muted-foreground"
-                                    >
-                                        Loading…
-                                    </p>
-                                    <div v-else class="w-max min-w-full">
-                                        <div
-                                            v-for="(line, i) in (
-                                                diffs[w.handle].text ?? ''
-                                            ).split('\n')"
-                                            :key="i"
-                                            class="px-2 whitespace-pre"
-                                            :class="lineClass(line)"
-                                            v-text="line || ' '"
-                                        />
-                                    </div>
-                                </div>
+                                </button>
                             </li>
                         </ul>
                         <a

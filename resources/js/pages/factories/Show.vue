@@ -760,6 +760,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 class="col-start-3 row-start-1"
                 :base="base"
                 :file="openFile"
+                :can-edit="can.manage"
                 @close="openFile = null"
             />
             <TeamRoom
