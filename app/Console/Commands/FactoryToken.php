@@ -21,11 +21,11 @@ class FactoryToken extends Command
             return self::FAILURE;
         }
 
-        $abilities = array_values(array_unique(array_filter((array) $this->option('ability'), fn ($a) => $a !== '*')));
+        $abilities = array_values(array_unique((array) $this->option('ability')));
         $abilities = $abilities ?: ['read', 'write'];
 
         if (array_diff($abilities, ['read', 'write'])) {
-            $this->error('An ability is read or write.');
+            $this->error('An ability is read or write. A token with every ability (*) is not issued.');
 
             return self::FAILURE;
         }
