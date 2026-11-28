@@ -12,6 +12,11 @@ use App\Operations\FactoryOperations;
 use App\Operations\TeamRooms;
 use App\Services\AgentRuntimes\AgentRuntimeRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Ai\Models\ConversationMessage;
 use Tests\TestCase;
@@ -156,6 +161,43 @@ test('a person posts in a conversation: a mention asks that member, and no menti
         ->where('room.title', 'Routes')->has('room.messages', 8)
         ->where('room.messages.0.handle', 'lead')->where('room.messages.0.to', ['docs', 'api'])
         ->where('room.messages.1.author', 'Dan')->where('room.messages.1.role', 'person')->where('room.messages.1.to', ['docs']));
+});
+
+test('a person posts pictures in a conversation: members whose model can see get them, others are told, and the thread shows them', function () {
+    Storage::fake('local');
+    Cache::flush();
+    config(['ai.providers.lmstudio' => ['driver' => 'openai', 'key' => 'k', 'url' => 'http://lm.test:1234/v1', 'catalog' => 'lmstudio']]);
+    Http::fake(['lm.test:1234/api/v0/models' => Http::response(['data' => [
+        ['id' => 'text-only', 'type' => 'llm', 'capabilities' => ['tool_use'], 'max_context_length' => 8192, 'state' => 'loaded'],
+    ]]), '*' => Http::response(['data' => [], 'models' => []])]);
+    $owner = User::factory()->create(['name' => 'Ada']);
+    [$factory, $docs, $api] = roomTeam($owner);
+    $api->update(['provider' => 'lmstudio', 'model' => 'text-only']);
+    $room = TeamRooms::for($factory)->start(Actor::human($owner), ['docs', 'api']);
+    $url = "/factories/{$factory->uuid}/rooms/{$room->ref()}/messages";
+    $stored = fn () => Storage::disk('local')->allFiles('factory/images');
+
+    // Not a picture, too many, or nothing at all: refused, and nothing is kept or posted.
+    Queue::fake([ReplyToConversation::class]);
+    $this->actingAs($owner)->post($url, ['text' => '@all look', 'images' => [UploadedFile::fake()->createWithContent('x.png', 'just some text')]])->assertSessionHasErrors('room');
+    $this->actingAs($owner)->post($url, ['text' => '@all look', 'images' => array_fill(0, 5, pictureFile())])->assertSessionHasErrors('images');
+    $this->actingAs($owner)->post($url, ['text' => ''])->assertSessionHasErrors('room');
+    expect($stored())->toBe([])->and($room->messages()->count())->toBe(0);
+    Queue::assertNothingPushed();
+
+    // A picture alone is a message. Docs' model may see it and gets the file. API's model cannot, so it is told instead.
+    $this->actingAs($owner)->post($url, ['text' => '@all', 'images' => [pictureFile('screen.png')]])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->post("/factories/{$factory->uuid}/rooms/{$room->ref()}/messages", ['images' => [pictureFile('second.png')]])->assertSessionHasNoErrors();
+    $files = $stored();
+    expect($files)->toHaveCount(2)->and($room->messages()->latest('id')->first()->text)->toBe('Here is the attached picture.');
+    Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->conversationId === placeIn($room, $docs)->id && count($job->images) === 1 && in_array($job->images[0], $files, true) && str_contains($job->message, '<pictures>1 attached, given to you'));
+    Queue::assertPushed(ReplyToConversation::class, fn ($job) => $job->conversationId === placeIn($room, $api)->id && $job->images === [] && str_contains($job->message, 'Your model cannot see pictures'));
+    expect($factory->events()->where('kind', 'team.message')->latest('id')->value('summary'))->toContain('+1 picture');
+
+    // The thread shows each picture through the factory's image route.
+    $this->actingAs($owner)->get("/factories/{$factory->uuid}?open={$room->ref()}")->assertInertia(fn (Assert $page) => $page
+        ->where('room.messages.0.images.0.url', route('factory.images.show', ['factory' => $factory->uuid, 'image' => basename($room->messages()->orderBy('id')->first()->pictures()[0])]))
+        ->has('room.messages.0.images', 1));
 });
 
 test('a person starts a conversation from the list: with the members they pick, or with the lead when they pick nobody', function () {

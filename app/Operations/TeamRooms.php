@@ -10,6 +10,8 @@ use App\Models\Room;
 use App\Models\RoomMember;
 use App\Models\RoomMessage;
 use App\Models\User;
+use App\Services\ImageUploads;
+use App\Services\ModelCatalog;
 use App\Support\Evidence;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -310,8 +312,10 @@ final class TeamRooms
      * A person posts into a team conversation. The members it names with @handle or @all are asked to respond. With no
      * name in it, it goes to the members this person named in the last quarter of an hour. Failing that, every member
      * reads it now and judges by the team's rules whether it is theirs to answer.
+     *
+     * @param  list<string>  $images  paths of attached pictures on the private disk
      */
-    public function post(Actor $actor, Room $room, string $text): RoomMessage
+    public function post(Actor $actor, Room $room, string $text, array $images = []): RoomMessage
     {
         $user = $actor->user ?? throw new OperationException('denied', 'Only a person posts here.');
         if ($room->factory_id !== $this->factory->id) {
@@ -342,7 +346,7 @@ final class TeamRooms
             $recipients = $last ? $agents->filter(fn (Agent $a) => in_array($a->handle, $last->recipients(), true))->values() : $recipients;
         }
 
-        return $this->store($actor, $room, null, $user, $this->personName($user), $recipients, $text, everyoneReads: $recipients->isEmpty() ? $agents : null);
+        return $this->store($actor, $room, null, $user, $this->personName($user), $recipients, $text, everyoneReads: $recipients->isEmpty() ? $agents : null, images: $images);
     }
 
     /**
@@ -350,15 +354,17 @@ final class TeamRooms
      * @param  Collection<int, Agent>|null  $everyoneReads  members to deliver to when nobody was named
      * @param  list<string>  $people  names of the people the message is for, shown with it
      * @param  string|null  $work  what the sender did in its turn before sending, from the record of its tool calls
+     * @param  list<string>  $images  paths of attached pictures on the private disk
      */
-    private function store(Actor $actor, Room $room, ?Agent $author, ?User $user, string $name, Collection $recipients, string $text, ?Collection $everyoneReads = null, array $people = [], ?string $work = null): RoomMessage
+    private function store(Actor $actor, Room $room, ?Agent $author, ?User $user, string $name, Collection $recipients, string $text, ?Collection $everyoneReads = null, array $people = [], ?string $work = null, array $images = []): RoomMessage
     {
-        $message = $room->messages()->create(['agent_id' => $author?->id, 'user_id' => $user?->id, 'author' => $name, 'to' => [...$recipients->map(fn (Agent $a) => $a->handle)->values()->all(), ...$people], 'text' => $text, 'work' => $work]);
+        $message = $room->messages()->create(['agent_id' => $author?->id, 'user_id' => $user?->id, 'author' => $name, 'to' => [...$recipients->map(fn (Agent $a) => $a->handle)->values()->all(), ...$people], 'text' => $text, 'work' => $work, 'images' => $images ?: null]);
         // A new message brings a closed or archived conversation back.
         $room->update(['status' => 'open', 'updated_at' => now()]);
 
         $to = implode(', ', $message->recipients()) ?: 'nobody by name';
-        FactoryOperations::for($this->factory)->record($actor, 'team.message', ($author ? $author->handle : $name)." in {$room->ref()} to {$to}: ".Str::limit(FactoryOperations::plainTitle($text), 80), "room:{$room->id}");
+        $pictures = $images ? ' (+'.count($images).' picture'.(count($images) === 1 ? '' : 's').')' : '';
+        FactoryOperations::for($this->factory)->record($actor, 'team.message', ($author ? $author->handle : $name)." in {$room->ref()} to {$to}: ".Str::limit(FactoryOperations::plainTitle($text), 80).$pictures, "room:{$room->id}");
 
         foreach (($everyoneReads ?? $recipients) as $agent) {
             DeliverRoomMessages::dispatch($room->id, $agent->id);
@@ -458,8 +464,11 @@ final class TeamRooms
         }
 
         $conversation = $this->conversationFor($member, $room, $agent, $user);
+        // The newest pictures go with the messages, when the member's model can see them. One that cannot is told so instead.
+        $sees = app(ModelCatalog::class)->visionOf($agent->provider ?: (string) config('factory.default_provider'), $agent->model ?: config('factory.default_model')) !== false;
+        $images = $sees ? array_slice($unread->flatMap(fn (RoomMessage $m) => $m->pictures())->values()->all(), -ImageUploads::MAX_COUNT) : [];
         try {
-            FactoryOperations::for($this->factory)->conversationSend(Actor::human($user), $conversation, $this->delivery($room, $agent, $unread));
+            FactoryOperations::for($this->factory)->conversationSend(Actor::human($user), $conversation, $this->delivery($room, $agent, $unread, $sees), $images);
         } catch (OperationException $e) {
             if ($e->reason === 'invalid') {
                 return 'busy';
@@ -484,20 +493,22 @@ final class TeamRooms
     }
 
     /** @param  Collection<int, RoomMessage>  $unread */
-    private function delivery(Room $room, Agent $agent, Collection $unread): string
+    private function delivery(Room $room, Agent $agent, Collection $unread, bool $sees = true): string
     {
         $in = Agent::query()->whereIn('id', $room->members()->pluck('agent_id'))->orderByRaw('role = ? desc', [Agent::LEAD])->orderBy('id')->get()->map(fn (Agent $a) => "{$a->handle} ({$a->name})")->implode(', ');
         $handles = Agent::query()->whereIn('id', $unread->pluck('agent_id')->filter())->pluck('handle', 'id');
 
         return sprintf(self::HEADER, $room->ref(), str_replace('"', "'", $room->title), $in, $agent->handle, sprintf($agent->isLead() ? self::LEAD_DOES : ($unread->contains(fn (RoomMessage $m) => in_array($agent->handle, $m->recipients(), true)) ? self::MEMBER_ASKED : self::MEMBER_READS), $room->ref()))
-            .$unread->map(function (RoomMessage $m) use ($handles): string {
+            .$unread->map(function (RoomMessage $m) use ($handles, $sees): string {
                 $from = $m->user_id !== null ? "{$m->author}, a person" : ($handles[$m->agent_id] ?? $m->author);
                 $to = $m->recipients() === [] ? 'nobody by name' : implode(', ', $m->recipients());
 
                 // What the sender really did first comes from the record, never from what it says.
                 $work = filled($m->work) ? "\n<work>{$m->work}</work>" : '';
+                $count = count($m->pictures());
+                $pictures = $count === 0 ? '' : "\n<pictures>{$count} attached".($sees ? ', given to you with these messages' : '. Your model cannot see pictures: say so if they matter').'</pictures>';
 
-                return "\n<message from=\"{$from}\" to=\"{$to}\">\n".Str::limit($m->text, 4000)."{$work}\n</message>";
+                return "\n<message from=\"{$from}\" to=\"{$to}\">\n".Str::limit($m->text, 4000)."{$pictures}{$work}\n</message>";
             })->implode('');
     }
 
@@ -537,6 +548,7 @@ final class TeamRooms
         return $summary + ['messages' => $room->messages()->orderByDesc('id')->limit(200)->get()->reverse()->values()->map(fn (RoomMessage $m) => [
             'id' => $m->id, 'author' => $m->author, 'handle' => $team->get($m->agent_id)?->handle, 'role' => $m->user_id !== null ? 'person' : ($team->get($m->agent_id)->role ?? 'member'),
             'to' => $m->recipients(), 'text' => $m->text, 'work' => $m->work, 'at' => $m->getAttribute('created_at')?->toIso8601String(),
+            'images' => array_values(array_map(fn (string $path) => ['url' => route('factory.images.show', ['factory' => $this->factory->uuid, 'image' => basename($path)]), 'name' => basename($path)], array_filter($m->pictures(), fn (string $path) => dirname($path) === ImageUploads::directory($this->factory) && preg_match(ImageUploads::NAME, basename($path)) === 1))),
         ])->all()];
     }
 }
