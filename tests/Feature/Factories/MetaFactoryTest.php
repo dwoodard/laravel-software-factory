@@ -439,11 +439,11 @@ test('the API lists blueprints and lets the meta-factory owner activate and upgr
     $dev = devFactory($owner);
     MetaFactory::for($meta)->blueprintChange(Actor::human($owner), 'dev-team', ['mission' => 'Better.'], 'Clearer.');
 
-    Sanctum::actingAs($stranger);
+    Sanctum::actingAs($stranger, ['*']);
     $this->getJson('/api/v1/blueprints')->assertNotFound();
     $this->postJson('/api/v1/blueprints/dev-team/versions/2/activate')->assertNotFound();
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $data = $this->getJson('/api/v1/blueprints')->assertOk()->json('data');
     expect(collect($data['blueprints'])->firstWhere('key', 'dev-team')['versions'][0])->toMatchArray(['version' => 2, 'status' => 'draft']);
 

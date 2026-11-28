@@ -76,7 +76,7 @@ test('the keeper writes a harness, the checks pass, one yes accepts it, and it l
         ->and($ops->list()[0]['code']['pull'])->toBe("factory blueprints pull {$id}");
 
     // The person pulls the patch onto the server.
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $patch = $this->get("/api/v1/template-changes/{$id}/patch")->assertOk()->getContent();
     expect($patch)->toContain('Subject: [PATCH] CH-'.$id)->toContain("return 'save_note';");
 
@@ -154,9 +154,9 @@ test('only a person answers, pulls or abandons; abandoning takes the code out of
 
     expect(fn () => FactoryOperations::for($meta)->decisionAnswer(Actor::agent($keeper), Decision::query()->findOrFail($decision), 'Yes'))->toThrow(OperationException::class)
         ->and(fn () => TemplateChanges::for($meta)->abandon(Actor::agent($keeper), $id))->toThrow(OperationException::class, 'Only a person');
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->get("/api/v1/template-changes/{$id}/patch")->assertForbidden();
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->get("/api/v1/template-changes/{$id}/patch")->assertStatus(422);
 
     TemplateChanges::for($meta)->abandon(Actor::human($owner), $id, 'Not now.');

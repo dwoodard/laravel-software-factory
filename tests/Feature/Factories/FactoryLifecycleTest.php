@@ -153,7 +153,7 @@ test('the page shows the stage and the running job, and only the owner changes t
     $this->actingAs($owner)->post("/factories/{$meta->uuid}/jobs/templates-scan/run", ['agent' => $keeper->handle])->assertSessionHasNoErrors();
     $this->actingAs($owner)->getJson("/factories/{$meta->uuid}/settings?m={$keeper->handle}")->assertOk()->assertJsonPath('agent_jobs.3.key', 'templates-scan')->assertJsonPath('agent_jobs.3.last.by', $owner->name);
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/retire", ['reason' => 'Done.'])->assertOk()->assertJsonPath('data.stage', 'retired');
     $this->postJson("/api/v1/factories/{$factory->id}/retire")->assertStatus(422);
     $this->postJson("/api/v1/factories/{$factory->id}/restore")->assertOk()->assertJsonPath('data.stage', 'running');

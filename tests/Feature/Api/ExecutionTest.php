@@ -14,7 +14,7 @@ use App\Tools\ToolExecutor;
 use App\Tools\ToolRegistry;
 use Laravel\Sanctum\Sanctum;
 
-beforeEach(fn () => Sanctum::actingAs(User::factory()->create()));
+beforeEach(fn () => Sanctum::actingAs(User::factory()->create(), ['*']));
 
 function fakeRuntime(?string $text, ?string $error = null): void
 {

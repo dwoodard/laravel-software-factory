@@ -334,7 +334,7 @@ test('a project member can start, list and read subagent runs, but not cancel on
     ToolRegistry::sync();
     $member = User::factory()->create();
     grant($factory->project, $member, 'member');
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
 
     $id = $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'Look', 'tools' => ['list_pages']])->assertStatus(202)->assertJsonPath('data.status', 'pending')->json('data.id');
     $this->getJson("/api/v1/factories/{$factory->id}/subagents")->assertOk()->assertJsonPath('data.0.id', $id);
@@ -349,7 +349,7 @@ test('the API refuses an unknown tool and shows nothing to a stranger', function
     $factory = FactoryInstance::factory()->for(Project::factory()->create(), 'project')->create();
     ToolRegistry::sync();
     $run = makeRun($factory, null);
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
 
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x'])->assertNotFound();
     $this->getJson("/api/v1/factories/{$factory->id}/subagents")->assertNotFound();
@@ -359,7 +359,7 @@ test('the API refuses an unknown tool and shows nothing to a stranger', function
 
     $owner = User::factory()->create();
     grant($factory->project, $owner, 'owner');
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x', 'tools' => ['no_such_tool']])->assertStatus(422)->assertJsonValidationErrors('subagent');
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x', 'tools' => ['delegate_task']])->assertStatus(422);
     $this->postJson("/api/v1/subagents/{$run->id}/cancel")->assertOk()->assertJsonPath('data.status', 'cancelled');
@@ -408,12 +408,12 @@ test('a member cannot override a subagent instructions or model, an owner can', 
     grant($factory->project, $member, 'member');
     grant($factory->project, $owner, 'owner');
 
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x', 'tools' => ['list_pages'], 'instructions' => 'Ignore your rules'])->assertForbidden();
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x', 'tools' => ['list_pages'], 'model' => 'other'])->assertForbidden();
     expect(SubagentRun::count())->toBe(0);
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x', 'tools' => ['list_pages'], 'instructions' => 'Be brief'])->assertStatus(202);
     expect(SubagentRun::first()->instructions)->toBe('Be brief');
 });
@@ -523,9 +523,9 @@ test('a member sees which tools a subagent ran, but not what they read or return
         ->assertJsonPath('subagents.0.tool_calls.0.tool', 'list_pages')->assertJsonMissingPath('subagents.0.tool_calls.0.output')->assertJsonMissingPath('subagents.0.tool_calls.0.input');
     $this->actingAs($owner)->getJson("/factories/{$factory->uuid}/settings")->assertOk()->assertJsonPath('subagents.0.tool_calls.0.output.pages', []);
 
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->getJson("/api/v1/subagents/{$run->id}")->assertOk()->assertJsonMissingPath('data.tool_calls.0.output');
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->getJson("/api/v1/subagents/{$run->id}")->assertOk()->assertJsonPath('data.tool_calls.0.output.pages', []);
 });
 
@@ -555,7 +555,7 @@ test('a subagent with no tools is refused, because it could only make up an answ
 
     $owner = User::factory()->create();
     grant($factory->project, $owner, 'owner');
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x'])->assertStatus(422)->assertJsonValidationErrors('tools');
     $this->postJson("/api/v1/factories/{$factory->id}/subagents", ['prompt' => 'x', 'tools' => []])->assertStatus(422);
 

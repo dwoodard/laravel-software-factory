@@ -414,7 +414,7 @@ test('a change set shows what its run cost, and an unpriced model adds nothing',
     $run->steps()->create(['step_key' => 'extra-priced', 'type' => 'agent', 'status' => 'completed', 'input' => ['runtime' => 'claude-cli', 'model' => 'sonnet', 'usage' => ['input_tokens' => 1_000_000, 'output_tokens' => 100_000]]]);
     $run->steps()->create(['step_key' => 'extra-unpriced', 'type' => 'agent', 'status' => 'completed', 'input' => ['runtime' => 'claude-cli', 'model' => 'unknown-model', 'usage' => ['input_tokens' => 5_000_000, 'output_tokens' => 0]]]);
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->getJson("/api/v1/work-items/{$item->id}/change-set")->assertOk()->assertJsonPath('data.cost', 4.5);
 });
 
@@ -425,12 +425,12 @@ test('the owner accepts a change through the API, which records the outcome, and
     grant($factory->project, $member, 'member');
     $url = "/api/v1/work-items/{$item->id}/change-set";
 
-    Sanctum::actingAs($member);
+    Sanctum::actingAs($member, ['*']);
     $this->getJson($url)->assertOk()->assertJsonPath('data.status', 'pending_review')->assertJsonPath('data.files.0.path', 'app/Greeter.php');
     expect($this->get("{$url}/patch")->assertOk()->getContent())->toContain("+        return 'hello there';");
     $this->postJson("{$url}/decide", ['decision' => 'accept'])->assertForbidden();
 
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->postJson("{$url}/decide", ['decision' => 'reject'])->assertUnprocessable()->assertJsonValidationErrors('decision');
     $this->postJson("{$url}/decide", ['decision' => 'accept'])->assertOk()->assertJsonPath('data.status', 'accepted')->assertJsonPath('data.decided_by', $owner->name);
     $this->postJson("{$url}/decide", ['decision' => 'reject', 'reason' => 'late'])->assertUnprocessable();
@@ -821,7 +821,7 @@ test('a planner that asks with an assumption goes ahead without waiting, later s
         ->and($runtime->prompts['plan'])->not->toContain('Assumed while');
 
     $url = "/api/v1/work-items/{$item->id}/change-set";
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->getJson($url)->assertOk()->assertJsonPath('data.assumptions.0.assumed', 'warm')->assertJsonPath('data.assumptions.0.status', 'pending')
         ->assertJsonPath('data.assumptions.0.differs', false);
     $this->postJson("{$url}/decide", ['decision' => 'accept'])->assertOk();
@@ -850,7 +850,7 @@ test('an answer that differs from the assumption reaches the next step and shows
 
     expect($run->status)->toBe('completed')
         ->and($runtime->prompts['test-1'])->toContain('A: formal')->toContain('went ahead with "warm"')->not->toContain('Assumed while');
-    Sanctum::actingAs($owner);
+    Sanctum::actingAs($owner, ['*']);
     $this->getJson("/api/v1/work-items/{$item->id}/change-set")->assertJsonPath('data.assumptions.0.differs', true)->assertJsonPath('data.assumptions.0.answer', 'formal');
 
     // A second question left unanswered stays open when the change is rejected: the person may still answer before a retry.

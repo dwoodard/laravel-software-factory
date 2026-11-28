@@ -8,7 +8,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
 
-beforeEach(fn () => Sanctum::actingAs(User::factory()->create()));
+beforeEach(fn () => Sanctum::actingAs(User::factory()->create(), ['*']));
 
 test('api requires authentication', function () {
     auth()->forgetGuards();
@@ -54,7 +54,7 @@ test('an approval request is created pending and decided only as approved or den
 });
 
 test('tools can be registered and validation errors are returned', function () {
-    Sanctum::actingAs(User::factory()->create(['email' => 'admin@admin.com']));
+    Sanctum::actingAs(User::factory()->create(['email' => 'admin@admin.com']), ['*']);
     $this->postJson('/api/v1/tools', ['name' => 'lint', 'version' => '1.0.0'])->assertCreated()->assertJsonPath('data.approved', false);
     $this->postJson('/api/v1/tools', [])->assertUnprocessable()->assertJsonValidationErrors(['name', 'version']);
     $this->postJson('/api/v1/projects', ['name' => 'x', 'slug' => Project::factory()->create()->slug])->assertUnprocessable();
@@ -111,7 +111,7 @@ test('runs and results can be read for the CLI', function () {
     $this->getJson("/api/v1/workflow-runs/{$started['id']}/result")->assertOk()
         ->assertJsonPath('factory.uuid', $factory->uuid)->assertJsonPath('steps.0.step_key', 'ai')->assertJsonPath('history.0.kind', 'work-item.created')->assertJsonPath('history.1.kind', 'run.started');
 
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->create(), ['*']);
     $this->getJson("/api/v1/factories/{$factory->id}/runs")->assertNotFound();
     $this->getJson("/api/v1/workflow-runs/{$started['id']}/result")->assertNotFound();
 });
