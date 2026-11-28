@@ -25,7 +25,11 @@ test('purging a factory leaves no notifications or decisions behind', function (
 });
 
 test('every table that has a factory_id column is named in purge', function () {
-    $source = file_get_contents((new ReflectionClass(FactoryInstance::class))->getFileName());
+    // Seeding a row in every table is not practical (each has its own required columns), so this reads the code of
+    // purge() alone, without comment lines, and looks for each table name there.
+    $method = new ReflectionMethod(FactoryInstance::class, 'purge');
+    $lines = array_slice(file($method->getFileName()), $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1);
+    $source = implode('', array_filter($lines, fn (string $line) => ! preg_match('~^\s*(//|\*|/\*)~', $line)));
 
     $missing = collect(Schema::getTableListing())
         ->map(fn (string $table) => preg_replace('/^.*\./', '', $table))

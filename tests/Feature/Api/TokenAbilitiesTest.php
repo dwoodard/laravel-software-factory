@@ -40,6 +40,7 @@ test('factory:token issues read and write by default, and only what is asked for
         ->and($user->tokens()->where('name', 'ro')->first()->abilities)->toBe(['read']);
 
     $this->artisan('factory:token', ['email' => $user->email, '--ability' => ['admin']])->assertFailed();
+    $this->artisan('factory:token', ['email' => $user->email, '--ability' => ['*']])->assertFailed();
 });
 
 test('a session request is not limited by token abilities', function () {
