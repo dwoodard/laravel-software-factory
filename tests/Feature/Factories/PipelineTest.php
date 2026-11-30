@@ -789,19 +789,6 @@ test('a factory over its daily budget fires no more scheduled jobs today, and sa
         ->and($job->runs()->count())->toBe(0);
 });
 
-test('trial-start checks day 0 and adds the triage job and the Trial log once', function () {
-    [$owner, $factory] = devTeam();
-
-    $this->artisan('factory:trial-start', ['factory' => $factory->id, '--dry-run' => true])->expectsOutputToContain('checks missing')->expectsOutputToContain('notifications')->assertSuccessful();
-    expect($factory->cronJobs()->where('name', 'Nightly triage')->count())->toBe(0);
-
-    $this->artisan('factory:trial-start', ['factory' => $factory->id])->assertSuccessful();
-    $this->artisan('factory:trial-start', ['factory' => $factory->id])->assertSuccessful();
-    expect($factory->cronJobs()->where('name', 'Nightly triage')->value('schedule'))->toBe('0 2 * * *')
-        ->and($factory->cronJobs()->where('name', 'Nightly triage')->value('prompt'))->toContain('{commits:24h}')
-        ->and($factory->pages()->where('title', 'Trial log')->count())->toBe(1);
-});
-
 test('a planner that asks with an assumption goes ahead without waiting, later steps keep to it, and accepting settles it', function () {
     [$owner, $factory] = devTeam();
     $item = readyItem($owner, $factory);

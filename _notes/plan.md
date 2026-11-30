@@ -487,6 +487,7 @@ Add resources/prompts/spec.md, appended to the lead's prompt when it has draft_s
     • factory pull applies an accepted change cleanly onto a local branch, and the project's tests pass there.
     • Feature tests cover: the step order, the round limit, no_change, the scope refusal, two concurrent runs, recovery mid-pipeline, and that bash is absent in pipeline steps.
     Phase 3: The two-week trial
+    NOT PLANNED (Dustin, 2026-11-30). Kept for the record only. Do not start a trial or suggest one; factory:trial-start is removed.
     Phase 3 answers the question in findings.md: is the factory earning its complexity? It runs the Phase 2 pipeline on real work for 14 days on one repository, on a hosted model, and ends with a written report and a go or stop decision. Budget: 2 days of building, then 14 days of running with about 20 minutes a day from Dustin.
     3.1 Choose the repository and the work
     • Repository (decision D4). Recommended: this repository itself. It has a Pest suite, Pint, PHPStan and a real backlog in todo.md, and Dustin knows it well enough to judge changes fast. The factory only ever edits a copy, so dogfooding is safe. Alternative: a smaller production Laravel app with good tests.

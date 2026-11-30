@@ -9,17 +9,12 @@ Read [plan.md](plan.md) (checkboxes ticked: `[x]` done, `[~]` partial with a sta
 [findings.md](findings.md) (lessons L1 to L20), then this file.
 
 - **Phases 0, 1 and 2 are done, and their gates passed.** On `main` and `origin/main`.
-- **Phase 3 is built, not started.** On `main` and `origin/main` (`feature/phase-3-trial` points at the same commit):
-  trial measures,
-  `factory:trial-report`, the nightly triage job, the $20 daily budget, `factory:trial-start`. It also holds client
-  work Dustin asked for: approvals above the message box with Yes and No, plain-English command explanations
-  (`App\Support\CommandExplainer`) with the agent's own `purpose`, and team news as one card per message.
-- **Day 0 waits on two things:** a notification channel on Dustin's profile (Profile, Notifications), then
-  `php artisan factory:trial-start 53`. Factory 53 is the dev-team factory on the `laravel-software-factory` project
-  (factory 46, the earlier trial factory, was deleted with the five Phase 2 change sets). `--dry-run` reports only the
-  missing channel.
+- **Phase 3, the two-week trial, is not planned.** Dustin did not ask for it (2026-11-30), and `factory:trial-start`
+  is removed. Do not suggest starting a trial or running a trial command. The review measures it added (review time,
+  manual estimate, reject reason, spec edits) stay, and `factory:trial-report` still reads them. Approvals above the
+  message box, plain-English command explanations and team news cards from that branch stay too.
 - **Decisions taken:** D1 owners only, D2 `factory pull` only, D4 this repository, D5 $5 per accepted item and $20 a
-  day, D7 ntfy. Open: D3 (where checks and commands run), D6 (after the trial).
+  day, D7 ntfy. Open: D3 (where checks and commands run).
 - **Risks to keep in mind:** an approved `bash` command can reach any path (L18), so read the approval card's warning;
   `just dev` restarts Horizon on any file change and kills a pipeline step in flight (L16).
 - **Not built yet:** email and Slack channels, a Settings screen for a scheduled job's spec template, Phases 4 and 5.
@@ -90,12 +85,7 @@ Still deferred: workflow designer, tool builder, Pi Durable.
        change log with its Settings tab. Five live runs reached review (findings.md). Gate: five live runs reached review, 237 failed a verify then fixed it, and Dustin accepted 240, which `factory pull` applied cleanly onto `main` with all 421 tests passing on the branch. Not built: the daily
        cost limit that pauses cron (cross-cutting), email and Slack channels, a UI for a scheduled job's spec template
        (route and operation only).
-       [ ] **Phase 3 (plan.md): the two-week trial.** D4 = this repository, D5 = $5 per accepted item and $20 a day
-       (Dustin, 2026-11-25). Built on `feature/phase-3-trial`: review time, manual estimate on accept, reject category,
-       spec drafted, opened, edited and approved times; `factory:trial-report <factory> --from= --to=`; the nightly triage
-       job with `{commits:24h}`; the daily budget that pauses cron; `factory:trial-start <factory>` (day 0 check, triage
-       job, Trial log page). Day 0 waits on: a notification channel on Dustin's profile, then `factory:trial-start 53`.
-1. [ ] **Prove the loop.** Pick one recurring job for this repo and run it for two weeks (see findings.md). Count work items a person accepts, time saved and mistakes caught.
+       [-] **Phase 3 (plan.md): the two-week trial.** Not planned (Dustin, 2026-11-30); `factory:trial-start` removed.
 2. [ ] **Browser pass.** Click through everything listed under "Not yet seen in a browser" below and fix what is wrong.
 3. [ ] **Context compaction.** Thresholds are stored and shown, nothing acts on them. Small local models need it.
 4. [ ] **Run tests as a tool.** Plan: named checks (`list_checks`, `run_check`, `get_check_run`), run in a disposable copy for trusted projects only, fixed commands from operator config. Then a patch tool.
